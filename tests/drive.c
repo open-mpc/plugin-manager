@@ -166,6 +166,21 @@ int main(int argc, char **argv) {
     press("apply"); prompt(); press("confirm_go"); sleep(1); cards();
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "thumbs")) {   /* DESIGN 6c: SETTINGS THUMBNAILS offers the pack, GET queues it, APPLY writes the step */
+    printf("start: can=%s |%s|\n", get("thumbs_can"), get("set_thumbs_txt"));
+    if (strcmp(get("thumbs_can"), "1")) { e->destroy(m); return 0; }
+    press("set_thumbs_btn");
+    printf("pressed: can=%s |%s| apply_state=%s\n", get("thumbs_can"), get("set_thumbs_txt"), get("apply_state"));
+    press("apply");
+    for (int i = 0; i < 60 && strcmp(get("apply_state"), "3"); i++) sleep(1);
+    press("apply"); printf("prompt: confirm=%s |%s| status: %s\n", get("confirm"), get("confirm_txt1"), get("status"));
+    e->destroy(m); return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "shots")) {   /* DESIGN 6c: each card's thumbnail option, from <skin>/openmpc_shots.txt or the compiled list */
+    set("kind", "3"); set("tab", "0");
+    for (int r = 1; r <= 5; r++) { char k[32], c[32]; snprintf(c, sizeof c, "card%d_1", r); snprintf(k, sizeof k, "r%d_shot", r); if (strcmp(get(c), "")) printf("shot %s=%s\n", get(c), get(k)); }
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strncmp(argv[1], "theme", 5)) {   /* both skins in the plugin folder (tests/run.sh sets PM_OWN): the switch, the prompt, then APPLY */
     printf("start: can=%s theme=%s |%s| apply_state=%s\n", get("theme_can"), get("theme"), get("theme_txt"), get("apply_state"));
     if (!strcmp(argv[1], "themeshow")) { e->destroy(m); return 0; }

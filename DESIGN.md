@@ -158,6 +158,43 @@ Design:
 
 **Done 2026-10-29 (offline; first real run pending):** a weekly check, `.github/workflows/plugin-manager-g2-thumbs.yml` running `vst/thumbs_check.sh`, regenerates the thumbnails from the live catalog, keeps every image already in the repo as it is (the encoder differs between machines) and, when there are new plugins, pushes a branch and opens a PR, or an issue with a compare link because this repo does not let Actions create pull requests. A person merges it and runs the release workflow. The proper fix (a thumbnail pack the catalog serves and the manager installs into its own skin at apply, with generic numbered slots in the layout) is designed above and not built. (loading images "from the network")
 
+**Thumbnail pack, design of 2026-11-30 (the owner asked for a button that brings the latest screenshots without a release).** Replaces the
+"generic numbered slots" idea: spare slot buttons would each be a component on every row, and components are what fill the Live III's image
+cache (6b). What the skin really depends on is the option *count*: a `when=r1_shot:<id>` button compiles to
+`IndexedEnabling/<option index>/<option count>/Parameter <n>` in `TUI.json` (mpc-vst-plugins `tools/shadow_skin.py` `cond`). So:
+1. **Fixed capacity (phase 1, in a release).** `r<N>_shot` has "none" + 1023 options and `d_shot` "hidden", "none" + 1023 (`vst/shots.py`
+   `CAP`, `src/manager.c` `SHOT_CAP`), the ids first and `slot-<n>` padding after them. The skin still has one button per real thumbnail.
+   `shots.py` also writes `vst/openmpc_shots.txt` (the ids in option order) and `build_themes.sh` puts it in every skin folder; the engine
+   reads it at start from the skin MPC loaded (the app's daemon: from the skin its page draws), else uses the compiled `SHOTS`. Test:
+   `shots` in `tests/drive.c`, run by `ONLY=theme`.
+2. **The pack (phase 2, CI).** For the latest release, CI checks out its tag, adds the thumbnails for catalog plugins that are new since
+   (as `thumbs_check.sh`, keeping every tracked image), rebuilds only the two skins, and diffs them against the skin folders in the release
+   zip. Skin file names are hashes of each look's description, not of the pixels, so an unchanged look keeps its name. The pack is a zip of
+   the files that differ by name or sha256 (the new `TUI.json`, `openmpc_page.txt`, `openmpc_shots.txt`, the new images) plus each theme's
+   whole manifest (`name sha256` for every file the new skin needs). It is uploaded to the release as `thumbs-pack.zip` and
+   `thumbs-pack.json` (version, revision, id count, the zip's sha256), replaced on each weekly run. Nothing is deleted: a file that nothing
+   references costs disk space only, not image cache, and an older pack applied on top is still a superset.
+3. **REFRESH THUMBNAILS (phase 3, device).** The manager reads `thumbs-pack.json` for its own `PM_VERSION` with the catalog and offers
+   the pack (SETTINGS row and web page) when its revision is newer than the skin's `.thumbs-rev`. The press queues a step for the next apply,
+   run while MPC is stopped and journalled like the theme swap: for each of `.dark` and `.light`, copy to `.thumbs.new`, unzip that theme's
+   files over it, check the manifest with `sha256sum -c`, then swap; the active `Plugin Skins` is copied from the wanted theme. Any failure
+   keeps the old skins. A self-update brings a new release's skin, which has those thumbnails baked in anyway.
+4. **The app (phase 4).** `pm-app-start.sh` unpacks `pm-skin.tar` into `/run` at boot; it also applies a pack kept in the addin folder.
+
+**Built 2026-11-30 (offline, test `ONLY=theme`; not on a device):** phases 1 to 3. `src/manager.c` reads `THUMBS_URL` (the release's
+`thumbs-pack.json`) on each refresh (`tp_load`) and offers it while its `rev` is above the skin's `.thumbs-rev`; SETTINGS row THUMBNAILS
+(`set_thumbs_txt`, `set_thumbs_btn`, `thumbs_can`; the six SETTINGS rows are now 72 px tall, 78 apart) and the web page's `/api/thumbs?on=`
+queue it; `prepare` downloads the zip by its sha256, checks it like a package zip and unpacks it to `WORK/thumbs` before MPC stops; `apply.sh`
+does the per-folder copy, overlay, `sha256sum -c` and swap, journalled as `thumbs` with the folder as its act (`recover.sh` puts back a
+folder cut off between the renames); a failure writes `thumbs|fail|...` and keeps every folder. CI: the `pack` job in
+`.github/workflows/thumbs.yml` (not yet run). Only plugins new since the release get a picture: changed screenshots of existing ones are
+not picked up, as in `thumbs_check.sh` (the encoder differs between machines). Phase 4 (the app) is not built: its engine offers no pack,
+since its own folder holds no theme skins. The first release with the fixed capacity has no pack until the job runs once after it.
+
+Costs: thumbnails show after the restart an apply does; the Live III image cache grows with real thumbnails only, as it does with
+releases; the first pack after a release carries the whole `TUI.json` (about 12 MB, about 140 KB compressed). Not yet tested on a device: a skin
+built with 1024-option shot parameters, and a swapped `TUI.json` with new ids (the image swap alone was verified on 2026-10-27, below).
+
 A skin cannot fetch an image, and **MPC keeps skins in memory: re-inserting a plugin does not reload a changed skin, only an MPC
 restart does** (device, verified 2026-10-04, `mpc-vst-plugins` SKILL.md step 5). So a downloaded picture cannot appear while the
 manager is open. There is no way to push pixels either (README Limitations: only pre-drawn images and filmstrips).

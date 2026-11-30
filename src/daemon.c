@@ -70,6 +70,7 @@ static void page_start(void *inst) {
         snprintf(probe, sizeof probe, "%s/TitilliumWeb-SemiBold.ttf", fonts);
         if (access(probe, R_OK) && skin[0]) snprintf(fonts, sizeof fonts, "%s/../bgserver", skin);
     }
+    if (skin[0]) shots_load(skin);   /* the thumbnail ids of the skin this page draws (the app's copy in /run, or the plugin's) */
     page_engine_t eng = {inst, pg_get, pg_set};
     if (!skin[0] || access(table, R_OK) || page_load(table, skin, fonts, eng)) {
         fprintf(stderr, "openmpc-pm-daemon: no mode-slot page (skin \"%s\", table %s, fonts %s)\n", skin, table, fonts);

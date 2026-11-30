@@ -154,4 +154,22 @@ for p in snap["plugins"]:
         for a in (v.get("assets") or {}).values(): a.update(stand)
 json.dump(snap, open(os.path.join(out, "catalog-live.json"), "w"), indent=1)
 json.dump({"schema": 1, "patches": []}, open(os.path.join(out, "patches-live.json"), "w"))
+# a thumbnail pack (DESIGN 6c) for this PM_VERSION: two small skins "as released" (tests/run.sh copies them into the fake plugin folder) and the
+# pack vst/thumbs_pack.py makes against a rebuild that adds one id, changes TUI.json and adds an image
+import re, shutil, subprocess
+ver = re.search(r'#define PM_VERSION "([^"]+)"', open(os.path.join(here, "..", "src", "manager.c")).read()).group(1)
+tsk = os.path.join(out, "thumbs-skins")
+shutil.rmtree(tsk, ignore_errors=True)
+for side, extra in (("old", False), ("new", True)):
+    for t in ("dark", "light"):
+        d = os.path.join(tsk, side, "Plugin Skins." + t)
+        os.makedirs(os.path.join(d, "browser_images"))
+        open(os.path.join(d, ".theme"), "w").write(t + "\n")
+        open(os.path.join(d, "openmpc_shots.txt"), "w").write("alpha-addin\n" + ("beta-addin\n" if extra else ""))
+        open(os.path.join(d, "TUI.json"), "w").write('{"theme": "%s", "shots": %d}\n' % (t, 2 if extra else 1))
+        open(os.path.join(d, "sh_keep.png"), "wb").write(b"keep-" + t.encode())
+        open(os.path.join(d, "browser_images", "tile.png"), "wb").write(b"tile")
+        if extra: open(os.path.join(d, "sh_new_beta.png"), "wb").write(b"beta-" + t.encode())
+subprocess.check_call([sys.executable, os.path.join(here, "..", "vst", "thumbs_pack.py"), os.path.join(tsk, "old"), os.path.join(tsk, "new"), out,
+                       "--version", ver, "--rev", "202611300001"], stdout=subprocess.DEVNULL)
 print("fixture: %d packages and a %d-entry catalog snapshot in %s" % (len(plugins), len(snap["plugins"]), out))

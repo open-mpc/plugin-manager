@@ -4,7 +4,8 @@
 #   sh recover.sh JOURNAL RESULT
 # JOURNAL is written by apply.sh, one tab-separated line per event:
 #   pid <pid of apply.sh>          first line
-#   begin <id> <folder> <act>      a step starts (<id> "theme": <folder> is the Manager's own folder, its skin is being swapped)
+#   begin <id> <folder> <act>      a step starts (<id> "theme": <folder> is the Manager's own folder, its skin is being swapped;
+#                                  <id> "thumbs": the same, and <act> the skin folder the thumbnail pack is going into)
 #   end <id>                       that step finished, whatever its outcome (apply.sh already rolled it back if it failed)
 # For every step begun and not ended, only renames and deletes of the Manager's and the installers' own leftovers are done,
 # so this is safe while MPC runs. A folder that is in place is kept as it is (old or new version); a missing one is put back
@@ -27,6 +28,13 @@ printf '%s\n' "$open" | while IFS="$TAB" read -r tag id dir act; do
         if [ ! -d "$T/Plugin Skins" ] && [ -d "$T/.skin.old" ]; then mv "$T/.skin.old" "$T/Plugin Skins" && what="the skin was put back"; fi
         [ -d "$T/Plugin Skins" ] && rm -rf "$T/.skin.new" "$T/.skin.old"
         echo "recover: theme: $what"
+        continue
+    fi
+    if [ "$id" = thumbs ]; then   # the thumbnail pack (DESIGN 6c): <act> is the skin folder; "$act" -> .thumbs.old, .thumbs.new -> "$act"
+        T=$dir; what="the skin was left as it was"
+        if [ -n "$act" ] && [ ! -d "$T/$act" ] && [ -d "$T/.thumbs.old" ]; then mv "$T/.thumbs.old" "$T/$act" && what="the skin was put back"; fi
+        [ -n "$act" ] && [ -d "$T/$act" ] && rm -rf "$T/.thumbs.new" "$T/.thumbs.old"
+        echo "recover: thumbnails ($act): $what"
         continue
     fi
     [ -n "$dir" ] || { echo "$id|fail|interrupted: nothing was changed" >> "$RES"; continue; }
