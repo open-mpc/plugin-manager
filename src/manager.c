@@ -75,7 +75,7 @@ typedef struct {
 #endif
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
-#define PM_VERSION "2.1.0"
+#define PM_VERSION "2.2.0"
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
 #define SHOT_CAP 1023   /* r<N>_shot: "none" + 1023; d_shot: "hidden", "none" + 1023 (vst/shots.py CAP) */
