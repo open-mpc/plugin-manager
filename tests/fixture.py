@@ -170,6 +170,7 @@ for side, extra in (("old", False), ("new", True)):
         open(os.path.join(d, "sh_keep.png"), "wb").write(b"keep-" + t.encode())
         open(os.path.join(d, "browser_images", "tile.png"), "wb").write(b"tile")
         if extra: open(os.path.join(d, "sh_new_beta.png"), "wb").write(b"beta-" + t.encode())
+        if extra: open(os.path.join(d, "sh_shot_beta.png"), "wb").write(b"the same screenshot in both themes")   # goes in common/
 subprocess.check_call([sys.executable, os.path.join(here, "..", "vst", "thumbs_pack.py"), os.path.join(tsk, "old"), os.path.join(tsk, "new"), out,
                        "--version", ver, "--rev", "202611300001"], stdout=subprocess.DEVNULL)
 print("fixture: %d packages and a %d-entry catalog snapshot in %s" % (len(plugins), len(snap["plugins"]), out))

@@ -191,6 +191,16 @@ folder cut off between the renames); a failure writes `thumbs|fail|...` and keep
 not picked up, as in `thumbs_check.sh` (the encoder differs between machines). Phase 4 (the app) is not built: its engine offers no pack,
 since its own folder holds no theme skins. The first release with the fixed capacity has no pack until the job runs once after it.
 
+**Device run 2026-11-30 (Live III, MPC OS 3.10.1, aarch64; Force, armv7; both with 2.1.0's other files):** a build of this branch with
+the pack URLs pointed at `file:///tmp/pmtest/` (the release URL needs a release with the capacity). The 1024-option skin draws the cards'
+and the details' thumbnails as before (307 ids), and the image cache took about 250 MB on one load, as before. A real pack (the 52 catalog
+plugins with screenshots newer than the build, 1004 files, 14.4 MB) was offered as "52 NEW", queued by GET and applied by APPLY. On the device,
+BusyBox `unzip` and `sha256sum -c` checked it, and the 3 skin folders were updated in 8 s (Live III, NVMe) and 79 s (Force, SD card). After
+the restart, the new plugins showed their screenshots on cards and in the details, older ones kept theirs (the ids moved), and SETTINGS read
+UP TO DATE. After that run: shared files go in `common/` once (14.4 to 13.3 MB: the thumbnail buttons differ by theme), and `shots.py`
+keeps the existing id order and appends new ids, so the detail images (`sh_mode_0_<n>.png`, numbered by option) are not renumbered
+(80 of them changed per theme in that run).
+
 Costs: thumbnails show after the restart an apply does; the Live III image cache grows with real thumbnails only, as it does with
 releases; the first pack after a release carries the whole `TUI.json` (about 12 MB, about 140 KB compressed). Not yet tested on a device: a skin
 built with 1024-option shot parameters, and a swapped `TUI.json` with new ids (the image swap alone was verified on 2026-10-27, below).

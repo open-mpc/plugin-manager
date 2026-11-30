@@ -5,8 +5,9 @@
                  [--params-old released/params.json --params-new rebuilt/params.json]
 
 Each folder holds "Plugin Skins.dark" and "Plugin Skins.light" (the release zip's plugin folder, and vst/build/skin/<folder>/ after
-vst/build_themes.sh at the release's tag with the new thumbnails). Writes <out>/thumbs-pack.zip with, per theme, <theme>/<file> for every
-file of the rebuilt skin that the released one lacks or has with other bytes, and <theme>/.thumbs-manifest (sha256sum -c lines for every
+vst/build_themes.sh at the release's tag with the new thumbnails). Writes <out>/thumbs-pack.zip with every file of the rebuilt skin that the
+released one lacks or has with other bytes: as common/<file> when both themes need it with the same bytes (the screenshots), else as
+<theme>/<file> (the device lays common/ and then <theme>/ over each skin), and <theme>/.thumbs-manifest (sha256sum -c lines for every
 file of the rebuilt skin, so the device can check the result is whole), and <out>/thumbs-pack.json (version, rev, ids, new ids, the zip's
 sha256 and size). Nothing is deleted on the device: a file nothing references costs disk only.
 
@@ -75,6 +76,8 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     zp = os.path.join(a.out, "thumbs-pack.zip")
     total, new_ids, n_ids = 0, [], None
+    need = {}   # theme -> {rel: (path, sha)} of the files that theme's skin must get
+    mans = {}
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for t in THEMES:
             o, n = os.path.join(a.old, "Plugin Skins." + t), os.path.join(a.new, "Plugin Skins." + t)
@@ -88,15 +91,23 @@ def main():
             if n_ids is None:
                 n_ids, new_ids = len(ni), [i for i in ni if i not in set(ids(o))]
             of, nf = files(o), files(n)
-            man = []
+            man, need[t] = [], {}
             for rel in sorted(nf):
                 if rel == ".thumbs-manifest":
                     continue
                 h = sha(nf[rel])
                 man.append("%s  %s\n" % (h, rel))
                 if rel not in of or sha(of[rel]) != h:
-                    z.write(nf[rel], t + "/" + rel); total += 1
-            z.writestr(t + "/.thumbs-manifest", "".join(man))
+                    need[t][rel] = (nf[rel], h)
+            mans[t] = "".join(man)
+        common = {r for r in need[THEMES[0]] if all(need[t].get(r, (0, 0))[1] == need[THEMES[0]][r][1] for t in THEMES)}
+        for r in sorted(common):
+            z.write(need[THEMES[0]][r][0], "common/" + r); total += 1
+        for t in THEMES:
+            for r in sorted(need[t]):
+                if r not in common:
+                    z.write(need[t][r][0], t + "/" + r); total += 1
+            z.writestr(t + "/.thumbs-manifest", mans[t])
     meta = {"version": a.version, "rev": a.rev, "ids": n_ids, "new": new_ids, "files": total,
             "sha256": sha(zp), "size": os.path.getsize(zp)}
     json.dump(meta, open(os.path.join(a.out, "thumbs-pack.json"), "w"), indent=1)

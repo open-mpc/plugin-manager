@@ -476,10 +476,10 @@ thumbs_reset() { rm -rf /tmp/own /tmp/openmpc-pm; mkdir -p /tmp/own; cp -a "$TS/
 thumbs_reset
 /tmp/drive_addins thumbs > /tmp/thumbs.out
 grep -qF "start: can=1 |1 NEW|" /tmp/thumbs.out && grep -q "pressed: can=2 |1 NEW .*on APPLY| apply_state=1" /tmp/thumbs.out && grep -q "prompt: confirm=1 |.*New thumbnails (1)" /tmp/thumbs.out || { cat /tmp/thumbs.out; echo "FAIL: the thumbnail offer"; exit 1; }
-[ -f /tmp/openmpc-pm/thumbs/dark/.thumbs-manifest ] && [ ! -e /tmp/openmpc-pm/thumbs-pack.zip ] || { echo "FAIL: the pack is unpacked before MPC stops"; exit 1; }
+[ -f /tmp/openmpc-pm/thumbs/dark/.thumbs-manifest ] && [ -f /tmp/openmpc-pm/thumbs/common/sh_shot_beta.png ] && [ ! -e /tmp/openmpc-pm/thumbs/dark/sh_shot_beta.png ] && [ ! -e /tmp/openmpc-pm/thumbs-pack.zip ] || { echo "FAIL: the pack is unpacked before MPC stops"; exit 1; }
 sh /tmp/openmpc-pm/apply.sh
 for d in "Plugin Skins" "Plugin Skins.dark" "Plugin Skins.light"; do
-  [ -f "/tmp/own/$d/sh_new_beta.png" ] && [ "$(cat "/tmp/own/$d/.thumbs-rev")" = 202611300001 ] && [ "$(wc -l < "/tmp/own/$d/openmpc_shots.txt")" = 2 ] || { ls -la "/tmp/own/$d"; echo "FAIL: $d did not get the pack"; exit 1; }
+  [ -f "/tmp/own/$d/sh_new_beta.png" ] && [ -f "/tmp/own/$d/sh_shot_beta.png" ] && [ "$(cat "/tmp/own/$d/.thumbs-rev")" = 202611300001 ] && [ "$(wc -l < "/tmp/own/$d/openmpc_shots.txt")" = 2 ] || { ls -la "/tmp/own/$d"; echo "FAIL: $d did not get the pack"; exit 1; }
 done
 grep -q light "/tmp/own/Plugin Skins/TUI.json" && grep -q dark "/tmp/own/Plugin Skins.dark/TUI.json" || { echo "FAIL: a skin got the other theme"; exit 1; }
 ! grep -q "^thumbs|" /tmp/openmpc-pm/result && [ ! -e /tmp/own/.thumbs.new ] && [ ! -e /tmp/own/.thumbs.old ] && [ ! -e /tmp/openmpc-pm/thumbs ] || { cat /tmp/openmpc-pm/result; echo "FAIL: thumbnail leftovers"; exit 1; }

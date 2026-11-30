@@ -94,6 +94,12 @@ def main():
         ids.append(e["id"])
     prune(OUT, ids)
     prune(OUT_BIG, ids)
+    # Keep the order the last build used (openmpc_shots.txt) and put new ids after it: the detail art is numbered by option, so sorting
+    # a new id in would renumber every later image and a thumbnail pack would carry them all again (DESIGN 6c).
+    prev = os.path.join(HERE, "openmpc_shots.txt")
+    if os.path.isfile(prev):
+        before = [x.strip() for x in open(prev) if x.strip()]
+        ids = [i for i in before if i in set(ids)] + sorted(i for i in ids if i not in set(before))
 
     if len(ids) > CAP:
         sys.exit("%d screenshots: more than CAP (%d); raise CAP here and SHOT_CAP in src/manager.c in a release" % (len(ids), CAP))

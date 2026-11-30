@@ -3316,8 +3316,8 @@ static void prepare(mgr_t *m, pkg_t *q) {
             }
         }
         if (tpq && m->own[0] && safe(m->own)) {
-            /* MPC is stopped: the thumbnail pack (DESIGN 6c) into each skin folder. Per folder: a copy, the pack's files for that folder's
-             * theme over it, the whole skin checked against the pack's manifest, then swapped in; anything amiss keeps the folder as it was.
+            /* MPC is stopped: the thumbnail pack (DESIGN 6c) into each skin folder. Per folder: a copy, the pack's common files and then
+             * those for that folder's theme over it, the whole skin checked against the pack's manifest, then swapped in; anything amiss keeps the folder as it was.
              * Journalled per folder (recover.sh puts back one cut off between its two renames). Before the theme step, which then copies
              * the wanted (now updated) theme over "Plugin Skins" if it still differs. */
             fprintf(f, "T='%s'; X='" WORK "/thumbs'; R=%lld\n"
@@ -3328,7 +3328,7 @@ static void prepare(mgr_t *m, pkg_t *q) {
                        "  [ -f \"$X/$t/.thumbs-manifest\" ] || { ok=0; echo \"-- thumbnails: the pack has no $t skin\"; break; }\n"
                        "  jot \"begin${TAB}thumbs$TAB$T$TAB$d\"\n"
                        "  rm -rf \"$T/.thumbs.new\" \"$T/.thumbs.old\"\n"
-                       "  if cp -a \"$T/$d\" \"$T/.thumbs.new\" && cp -a \"$X/$t/.\" \"$T/.thumbs.new/\" && (cd \"$T/.thumbs.new\" && sha256sum -c .thumbs-manifest >/dev/null 2>&1) "
+                       "  if cp -a \"$T/$d\" \"$T/.thumbs.new\" && { [ ! -d \"$X/common\" ] || cp -a \"$X/common/.\" \"$T/.thumbs.new/\"; } && cp -a \"$X/$t/.\" \"$T/.thumbs.new/\" && (cd \"$T/.thumbs.new\" && sha256sum -c .thumbs-manifest >/dev/null 2>&1) "
                        "&& echo \"$R\" > \"$T/.thumbs.new/.thumbs-rev\" && mv \"$T/$d\" \"$T/.thumbs.old\" && mv \"$T/.thumbs.new\" \"$T/$d\"; then rm -rf \"$T/.thumbs.old\"\n"
                        "  else ok=0; [ -d \"$T/$d\" ] || mv \"$T/.thumbs.old\" \"$T/$d\"; rm -rf \"$T/.thumbs.new\"; echo \"-- thumbnails: $d kept as it was\"; fi\n"
                        "  jot \"end${TAB}thumbs\"\n"
