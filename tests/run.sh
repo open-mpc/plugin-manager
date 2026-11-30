@@ -497,6 +497,28 @@ thumbs_reset; mv "/tmp/own/Plugin Skins.dark" /tmp/own/.thumbs.old; mkdir -p /tm
 printf "pid\t99999\nbegin\tthumbs\t/tmp/own\tPlugin Skins.dark\n" > /tmp/thumbs.journal; : > /tmp/thumbs.res
 sh /p/src/recover.sh /tmp/thumbs.journal /tmp/thumbs.res | grep -q "thumbnails (Plugin Skins.dark): the skin was put back" && [ -f "/tmp/own/Plugin Skins.dark/.theme" ] && [ ! -e /tmp/own/.thumbs.old ] && [ ! -e /tmp/own/.thumbs.new ] \
   || { ls -la /tmp/own; echo "FAIL: recover.sh and a cut-off thumbnail step"; exit 1; }
+# the Plugin Manager app (DESIGN 6c phase 4): APPLY also keeps the pack in the app folder, and pm-app-start.sh lays it over the app skin
+A=/data/mpc-addins/pm-app; rm -rf "$A" /run/openmpc-pm-app; mkdir -p "$A" /tmp/appskin
+printf "#!/bin/sh\nexit 0\n" > "$A/openmpc-pm-daemon"; chmod +x "$A/openmpc-pm-daemon"; cp /p/modeslot/app/pm-app-start.sh "$A/"
+rm -rf "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; tar -C /tmp/appskin -cf "$A/pm-skin.tar" "Plugin Skins"
+thumbs_reset
+/tmp/drive_addins thumbs > /tmp/thumbs-app.out; sh /tmp/openmpc-pm/apply.sh
+[ "$(cat "$A/thumbs/rev")" = 202611300001 ] && [ -f "$A/thumbs/light/.thumbs-manifest" ] && [ -f "$A/thumbs/common/sh_shot_beta.png" ] && [ -f "/tmp/own/Plugin Skins.dark/sh_new_beta.png" ] \
+  && [ ! -e "$A/thumbs.new" ] || { cat /tmp/thumbs-app.out; ls -la "$A"; echo "FAIL: APPLY keeps the pack for the app and updates the plugin"; exit 1; }
+sh "$A/pm-app-start.sh" 2> /tmp/app-start.out
+grep -q "thumbnail pack 202611300001 laid over the skin" /tmp/app-start.out && [ -f "/run/openmpc-pm-app/Plugin Skins/sh_new_beta.png" ] && [ -f "/run/openmpc-pm-app/Plugin Skins/sh_shot_beta.png" ] \
+  && [ "$(cat "/run/openmpc-pm-app/Plugin Skins/.thumbs-rev")" = 202611300001 ] || { cat /tmp/app-start.out; echo "FAIL: pm-app-start.sh and the pack"; exit 1; }
+sh "$A/pm-app-start.sh" 2> /tmp/app-start2.out
+! grep -q "thumbnail pack" /tmp/app-start2.out || { cat /tmp/app-start2.out; echo "FAIL: the pack is laid again with nothing changed"; exit 1; }
+# a pack that does not fit the app skin (made for another build): the packaged skin, logged once, not tried at every start
+echo 202611300009 > "$A/thumbs/rev"; echo other > "$A/thumbs/light/sh_new_beta.png"
+sh "$A/pm-app-start.sh" 2> /tmp/app-start3.out; sh "$A/pm-app-start.sh" 2> /tmp/app-start4.out
+grep -q "does not fit this skin" /tmp/app-start3.out && ! grep -q "thumbnail pack" /tmp/app-start4.out && [ ! -e "/run/openmpc-pm-app/Plugin Skins/sh_new_beta.png" ] \
+  && [ -f "/run/openmpc-pm-app/Plugin Skins/TUI.json" ] && [ ! -e /run/openmpc-pm-app/thumbs.new ] || { cat /tmp/app-start3.out /tmp/app-start4.out; echo "FAIL: a pack that does not fit"; exit 1; }
+# the app alone (its engine has no theme skins in its folder): the pack is offered for the app and only its store changes
+rm -rf "$A/thumbs" /tmp/openmpc-pm; PM_OWN=/tmp/no-such-folder /tmp/drive_addins thumbs > /tmp/thumbs-app2.out; sh /tmp/openmpc-pm/apply.sh
+grep -qF "start: can=1 |1 NEW|" /tmp/thumbs-app2.out && [ "$(cat "$A/thumbs/rev")" = 202611300001 ] || { cat /tmp/thumbs-app2.out; echo "FAIL: the app engine and the pack"; exit 1; }
+rm -rf "$A" /run/openmpc-pm-app
 unset PM_OWN
 echo "theme OK"
 fi # theme

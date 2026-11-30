@@ -2,7 +2,9 @@
 # Plugin Manager app: start the Manager's daemon, which draws the "Plugin Manager" mode slot's page and serves the web
 # page on port 8790. modeslot.so runs this, detached, each time MPC starts (it sits next to the library in
 # /data/mpc-addins/<id>/). Steps:
-#   1. unpack the skin (pm-skin.tar) into /run/openmpc-pm-app, once per boot or when the addin was updated
+#   1. unpack the skin (pm-skin.tar) into /run/openmpc-pm-app, once per boot or when the addin was updated, and lay the
+#      thumbnail pack the Manager kept in thumbs/ over it (DESIGN.md 6c; checked whole, else the skin stays as packaged);
+#      a daemon already drawing the old skin is stopped first, so it starts again on the new one
 #   2. if this daemon already runs (unit openmpc-pm-app), nothing more to do
 #   3. otherwise stop the Plugin Manager plugin's own background server, if it runs (unit openmpc-pm-daemon, a transient
 #      unit on Gen2, a persistent one on Gen1 and Force: the app wins, one daemon only, as both use port 8790 and the
@@ -16,9 +18,26 @@ log() { echo "pm-app: $*" >&2; }
 [ -x "$BIN" ] || { log "no $BIN"; exit 1; }
 
 mkdir -p "$R"
-if [ ! -f "$R/skin.ok" ] || [ "$D/pm-skin.tar" -nt "$R/skin.ok" ]; then
-    rm -rf "$R/Plugin Skins" "$R/skin.ok"
+P="$D/thumbs"; S="$R/Plugin Skins"
+want=$(cat "$P/rev" 2>/dev/null); have=$(cat "$S/.thumbs-rev" 2>/dev/null); misfit=$(cat "$R/thumbs.misfit" 2>/dev/null)
+fresh=0
+if [ ! -f "$R/skin.ok" ] || [ "$D/pm-skin.tar" -nt "$R/skin.ok" ]; then fresh=1; rm -f "$R/thumbs.misfit"; misfit=''; fi
+[ -n "$want" ] && [ "$want" != "$have" ] && [ "$want" != "$misfit" ] && fresh=1
+if [ $fresh = 1 ]; then
+    systemctl stop "$U" 2>/dev/null   # it reads the skin's id list and table once, at its start
+    rm -rf "$S" "$R/skin.ok" "$R/thumbs.new"
     tar xf "$D/pm-skin.tar" -C "$R" && touch "$R/skin.ok" || { log "could not unpack the skin"; exit 1; }
+    if [ -n "$want" ] && [ -d "$P" ]; then
+        t=$(cat "$S/.theme" 2>/dev/null || echo light)
+        if [ -f "$P/$t/.thumbs-manifest" ] && cp -a "$S" "$R/thumbs.new" && { [ ! -d "$P/common" ] || cp -a "$P/common/." "$R/thumbs.new/"; } \
+           && cp -a "$P/$t/." "$R/thumbs.new/" && (cd "$R/thumbs.new" && sha256sum -c .thumbs-manifest >/dev/null 2>&1) \
+           && echo "$want" > "$R/thumbs.new/.thumbs-rev" && rm -rf "$S" && mv "$R/thumbs.new" "$S"; then
+            log "thumbnail pack $want laid over the skin"
+        else   # made for another skin (an older pack after an update of the app): the packaged skin, and not tried again until either changes
+            rm -rf "$R/thumbs.new"; [ -d "$S" ] || { tar xf "$D/pm-skin.tar" -C "$R" || exit 1; }
+            echo "$want" > "$R/thumbs.misfit"; log "thumbnail pack $want does not fit this skin: not used"
+        fi
+    fi
 fi
 
 pid=$(systemctl show -p MainPID --value "$U" 2>/dev/null)

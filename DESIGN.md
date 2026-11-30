@@ -179,7 +179,13 @@ cache (6b). What the skin really depends on is the option *count*: a `when=r1_sh
    run while MPC is stopped and journalled like the theme swap: for each of `.dark` and `.light`, copy to `.thumbs.new`, unzip that theme's
    files over it, check the manifest with `sha256sum -c`, then swap; the active `Plugin Skins` is copied from the wanted theme. Any failure
    keeps the old skins. A self-update brings a new release's skin, which has those thumbnails baked in anyway.
-4. **The app (phase 4).** `pm-app-start.sh` unpacks `pm-skin.tar` into `/run` at boot; it also applies a pack kept in the addin folder.
+4. **The app (phase 4, built 2026-11-30, offline).** The app draws from its own copy of the skin (`pm-skin.tar`, unpacked into
+   `/run/openmpc-pm-app` by `pm-app-start.sh` at MPC's start). APPLY also keeps the unpacked pack and its revision in `<APP_DIR>/thumbs`
+   (swapped in whole) whenever the app is installed, and the engine offers the pack while either target (this plugin's skins, the app's
+   store) is behind it (`tp_targets`; the app's own engine has only the store). At MPC's start `pm-app-start.sh` sees a kept revision the
+   skin in `/run` lacks, stops the daemon (it reads the id list and page table once), unpacks the tar again, lays `common/` and the
+   skin's theme over it, checks the manifest and starts the daemon on it. A pack that does not fit (an older one after the app was updated)
+   leaves the packaged skin and is noted in `/run/openmpc-pm-app/thumbs.misfit`, so it is not retried at every start. Test: `ONLY=theme`.
 
 **Built 2026-11-30 (offline, test `ONLY=theme`; not on a device):** phases 1 to 3. `src/manager.c` reads `THUMBS_URL` (the release's
 `thumbs-pack.json`) on each refresh (`tp_load`) and offers it while its `rev` is above the skin's `.thumbs-rev`; SETTINGS row THUMBNAILS
@@ -188,8 +194,7 @@ queue it; `prepare` downloads the zip by its sha256, checks it like a package zi
 does the per-folder copy, overlay, `sha256sum -c` and swap, journalled as `thumbs` with the folder as its act (`recover.sh` puts back a
 folder cut off between the renames); a failure writes `thumbs|fail|...` and keeps every folder. CI: the `pack` job in
 `.github/workflows/thumbs.yml` (not yet run). Only plugins new since the release get a picture: changed screenshots of existing ones are
-not picked up, as in `thumbs_check.sh` (the encoder differs between machines). Phase 4 (the app) is not built: its engine offers no pack,
-since its own folder holds no theme skins. The first release with the fixed capacity has no pack until the job runs once after it.
+not picked up, as in `thumbs_check.sh` (the encoder differs between machines). The first release with the fixed capacity has no pack until the job runs once after it.
 
 **Device run 2026-11-30 (Live III, MPC OS 3.10.1, aarch64; Force, armv7; both with 2.1.0's other files):** a build of this branch with
 the pack URLs pointed at `file:///tmp/pmtest/` (the release URL needs a release with the capacity). The 1024-option skin draws the cards'
