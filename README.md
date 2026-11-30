@@ -15,6 +15,14 @@ models, MPC OS 3.x), with a safety net: if an install fails, the plugin folder a
 
 > **Any plugin, however it was built.** The Plugin Manager is part of Open MPC, the delivery side: it installs, updates and removes catalog plugins on MPC OS 3.9.1 and 3.10.1+, including plugins built with Akai's MPC Plugin SDK. Building a plugin is the SDK's job (or the mpc-vst-plugins wrapper's).
 
+## New in 2.2
+
+- **New thumbnails without a release.** Plugins added to the catalog after a release used to show their initials until the next one.
+  SETTINGS > THUMBNAILS now says how many have pictures waiting; GET (or Get on the web page) and APPLY put them in at the next restart,
+  in the plugin and in the Plugin Manager app. Each skin is checked whole first and kept as it was if anything does not match.
+- **Works for me from the web page.** An installed plugin's card on the MPC's web page links to the catalog site with the plugin, its
+  version and your MPC filled in, and shows how many people report it working (#65).
+
 ## New in 2.0
 
 - **Progress on the MPC's own screen.** While MPC is stopped for an apply, the screen shows what is happening ("Installing Model-72 1.0.0", step 2 of 5, a moving bar, "Don't switch the MPC off") instead of going dark, then "Starting MPC". The web page shows the same step.

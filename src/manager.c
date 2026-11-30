@@ -75,7 +75,7 @@ typedef struct {
 #endif
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
-#define PM_VERSION "2.1.0"
+#define PM_VERSION "2.2.0"
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
 #define SHOT_CAP 1023   /* r<N>_shot: "none" + 1023; d_shot: "hidden", "none" + 1023 (vst/shots.py CAP) */
@@ -173,7 +173,8 @@ typedef struct {
     device_t *dev;   /* probed by the worker on each refresh */
     int clearcache;   /* SETTINGS: empty MPC's image cache at the next APPLY (it can only be emptied while MPC is stopped) */
     struct { long long rev, size; int ids, nnew, files; char sha[72]; } tp;   /* the thumbnail pack offered for PM_VERSION (rev 0: none) */
-    long long tp_have;   /* the pack revision in the skin MPC loaded (<own>/Plugin Skins/.thumbs-rev; 0: as released) */
+    long long tp_have;   /* the lowest pack revision its targets have (<own>/Plugin Skins/.thumbs-rev, <APP_DIR>/thumbs/rev; 0: as released) */
+    int tp_plug, tp_app; /* the pack's targets here: this plugin's two theme skins; the Plugin Manager app's pack store (tp_targets) */
     int thumbsq;         /* SETTINGS / web page: put the pack into the skins at the next APPLY */
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
@@ -1204,7 +1205,7 @@ static void tp_load(mgr_t *m) {   /* the worker, on each refresh; offline keeps 
     free(t);
 }
 /* the pack can go in: one is published for this version, newer than the skin's, and both theme skins are here to take it */
-static int tp_offer(const mgr_t *m) { return m->theme_can && m->own[0] && m->tp.rev > m->tp_have && m->tp.files > 0; }
+static int tp_offer(const mgr_t *m) { return (m->tp_plug || m->tp_app) && m->tp.rev > m->tp_have && m->tp.files > 0; }
 static int tp_queued(const mgr_t *m) { return m->thumbsq && tp_offer(m); }
 
 static int pt_arch_ok(const mgr_t *m, const patch_t *p) {
@@ -1665,10 +1666,6 @@ static void theme_init(mgr_t *m) {   /* after the device probe: where the settin
         snprintf(a, sizeof a, "%s/Plugin Skins", m->own);
         m->theme_applied = theme_read(a, ".theme", 1);   /* inside the skin itself: a reinstall of this plugin brings the packaged (dark) skin and this file together */
         if (!getenv("PM_PAGE_SKIN")) shots_load(a);   /* the thumbnail ids of the skin MPC loaded (the app's daemon reads its own skin's) */
-        snprintf(b, sizeof b, "%s/.thumbs-rev", a);
-        FILE *tf = fopen(b, "r");
-        m->tp_have = 0;
-        if (tf) { if (fscanf(tf, "%lld", &m->tp_have) != 1) m->tp_have = 0; fclose(tf); }
         if (!m->theme_seen) { m->theme_seen = 1; m->theme_boot = m->theme_can && m->theme != m->theme_applied; }
     }
 }
@@ -1841,6 +1838,25 @@ static int bg_stale(const mgr_t *m) {
  * same unit; while it is installed this plugin leaves the server alone: one daemon only (port 8790, one work folder). */
 #define APP_DIR "/data/mpc-addins/pm-app"
 static int app_installed(void) { return access(APP_DIR "/openmpc-pm-daemon", X_OK) == 0; }
+
+static long long rev_in(const char *path) {   /* a pack revision kept in a file; 0: none */
+    long long r = 0;
+    FILE *f = fopen(path, "r");
+    if (f) { if (fscanf(f, "%lld", &r) != 1) r = 0; fclose(f); }
+    return r;
+}
+/* Where a thumbnail pack goes (DESIGN 6c), after theme_init: this plugin's skins when both themes are in its folder, and the Plugin Manager
+ * app's pack store (<APP_DIR>/thumbs, which pm-app-start.sh lays over the app's skin at MPC's start). The app's own engine has only the
+ * store. The pack is offered while either is behind it. */
+static void tp_targets(mgr_t *m) {
+    char a[360];
+    long long hp = 0, ha = 0;
+    m->tp_plug = m->theme_can && m->own[0];
+    m->tp_app = app_installed();
+    if (m->tp_plug) { snprintf(a, sizeof a, "%s/Plugin Skins/.thumbs-rev", m->own); hp = rev_in(a); }
+    if (m->tp_app) ha = rev_in(APP_DIR "/thumbs/rev");
+    m->tp_have = m->tp_plug && m->tp_app ? (hp < ha ? hp : ha) : m->tp_plug ? hp : ha;
+}
 
 static void bg_heal(mgr_t *m) {
     static int tried;
@@ -2826,6 +2842,7 @@ static void do_refresh(mgr_t *m) {
     recover_cut_off(m);
     l.n = add_local(m->dev, tmp, l.n);
     theme_init(m);
+    tp_targets(m);
     if (retire_old_self(m) + repair_vst2_json(m)) probe_device(m->dev);   /* the old folder's entry is gone; repaired folders are listed */
     m->show_beta = cfg_get(m->dev->base, "beta", 1);
     m->web_pref = cfg_get(m->dev->base, "web", 1);
@@ -3315,13 +3332,13 @@ static void prepare(mgr_t *m, pkg_t *q) {
                     if (strcmp(synths, m->dev->vdrv[k]) && safe(m->dev->vdrv[k])) fprintf(f, "rm -rf '%s%s'\n", m->dev->vdrv[k], fb);
             }
         }
-        if (tpq && m->own[0] && safe(m->own)) {
+        if (tpq) fprintf(f, "X='" WORK "/thumbs'; R=%lld; echo '-- thumbnails'; progress thumbs '' ''; ok=1\n", tprev);
+        if (tpq && m->tp_plug && safe(m->own)) {
             /* MPC is stopped: the thumbnail pack (DESIGN 6c) into each skin folder. Per folder: a copy, the pack's common files and then
              * those for that folder's theme over it, the whole skin checked against the pack's manifest, then swapped in; anything amiss keeps the folder as it was.
              * Journalled per folder (recover.sh puts back one cut off between its two renames). Before the theme step, which then copies
              * the wanted (now updated) theme over "Plugin Skins" if it still differs. */
-            fprintf(f, "T='%s'; X='" WORK "/thumbs'; R=%lld\n"
-                       "echo '-- thumbnails'; progress thumbs '' ''; ok=1\n"
+            fprintf(f, "T='%s'\n"
                        "for d in 'Plugin Skins.dark' 'Plugin Skins.light' 'Plugin Skins'; do\n"
                        "  [ -d \"$T/$d\" ] || continue\n"
                        "  t=$(cat \"$T/$d/.theme\" 2>/dev/null || echo light)\n"
@@ -3333,10 +3350,14 @@ static void prepare(mgr_t *m, pkg_t *q) {
                        "  else ok=0; [ -d \"$T/$d\" ] || mv \"$T/.thumbs.old\" \"$T/$d\"; rm -rf \"$T/.thumbs.new\"; echo \"-- thumbnails: $d kept as it was\"; fi\n"
                        "  jot \"end${TAB}thumbs\"\n"
                        "  [ $ok = 1 ] || break\n"
-                       "done\n"
-                       "rm -rf \"$X\"\n"
-                       "[ $ok = 1 ] || echo 'thumbs|fail|the new thumbnails did not check out; the skin is as it was' >> \"$RES\"\n", m->own, tprev);
+                       "done\n", m->own);
         }
+        if (tpq && m->tp_app)   /* the app's store: the unpacked pack and its revision, swapped in whole; pm-app-start.sh checks it against the app's skin */
+            fprintf(f, "A='" APP_DIR "'; rm -rf \"$A/thumbs.new\" \"$A/thumbs.old\"\n"
+                       "if cp -a \"$X\" \"$A/thumbs.new\" && echo \"$R\" > \"$A/thumbs.new/rev\" && { [ ! -d \"$A/thumbs\" ] || mv \"$A/thumbs\" \"$A/thumbs.old\"; } && mv \"$A/thumbs.new\" \"$A/thumbs\"; then\n"
+                       "  rm -rf \"$A/thumbs.old\"; echo '-- thumbnails: kept for the Plugin Manager app'\n"
+                       "else ok=0; rm -rf \"$A/thumbs.new\"; [ -d \"$A/thumbs\" ] || [ ! -d \"$A/thumbs.old\" ] || mv \"$A/thumbs.old\" \"$A/thumbs\"; echo '-- thumbnails: the app kept its own'; fi\n");
+        if (tpq) fprintf(f, "rm -rf \"$X\"\n[ $ok = 1 ] || echo 'thumbs|fail|the new thumbnails did not check out; the skin is as it was' >> \"$RES\"\n");
         if (m->theme_can && m->own[0] && safe(m->own)) {
             /* MPC is stopped: copy the wanted skin over "Plugin Skins" (staged, then swapped; the old one goes last). Decided here, after the
              * items, from the skin that is in place now: the Manager's own update has just brought the packaged (light) skin back, and a
