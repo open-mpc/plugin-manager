@@ -1,6 +1,6 @@
 /* A web page on the local network while the manager is loaded on a track (MPC OS 3.10.1 test):
  * http://<mpc address>:WEB_PORT/ is the catalog with Install / Update / Remove and APPLY, the same queue as the screen.
- * GET /api/state is the state as JSON; POST /api/queue?id=<id>&do=install|remove|cancel, /api/migrate?on=0|1,
+ * GET /api/state is the state as JSON; POST /api/queue?id=<id>&do=install|remove|cancel, /api/migrate?on=0|1, /api/thumbs?on=0|1,
  * /api/apply (prepare, then a second call restarts MPC), /api/refresh change it. A POST must carry "X-PM: 1" and no
  * foreign Origin, so another web site open in the same browser cannot drive it (the header forces a CORS preflight,
  * which is never answered). MPC creates the plugin
@@ -70,7 +70,8 @@ static void web_state(mgr_t *m, wbuf_t *w) {
             "\"vst2\":%d,\"move\":%d,\"migrate\":%d,\"problem\":\"", m->sticky ? m->status_kind : OK, m->online, m->loaded, m->busy, m->ready, m->failed,
          count_queued(m), m->dev->vst2, m->dev->vst2 == 2 ? m->dev->nmove : 0, m->migrate);
     wesc(w, m->dev->problem, 0);
-    wput(w, "\",\"downloading\":%d,\"progress\":%.2f,\"disk\":\"", m->downloading, m->progress);
+    wput(w, "\",\"thumbs\":{\"offer\":%d,\"new\":%d,\"queued\":%d}", tp_offer(m), tp_offer(m) ? m->tp.nnew : 0, tp_queued(m));
+    wput(w, ",\"downloading\":%d,\"progress\":%.2f,\"disk\":\"", m->downloading, m->progress);
     wesc(w, m->disk_free, 0);
     {   /* an apply under way (MPC is stopped, this page is all there is to see): "step\tof\tact\tid\tversion", from apply.sh */
         char j[300], pr[200] = "";
@@ -172,6 +173,10 @@ static const char *web_post(mgr_t *m, const char *path) {   /* "" done, else why
             else err = "not possible now";
             m->menu = -1;
         }
+    } else if (!strncmp(path, "/api/thumbs?", 12) && web_arg(path + 11, "on", d, sizeof d)) {   /* the thumbnail pack (DESIGN 6c), as SETTINGS GET */
+        if (busy) err = "busy";
+        else if (tp_offer(m)) { m->thumbsq = d[0] == '1'; m->ready = m->failed = 0; m->sticky = 0; }
+        else err = "no new thumbnails";
     } else if (!strncmp(path, "/api/migrate?", 13) && web_arg(path + 12, "on", d, sizeof d)) {
         if (m->dev->vst2 == 2 && m->dev->nmove) { m->migrate = d[0] == '1'; m->ready = m->failed = 0; m->sticky = 0; }
         else err = "nothing to move";

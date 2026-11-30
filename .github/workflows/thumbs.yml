@@ -1,6 +1,10 @@
-# Weekly: checks whether the catalog has plugins with screenshots that the Plugin Manager's skin has no thumbnail for (they show initials until
-# the next release), and if so pushes a branch with the new thumbnails and opens a PR (or an issue with a compare link: this repo does not let
-# Actions create pull requests). It never releases anything; a person reviews it and runs the Plugin Manager release workflow.
+# Weekly, two jobs:
+# - check: whether the catalog has plugins with screenshots that the Plugin Manager's skin has no thumbnail for (they show initials until
+#   the next release), and if so pushes a branch with the new thumbnails and opens a PR (or an issue with a compare link: this repo does not
+#   let Actions create pull requests). It never releases anything; a person reviews it and runs the Plugin Manager release workflow.
+# - pack: the thumbnail pack for the LATEST release (DESIGN.md 6c): rebuilds that release's skins at its tag with the new screenshots,
+#   diffs them against the skins in its aarch64 zip (vst/thumbs_pack.py) and uploads thumbs-pack.zip and thumbs-pack.json to that release.
+#   SETTINGS > THUMBNAILS > GET on the MPC puts it in at the next APPLY. Skipped for a release from before the fixed thumbnail capacity.
 name: Plugin Manager thumbnails
 on:
   schedule:
@@ -29,3 +33,60 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           MPC_VST: ${{ runner.temp }}/mpc-vst-plugins
         run: vst/thumbs_check.sh
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: The latest release
+        id: rel
+        run: |
+          tag=$(gh api "repos/$GH_REPO/releases" --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("plugin-manager-g2-v"))][0].tag_name')
+          [ -n "$tag" ] || { echo "no release"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "version=${tag#plugin-manager-g2-v}" >> "$GITHUB_OUTPUT"; echo "latest release: $tag"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.rel.outputs.tag }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow
+      - uses: docker/setup-qemu-action@v3
+      - name: The release's skins, its build tools and the live catalog
+        id: src
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh release download "${{ steps.rel.outputs.tag }}" -p '*-mpc-aarch64.zip' -D "$RUNNER_TEMP/rel"
+          unzip -q "$RUNNER_TEMP"/rel/*.zip -d "$RUNNER_TEMP/rel/x"
+          old=$(dirname "$(find "$RUNNER_TEMP/rel/x" -type d -name 'Plugin Skins.dark' | head -n 1)")
+          if [ ! -f "$old/Plugin Skins.dark/openmpc_shots.txt" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "::notice::${{ steps.rel.outputs.tag }} is from before the fixed thumbnail capacity: no pack"; exit 0; fi
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+          ref=$(sed -n 's/^ *TOOLS_REF: *\([0-9a-f]\{40\}\).*/\1/p' .github/workflows/plugin-manager.yml | head -n 1)   # the tools the release was built with
+          git clone -q https://github.com/open-mpc/mpc-vst-plugins.git "$RUNNER_TEMP/tools" && git -C "$RUNNER_TEMP/tools" checkout -q "$ref"
+          git clone -q --depth 1 https://github.com/open-mpc/mpc-vst-plugins.git "$RUNNER_TEMP/live"
+      - name: Thumbnails for the plugins new since the release, then the skins
+        if: ${{ steps.src.outputs.skip != '1' }}
+        run: |
+          set -euo pipefail
+          MPC_VST="$RUNNER_TEMP/live" python3 vst/shots.py
+          git ls-files vst/images/shots vst/images/shots_detail | xargs -r git checkout --   # the release's images stay byte for byte (thumbs_check.sh)
+          MPC_VST="$RUNNER_TEMP/tools" vst/build_themes.sh aarch64
+      - name: The pack
+        if: ${{ steps.src.outputs.skip != '1' }}
+        run: |
+          set -euo pipefail
+          git show HEAD:vst/params.json > "$RUNNER_TEMP/params-release.json"
+          new=$(ls -d vst/build/skin/*/ | head -n 1)
+          python3 vst/thumbs_pack.py "${{ steps.src.outputs.old }}" "$new" "$RUNNER_TEMP/pack" --version "${{ steps.rel.outputs.version }}" \
+            --rev "$(date -u +%Y%m%d%H%M)" --params-old "$RUNNER_TEMP/params-release.json" --params-new vst/params.json
+          now=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["new"]))' "$RUNNER_TEMP/pack/thumbs-pack.json")
+          was=$(gh release download "${{ steps.rel.outputs.tag }}" -p thumbs-pack.json -O - 2>/dev/null | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["new"]))' 2>/dev/null || true)
+          if [ -z "$now" ]; then echo "no plugins new since the release: nothing to publish"; exit 0; fi
+          if [ "$now" = "$was" ]; then echo "the published pack already has these: $now"; exit 0; fi
+          # the zip before its index: a device that reads the new index then finds the zip it names (the other order fails its checksum)
+          gh release upload "${{ steps.rel.outputs.tag }}" "$RUNNER_TEMP/pack/thumbs-pack.zip" --clobber
+          gh release upload "${{ steps.rel.outputs.tag }}" "$RUNNER_TEMP/pack/thumbs-pack.json" --clobber
+          echo "::notice::thumbnail pack for ${{ steps.rel.outputs.tag }}: $now"

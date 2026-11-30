@@ -111,9 +111,14 @@ def main():
                             ("beta", "BETA PLUGINS", "Show beta releases in Discover. Plugins you have installed always show."),
                             ("web", "WEB PAGE", "Serve the plugin list on your network (port 8790) while this plugin is loaded."),
                             ("bgsrv", "BACKGROUND SERVER", "Keep the web page on your network all the time, started at boot — no need to load this plugin."),
-                            ("cache", "IMAGE CACHE", "MPC's skin cache fills up and then skins draw black. Clearing restarts MPC (APPLY).")):
-        svg("set_row_%s.svg" % nm, 1232, 82, '<rect x="0.5" y="0.5" width="1231" height="81" rx="8" fill="%s" stroke="%s"/>' % (PANEL, LINE)
-            + text(28, 34, title, 26, INK, 700, spacing=1) + text(28, 64, desc, 21, DIM, 600))
+                            ("cache", "IMAGE CACHE", "MPC's skin cache fills up and then skins draw black. Clearing restarts MPC (APPLY)."),
+                            ("thumbs", "THUMBNAILS", "Pictures for plugins added to the catalog since this release.")):
+        svg("set_row_%s.svg" % nm, 1232, 72, '<rect x="0.5" y="0.5" width="1231" height="71" rx="8" fill="%s" stroke="%s"/>' % (PANEL, LINE)
+            + text(28, 30, title, 26, INK, 700, spacing=1) + text(28, 58, desc, 21, DIM, 600))
+    svg("set_get.svg", 150, 46, '<rect x="1" y="1" width="148" height="44" rx="8" fill="%s" stroke="%s" stroke-width="2"/>' % (PANEL, AMBER)
+        + text(75, 30, "GET", 17, AMBER_TX, 700, anchor="middle", spacing=1.5))
+    svg("set_getq.svg", 150, 46, '<rect x="1" y="1" width="148" height="44" rx="8" fill="%s"/>' % AMBER
+        + text(75, 29, "QUEUED  \u00b7  CANCEL", 13, "#1a1205", 700, anchor="middle", spacing=0.6))
     svg("set_clear.svg", 150, 46, '<rect x="1" y="1" width="148" height="44" rx="8" fill="%s" stroke="%s" stroke-width="2"/>' % (PANEL, DIM)
         + text(75, 30, "CLEAR", 17, INK, 700, anchor="middle", spacing=1.5))
     svg("set_btn.svg", 150, 46, '<rect x="1" y="1" width="148" height="44" rx="8" fill="%s" stroke="%s" stroke-width="2"/>' % (PANEL, DIM)

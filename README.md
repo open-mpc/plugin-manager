@@ -203,7 +203,10 @@ after main's own run has finished. Then `tools/pm_release.py` in mpc-vst-plugins
 
 **Thumbnails** are baked into the skin when a release is built, so a plugin added to the catalog later shows its initials until the next release. A weekly
 check (`.github/workflows/thumbs.yml`, `vst/thumbs_check.sh`) regenerates them from the live catalog and, when there are new ones,
-pushes a branch and opens a pull request (or an issue with a compare link) for review; it never releases anything.
+pushes a branch and opens a pull request (or an issue with a compare link) for review; it never releases anything. From the release after 2.1.0,
+the same weekly run also publishes a **thumbnail pack** on the latest release: SETTINGS > THUMBNAILS shows how many are new, GET queues
+it (or Get on the web page), and the next APPLY puts it into both skins while MPC is restarted. Each skin is checked whole before it is
+swapped in, and kept as it was otherwise (DESIGN.md 6c). The web page always shows the catalog's live pictures.
 
 `DESIGN.md` has the design and the evidence behind it (what was seen on a device and what is only offline); `docs/NOTES.md` in mpc-vst-plugins has
 the dated device findings. Releases are built by `.github/workflows/plugin-manager.yml`.

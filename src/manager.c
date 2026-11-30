@@ -76,6 +76,15 @@ typedef struct {
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
 #define PM_VERSION "2.1.0"
+/* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
+ * catalog gains screenshots. Tests set both to file:// fixtures. */
+#define SHOT_CAP 1023   /* r<N>_shot: "none" + 1023; d_shot: "hidden", "none" + 1023 (vst/shots.py CAP) */
+#ifndef THUMBS_URL
+#define THUMBS_URL "https://github.com/open-mpc/plugin-manager/releases/download/plugin-manager-g2-v" PM_VERSION "/thumbs-pack.json"
+#endif
+#ifndef THUMBS_ZIP_URL
+#define THUMBS_ZIP_URL "https://github.com/open-mpc/plugin-manager/releases/download/plugin-manager-g2-v" PM_VERSION "/thumbs-pack.zip"
+#endif
 #endif
 #define WORK "/tmp/openmpc-pm"
 #define MAXPKG 1024   /* cards kept: the catalog (272 plugins on 2026-11-17), then local zips and unregistered folders; what does not fit is logged */
@@ -163,6 +172,9 @@ typedef struct {
     char fetch_err[120];   /* the last failed download's reason (libcurl's words), shown when a download gives up */
     device_t *dev;   /* probed by the worker on each refresh */
     int clearcache;   /* SETTINGS: empty MPC's image cache at the next APPLY (it can only be emptied while MPC is stopped) */
+    struct { long long rev, size; int ids, nnew, files; char sha[72]; } tp;   /* the thumbnail pack offered for PM_VERSION (rev 0: none) */
+    long long tp_have;   /* the pack revision in the skin MPC loaded (<own>/Plugin Skins/.thumbs-rev; 0: as released) */
+    int thumbsq;         /* SETTINGS / web page: put the pack into the skins at the next APPLY */
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
@@ -1160,6 +1172,41 @@ static void patches_load(mgr_t *m) {   /* the worker, on each refresh; nothing c
     pthread_mutex_unlock(&m->mu);
     free(tmp);
 }
+/* The thumbnail pack's index (vst/thumbs_pack.py thumbs-pack.json): kept only when it is for this version and its fields are sane */
+static const char *tp_member(const char *key, const char *v, void *ud) {
+    mgr_t *t = ud;   /* a scratch mgr_t's tp: only the fields below are touched */
+    char b[80];
+    if (!strcmp(key, "version") && *v == '"') { const char *r = jstr(v, b, sizeof b); if (r && strcmp(b, PM_VERSION)) t->tp.rev = -1; return r; }
+    if (!strcmp(key, "sha256") && *v == '"') return jstr(v, t->tp.sha, sizeof t->tp.sha);
+    if (!strcmp(key, "rev")) { if (t->tp.rev >= 0) t->tp.rev = atoll(v); return jskip(v); }
+    if (!strcmp(key, "size")) { t->tp.size = atoll(v); return jskip(v); }
+    if (!strcmp(key, "ids")) { t->tp.ids = atoi(v); return jskip(v); }
+    if (!strcmp(key, "files")) { t->tp.files = atoi(v); return jskip(v); }
+    if (!strcmp(key, "new") && *v == '[') {   /* the ids new since the release: only counted */
+        const char *p = ws(v + 1);
+        while (*p == '"') { p = jstr(p, NULL, 0); if (!p) return NULL; t->tp.nnew++; p = ws(p); if (*p == ',') p = ws(p + 1); }
+        return *p == ']' ? p + 1 : NULL;
+    }
+    return NULL;
+}
+static void tp_load(mgr_t *m) {   /* the worker, on each refresh; offline keeps what was read before */
+    mgr_t *t = calloc(1, sizeof *t);
+    if (!t) return;
+    sink_t s = {0};
+    int ok = fetch(m, THUMBS_URL, &s) == 0 && s.buf && jobject(s.buf, tp_member, t);
+    free(s.buf);
+    if (ok) {
+        if (t->tp.rev <= 0 || strlen(t->tp.sha) != 64 || t->tp.size <= 0 || t->tp.size > (64ll << 20) || t->tp.ids > SHOT_CAP) memset(&t->tp, 0, sizeof t->tp);
+        pthread_mutex_lock(&m->mu);
+        if (memcmp(&m->tp, &t->tp, sizeof t->tp)) { m->tp = t->tp; m->rev++; }
+        pthread_mutex_unlock(&m->mu);
+    } else logf_("thumbnail pack: no index for %s (%s)", PM_VERSION, THUMBS_URL);   /* a release with no pack yet: nothing to offer */
+    free(t);
+}
+/* the pack can go in: one is published for this version, newer than the skin's, and both theme skins are here to take it */
+static int tp_offer(const mgr_t *m) { return m->theme_can && m->own[0] && m->tp.rev > m->tp_have && m->tp.files > 0; }
+static int tp_queued(const mgr_t *m) { return m->thumbsq && tp_offer(m); }
+
 static int pt_arch_ok(const mgr_t *m, const patch_t *p) {
     char a[48];
     snprintf(a, sizeof a, "%s", m->dev->arch);
@@ -1605,6 +1652,7 @@ static int repair_vst2_json(mgr_t *m) {
     return n;
 }
 
+static int shots_load(const char *skin);   /* below, beside shot() */
 static void theme_init(mgr_t *m) {   /* after the device probe: where the settings are is where the theme files go */
     char a[340], b[340];
     own_folder(m->own, sizeof m->own);
@@ -1616,6 +1664,11 @@ static void theme_init(mgr_t *m) {   /* after the device probe: where the settin
         m->theme = theme_read(m->dev->base, ".openmpcpm-theme", 1);   /* light is the default */
         snprintf(a, sizeof a, "%s/Plugin Skins", m->own);
         m->theme_applied = theme_read(a, ".theme", 1);   /* inside the skin itself: a reinstall of this plugin brings the packaged (dark) skin and this file together */
+        if (!getenv("PM_PAGE_SKIN")) shots_load(a);   /* the thumbnail ids of the skin MPC loaded (the app's daemon reads its own skin's) */
+        snprintf(b, sizeof b, "%s/.thumbs-rev", a);
+        FILE *tf = fopen(b, "r");
+        m->tp_have = 0;
+        if (tf) { if (fscanf(tf, "%lld", &m->tp_have) != 1) m->tp_have = 0; fclose(tf); }
         if (!m->theme_seen) { m->theme_seen = 1; m->theme_boot = m->theme_can && m->theme != m->theme_applied; }
     }
 }
@@ -2782,6 +2835,7 @@ static void do_refresh(mgr_t *m) {
     write_report(m->dev);
     loc_build(m);
     patches_load(m);
+    tp_load(m);
     scan_installed(m->dev, tmp, l.n);
     detect_orphans(m->dev);
     l.n = add_orphans(m->dev, tmp, l.n);
@@ -2997,7 +3051,25 @@ static void prepare(mgr_t *m, pkg_t *q) {
             }
         }
     }
-    int nsteps = nq + (m->migrate ? 1 : 0) + m->nregq + (theme_dirty(m) ? 1 : 0) + 1;   /* the last one: starting MPC */
+    int tpq = tp_queued(m);
+    long long tprev = m->tp.rev;
+    if (tpq && !err) {   /* the thumbnail pack: fetched, checked and unpacked now, while MPC still runs, like a package (DESIGN 6c) */
+        pkg_t *tp = calloc(1, sizeof *tp);
+        if (!tp) err = "out of memory";
+        else {
+            snprintf(tp->id, sizeof tp->id, "thumbs");
+            snprintf(tp->name, sizeof tp->name, "Thumbnails");
+            snprintf(tp->url, sizeof tp->url, "%s", THUMBS_ZIP_URL);
+            snprintf(tp->sha, sizeof tp->sha, "%s", m->tp.sha);
+            snprintf(path, sizeof path, WORK "/thumbs-pack.zip");
+            if (download(m, tp, path)) { snprintf(why, sizeof why, "Thumbnails: download failed (%s)", m->fetch_err[0] ? m->fetch_err : "its checksum did not match"); err = why; }
+            else if ((err = inspect_zip(path))) { snprintf(why, sizeof why, "Thumbnails: %s", err); err = why; }
+            else if (sh("rm -rf '" WORK "/thumbs' && unzip -q -o '" WORK "/thumbs-pack.zip' -d '" WORK "/thumbs'; r=$?; rm -f '" WORK "/thumbs-pack.zip'; exit $r"))
+                err = "Thumbnails: the pack could not be unpacked";
+            free(tp);
+        }
+    }
+    int nsteps = nq + (m->migrate ? 1 : 0) + m->nregq + (theme_dirty(m) ? 1 : 0) + tpq + 1;   /* the last one: starting MPC */
     FILE *f = err ? NULL : fopen(WORK "/apply.sh", "w");
     if (!err && !f) err = "apply.sh could not be written";
     if (f) {
@@ -3242,6 +3314,28 @@ static void prepare(mgr_t *m, pkg_t *q) {
                 for (int k = 1; fb && k < m->dev->nvdrv; k++)   /* and on any other drive */
                     if (strcmp(synths, m->dev->vdrv[k]) && safe(m->dev->vdrv[k])) fprintf(f, "rm -rf '%s%s'\n", m->dev->vdrv[k], fb);
             }
+        }
+        if (tpq && m->own[0] && safe(m->own)) {
+            /* MPC is stopped: the thumbnail pack (DESIGN 6c) into each skin folder. Per folder: a copy, the pack's common files and then
+             * those for that folder's theme over it, the whole skin checked against the pack's manifest, then swapped in; anything amiss keeps the folder as it was.
+             * Journalled per folder (recover.sh puts back one cut off between its two renames). Before the theme step, which then copies
+             * the wanted (now updated) theme over "Plugin Skins" if it still differs. */
+            fprintf(f, "T='%s'; X='" WORK "/thumbs'; R=%lld\n"
+                       "echo '-- thumbnails'; progress thumbs '' ''; ok=1\n"
+                       "for d in 'Plugin Skins.dark' 'Plugin Skins.light' 'Plugin Skins'; do\n"
+                       "  [ -d \"$T/$d\" ] || continue\n"
+                       "  t=$(cat \"$T/$d/.theme\" 2>/dev/null || echo light)\n"
+                       "  [ -f \"$X/$t/.thumbs-manifest\" ] || { ok=0; echo \"-- thumbnails: the pack has no $t skin\"; break; }\n"
+                       "  jot \"begin${TAB}thumbs$TAB$T$TAB$d\"\n"
+                       "  rm -rf \"$T/.thumbs.new\" \"$T/.thumbs.old\"\n"
+                       "  if cp -a \"$T/$d\" \"$T/.thumbs.new\" && { [ ! -d \"$X/common\" ] || cp -a \"$X/common/.\" \"$T/.thumbs.new/\"; } && cp -a \"$X/$t/.\" \"$T/.thumbs.new/\" && (cd \"$T/.thumbs.new\" && sha256sum -c .thumbs-manifest >/dev/null 2>&1) "
+                       "&& echo \"$R\" > \"$T/.thumbs.new/.thumbs-rev\" && mv \"$T/$d\" \"$T/.thumbs.old\" && mv \"$T/.thumbs.new\" \"$T/$d\"; then rm -rf \"$T/.thumbs.old\"\n"
+                       "  else ok=0; [ -d \"$T/$d\" ] || mv \"$T/.thumbs.old\" \"$T/$d\"; rm -rf \"$T/.thumbs.new\"; echo \"-- thumbnails: $d kept as it was\"; fi\n"
+                       "  jot \"end${TAB}thumbs\"\n"
+                       "  [ $ok = 1 ] || break\n"
+                       "done\n"
+                       "rm -rf \"$X\"\n"
+                       "[ $ok = 1 ] || echo 'thumbs|fail|the new thumbnails did not check out; the skin is as it was' >> \"$RES\"\n", m->own, tprev);
         }
         if (m->theme_can && m->own[0] && safe(m->own)) {
             /* MPC is stopped: copy the wanted skin over "Plugin Skins" (staged, then swapped; the old one goes last). Decided here, after the
@@ -3540,7 +3634,7 @@ static int can_apply(const mgr_t *m) {
 }
 
 static int count_queued(const mgr_t *m) {
-    int n = theme_dirty(m) + m->migrate + m->nregq + m->clearcache;   /* a theme change (or the move to VST2 Plugins) is applied like an install: stop MPC, ..., start MPC */
+    int n = theme_dirty(m) + m->migrate + m->nregq + m->clearcache + tp_queued(m);   /* a theme change (or the move to VST2 Plugins) is applied like an install: stop MPC, ..., start MPC */
     for (int i = 0; i < m->npkg; i++) n += m->pkg[i].queued != 0;
     return n;
 }
@@ -3558,6 +3652,7 @@ static void changes_text(const mgr_t *m, char *b, int n) {   /* the restart prom
     }
     if (theme_dirty(m) && k < n) k += snprintf(b + k, n - k, "%sTheme: %s", k ? "\xc2\xa0\xc2\xb7  " : "", m->theme ? "light" : "dark");
     if (m->clearcache && k < n) k += snprintf(b + k, n - k, "%sClear image cache", k ? "\xc2\xa0\xc2\xb7  " : "");
+    if (tp_queued(m) && k < n) k += snprintf(b + k, n - k, "%sNew thumbnails (%d)", k ? "\xc2\xa0\xc2\xb7  " : "", m->tp.nnew);
     for (int r = 0; r < m->nregq && k < n; r++) k += snprintf(b + k, n - k, "%sRegister %s", k ? "\xc2\xa0\xc2\xb7  " : "", m->regq[r]);
     if (m->migrate && k < n) snprintf(b + k, n - k, "%sMove %d plugin%s to VST2 Plugins", k ? "\xc2\xa0\xc2\xb7  " : "", m->dev->nmove, m->dev->nmove == 1 ? "" : "s");
 }
@@ -3585,6 +3680,7 @@ static void queue_text(const mgr_t *m, char *b, int n) {
             k += snprintf(b + k, n - k, "  %s%s", m->pkg[i].queued == Q_REMOVE ? "\xe2\x88\x92" : "+", m->pkg[i].name);
     if (theme_dirty(m) && k < n) k += snprintf(b + k, n - k, "  Theme: %s", m->theme ? "light" : "dark");
     if (m->clearcache && k < n) k += snprintf(b + k, n - k, "  Clear image cache");
+    if (tp_queued(m) && k < n) k += snprintf(b + k, n - k, "  Thumbnails");
     for (int r = 0; r < m->nregq && k < n; r++) k += snprintf(b + k, n - k, "  Register %s", m->regq[r]);
     if (m->migrate && k < n) snprintf(b + k, n - k, "  Move %d to VST2 Plugins", m->dev->nmove);
 }
@@ -3600,10 +3696,48 @@ static void initials(const char *name, char *b) {   /* first letters of the firs
     b[k] = 0;
 }
 
-static int shot(const char *id) {   /* its r<N>_shot option: 1 + its index in SHOTS, 0: none */
-    for (int i = 0; i < (int)(sizeof SHOTS / sizeof *SHOTS); i++)
-        if (!strcmp(SHOTS[i], id)) return i + 1;
-    return 0;
+/* The thumbnail ids in r<N>_shot option order, as the skin MPC loaded was built with: <skin>/openmpc_shots.txt, one id per line
+ * (vst/shots.py). A thumbnail pack (DESIGN 6c) swaps a skin and its list together while MPC is stopped, so the list read at start always
+ * matches the skin on screen. No file (a skin from before 2.2): the compiled SHOTS. Options run to SHOT_CAP (padding after the ids), so
+ * a list longer than that is refused and the compiled one kept. */
+static char **g_shots;
+static int g_nshots = -1;   /* -1: the compiled SHOTS */
+static pthread_mutex_t g_shots_mu = PTHREAD_MUTEX_INITIALIZER;
+static int shots_load(const char *skin) {   /* the ids read, or -1 (the compiled list stays) */
+    char path[600], line[96];
+    snprintf(path, sizeof path, "%s/openmpc_shots.txt", skin);
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    char **v = NULL;
+    int n = 0, bad = 0;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!line[0]) continue;
+        if (n >= SHOT_CAP) { bad = 1; break; }
+        char **nv = realloc(v, (size_t)(n + 1) * sizeof *v);
+        if (!nv) { bad = 1; break; }
+        v = nv;
+        if (!(v[n] = strdup(line))) { bad = 1; break; }
+        n++;
+    }
+    fclose(f);
+    if (bad) { for (int i = 0; i < n; i++) free(v[i]); free(v); return -1; }
+    pthread_mutex_lock(&g_shots_mu);
+    char **old = g_shots; int on = g_nshots;
+    g_shots = v; g_nshots = n;
+    pthread_mutex_unlock(&g_shots_mu);
+    for (int i = 0; i < on; i++) free(old[i]);
+    free(old);
+    return n;
+}
+
+static int shot(const char *id) {   /* its r<N>_shot option: 1 + its index in the skin's list, 0: none */
+    int r = 0;
+    pthread_mutex_lock(&g_shots_mu);
+    if (g_nshots >= 0) { for (int i = 0; i < g_nshots && !r; i++) if (!strcmp(g_shots[i], id)) r = i + 1; }
+    else for (int i = 0; i < (int)(sizeof SHOTS / sizeof *SHOTS) && !r; i++) if (!strcmp(SHOTS[i], id)) r = i + 1;
+    pthread_mutex_unlock(&g_shots_mu);
+    return r;
 }
 
 /* line `want` (0-based) of s word-wrapped at `width` characters; the last of `lines` ends in "..." when text is left */
@@ -4008,6 +4142,8 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (!strcmp(key, "set_cache_btn")) {   /* SETTINGS: queue / cancel emptying the image cache (done by APPLY, MPC stopped) */
         m->clearcache = !m->clearcache;
         m->ready = 0;
+    } else if (!strcmp(key, "set_thumbs_btn") && !busy) {   /* SETTINGS: queue / cancel the thumbnail pack (DESIGN 6c) */
+        if (tp_offer(m)) { m->thumbsq = !m->thumbsq; m->ready = 0; }
     } else if (!strcmp(key, "set_web_btn")) {   /* SETTINGS: the web page, from the next MPC start */
         m->web_pref = !m->web_pref;
         cfg_save(m);
@@ -4230,6 +4366,12 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "about_net")) snprintf(b, n, "Catalog: %s", m->online ? "online" : "offline");
     else if (!strcmp(key, "set_theme_txt")) snprintf(b, n, "%s%s", m->theme ? "LIGHT" : "DARK", theme_dirty(m) ? "  \xc2\xb7  restart" : "");
     else if (!strcmp(key, "set_beta_txt")) snprintf(b, n, "%s", m->show_beta ? "SHOWN" : "HIDDEN");
+    else if (!strcmp(key, "thumbs_can")) snprintf(b, n, "%d", !tp_offer(m) ? 0 : tp_queued(m) ? 2 : 1);   /* off, get, queued */
+    else if (!strcmp(key, "set_thumbs_txt")) {
+        if (tp_offer(m) && m->tp.nnew) snprintf(b, n, "%d NEW%s", m->tp.nnew, tp_queued(m) ? "  \xc2\xb7  on APPLY" : "");
+        else if (tp_offer(m)) snprintf(b, n, "UPDATED%s", tp_queued(m) ? "  \xc2\xb7  on APPLY" : "");
+        else snprintf(b, n, "%s", m->online || m->tp.rev ? "UP TO DATE" : "OFFLINE");
+    }
     else if (!strcmp(key, "set_cache_txt")) {
         int cp = cache_used_pct();
         char u[24] = "unknown";

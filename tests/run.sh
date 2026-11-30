@@ -62,7 +62,7 @@ fi # devices
 if want addins; then
 echo "== addins (offline fixture)"
 fi # addins-head
-gcc $SAN -DFS_ANY=1 -DCATALOG_URL=\"file:///p/vst/build/tests/catalog.json\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches.json\" -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive_addins
+gcc $SAN -DFS_ANY=1 -DCATALOG_URL=\"file:///p/vst/build/tests/catalog.json\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches.json\" -DTHUMBS_URL=\"file:///p/vst/build/tests/thumbs-pack.json\" -DTHUMBS_ZIP_URL=\"file:///p/vst/build/tests/thumbs-pack.zip\" -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive_addins
 if want addins; then
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
 sh tests/devices/mpc-one.sh && sh tests/addins.sh && /tmp/drive_addins addins
@@ -442,6 +442,16 @@ echo dark > "/tmp/own/Plugin Skins/.theme"; echo dark > "/tmp/own/Plugin Skins.d
 export PM_OWN=/tmp/own
 # the default: no preference saved and the light skin in place: LIGHT, nothing pending
 echo light > "/tmp/own/Plugin Skins/.theme"
+# DESIGN 6c: the thumbnail ids come from the skin in place (openmpc_shots.txt), else the compiled list; a list over SHOT_CAP is refused
+/tmp/drive_addins shots > /tmp/shots0.out
+grep -q "^shot " /tmp/shots0.out && ! grep -q "^shot .*=[1-9]" /tmp/shots0.out || { echo "FAIL: the fixture addins have no compiled thumbnail"; cat /tmp/shots0.out; exit 1; }
+printf "zz-other\nbeta-addin\n" > "/tmp/own/Plugin Skins/openmpc_shots.txt"
+/tmp/drive_addins shots > /tmp/shots1.out
+grep -qi "^shot beta.*=2$" /tmp/shots1.out || { echo "FAIL: the list in the skin names beta second"; cat /tmp/shots1.out; exit 1; }
+seq 1 1024 | sed "s/^/id-/" > "/tmp/own/Plugin Skins/openmpc_shots.txt"; echo beta-addin >> "/tmp/own/Plugin Skins/openmpc_shots.txt"
+/tmp/drive_addins shots > /tmp/shots2.out
+! grep -q "^shot .*=[1-9]" /tmp/shots2.out || { echo "FAIL: a list over SHOT_CAP must be refused"; cat /tmp/shots2.out; exit 1; }
+rm -f "/tmp/own/Plugin Skins/openmpc_shots.txt"
 /tmp/drive_addins themeshow > /tmp/theme0.out
 grep -qF "start: can=1 theme=1 |LIGHT| apply_state=0" /tmp/theme0.out
 # the user chose dark earlier and dark is in place: one tap (which MPC sends twice) switches to light
@@ -460,6 +470,33 @@ grep -qF "start: can=1 theme=1 |LIGHT| apply_state=0" /tmp/theme2.out
 echo light > "/tmp/own/Plugin Skins/.theme"; echo dark > /media/az01-internal/.openmpcpm-theme
 /tmp/drive_addins themeboot > /tmp/theme3.out
 grep -qF "boot: confirm=1 apply_state=3 |Theme: dark|" /tmp/theme3.out || { cat /tmp/theme3.out; exit 1; }
+# DESIGN 6c, the thumbnail pack: SETTINGS GET queues it, APPLY puts it into every skin folder (each checked against the pack manifest)
+TS=/p/vst/build/tests/thumbs-skins
+thumbs_reset() { rm -rf /tmp/own /tmp/openmpc-pm; mkdir -p /tmp/own; cp -a "$TS/old/Plugin Skins.dark" "$TS/old/Plugin Skins.light" /tmp/own/; cp -a "/tmp/own/Plugin Skins.light" "/tmp/own/Plugin Skins"; echo light > /media/az01-internal/.openmpcpm-theme; }
+thumbs_reset
+/tmp/drive_addins thumbs > /tmp/thumbs.out
+grep -qF "start: can=1 |1 NEW|" /tmp/thumbs.out && grep -q "pressed: can=2 |1 NEW .*on APPLY| apply_state=1" /tmp/thumbs.out && grep -q "prompt: confirm=1 |.*New thumbnails (1)" /tmp/thumbs.out || { cat /tmp/thumbs.out; echo "FAIL: the thumbnail offer"; exit 1; }
+[ -f /tmp/openmpc-pm/thumbs/dark/.thumbs-manifest ] && [ -f /tmp/openmpc-pm/thumbs/common/sh_shot_beta.png ] && [ ! -e /tmp/openmpc-pm/thumbs/dark/sh_shot_beta.png ] && [ ! -e /tmp/openmpc-pm/thumbs-pack.zip ] || { echo "FAIL: the pack is unpacked before MPC stops"; exit 1; }
+sh /tmp/openmpc-pm/apply.sh
+for d in "Plugin Skins" "Plugin Skins.dark" "Plugin Skins.light"; do
+  [ -f "/tmp/own/$d/sh_new_beta.png" ] && [ -f "/tmp/own/$d/sh_shot_beta.png" ] && [ "$(cat "/tmp/own/$d/.thumbs-rev")" = 202611300001 ] && [ "$(wc -l < "/tmp/own/$d/openmpc_shots.txt")" = 2 ] || { ls -la "/tmp/own/$d"; echo "FAIL: $d did not get the pack"; exit 1; }
+done
+grep -q light "/tmp/own/Plugin Skins/TUI.json" && grep -q dark "/tmp/own/Plugin Skins.dark/TUI.json" || { echo "FAIL: a skin got the other theme"; exit 1; }
+! grep -q "^thumbs|" /tmp/openmpc-pm/result && [ ! -e /tmp/own/.thumbs.new ] && [ ! -e /tmp/own/.thumbs.old ] && [ ! -e /tmp/openmpc-pm/thumbs ] || { cat /tmp/openmpc-pm/result; echo "FAIL: thumbnail leftovers"; exit 1; }
+/tmp/drive_addins thumbs > /tmp/thumbs2.out
+grep -qF "start: can=0 |UP TO DATE|" /tmp/thumbs2.out || { cat /tmp/thumbs2.out; echo "FAIL: the pack is offered again"; exit 1; }
+/tmp/drive_addins shots > /tmp/shots3.out
+grep -qi "^shot beta.*=2$" /tmp/shots3.out || { cat /tmp/shots3.out; echo "FAIL: the new ids list is read after the pack"; exit 1; }
+# a skin that does not match what the pack was made against: the manifest check fails and every folder is kept as it was
+thumbs_reset; echo damaged > "/tmp/own/Plugin Skins.dark/sh_keep.png"
+/tmp/drive_addins thumbs > /dev/null; sh /tmp/openmpc-pm/apply.sh
+grep -q "^thumbs|fail|" /tmp/openmpc-pm/result && [ ! -e "/tmp/own/Plugin Skins.dark/sh_new_beta.png" ] && [ ! -e "/tmp/own/Plugin Skins.light/sh_new_beta.png" ] && [ "$(cat "/tmp/own/Plugin Skins.dark/sh_keep.png")" = damaged ] \
+  && [ ! -e /tmp/own/.thumbs.new ] && [ ! -e /tmp/own/.thumbs.old ] || { cat /tmp/openmpc-pm/result; echo "FAIL: a failed check must keep the skins"; exit 1; }
+# a power cut between the two renames: recover.sh puts the folder back
+thumbs_reset; mv "/tmp/own/Plugin Skins.dark" /tmp/own/.thumbs.old; mkdir -p /tmp/own/.thumbs.new
+printf "pid\t99999\nbegin\tthumbs\t/tmp/own\tPlugin Skins.dark\n" > /tmp/thumbs.journal; : > /tmp/thumbs.res
+sh /p/src/recover.sh /tmp/thumbs.journal /tmp/thumbs.res | grep -q "thumbnails (Plugin Skins.dark): the skin was put back" && [ -f "/tmp/own/Plugin Skins.dark/.theme" ] && [ ! -e /tmp/own/.thumbs.old ] && [ ! -e /tmp/own/.thumbs.new ] \
+  || { ls -la /tmp/own; echo "FAIL: recover.sh and a cut-off thumbnail step"; exit 1; }
 unset PM_OWN
 echo "theme OK"
 fi # theme

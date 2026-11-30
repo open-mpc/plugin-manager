@@ -25,6 +25,7 @@ for d in "$here"/build/skin/*/; do
     # the mode-slot page table (src/page.c), one per skin so it follows a theme switch
     for s in "Plugin Skins" "Plugin Skins.dark" "Plugin Skins.light"; do
         python3 "$here/gen_page.py" "$d/$s" "$here/params.json" -o "$d/$s/openmpc_page.txt" 2>/dev/null
+        cp "$here/openmpc_shots.txt" "$d/$s/openmpc_shots.txt"   # the thumbnail ids in option order: the engine reads them at start (DESIGN 6c)
     done
 done
 
