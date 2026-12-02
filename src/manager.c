@@ -76,6 +76,7 @@ typedef struct {
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
 #define PM_VERSION "2.2.0"
+#endif
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
 #define SHOT_CAP 1023   /* r<N>_shot: "none" + 1023; d_shot: "hidden", "none" + 1023 (vst/shots.py CAP) */
@@ -84,7 +85,6 @@ typedef struct {
 #endif
 #ifndef THUMBS_ZIP_URL
 #define THUMBS_ZIP_URL "https://github.com/open-mpc/plugin-manager/releases/download/plugin-manager-g2-v" PM_VERSION "/thumbs-pack.zip"
-#endif
 #endif
 #define WORK "/tmp/openmpc-pm"
 #define MAXPKG 1024   /* cards kept: the catalog (272 plugins on 2026-11-17), then local zips and unregistered folders; what does not fit is logged */
