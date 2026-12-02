@@ -280,6 +280,8 @@ sed -i "s|VST2Support\" val=\"1\"|VST2Support\" val=\"0\"|" /data/Settings/MPC/M
 /tmp/drive_addins links > /tmp/nosynths-off.out || true
 grep -qxF "install target: (none)" /tmp/openmpc-pm/device.txt || { grep -E "^(install target|vst2)" /tmp/openmpc-pm/device.txt; exit 1; }
 echo "vst2 OK"
+echo "== enhancements off (offline fixture): the page offers to turn External Plugin Support back on; APPLY writes the step"
+sh tests/enh.sh
 fi # vst2
 if want pick; then
 echo "== pick (offline fixture): two usable locations, CHANGE on the restart prompt"

@@ -87,6 +87,12 @@ the project's development**: the catalog, its release rules and the official way
   so another web site open in the same browser cannot drive it, but anyone on the network can open it. Source: `src/web.c`, the
   page `src/web_page.html` (embedded by `vst/gen_web.py`); tests: `ONLY=web tests/run.sh`. The page also lists Locations (MAKE DEFAULT, REGISTER: queued, written by APPLY) and Patches (CHECK; APPLY/UNDO only ask, and the PATCHES page on the MPC screen asks for one tap to confirm, so nobody on the network can change the MPC itself; a patch that restarts MPC runs outside MPC and the manager reports the result when MPC is back).
 
+**External Plugin Support off.** MPC OS 3.10.1+ lists no plugins while External Plugin Support (or the Enhancements master switch above it) is off. The page then
+  shows "External Plugin Support is off" with a **Turn on** button: it queues one step that APPLY runs first, with MPC stopped, setting
+  `Enhancements.Enabled` and `Enhancements.VST2Support` to 1 in `MPC.settings` (only those two values, line endings kept, nothing added to a
+  file that lacks the keys), then MPC starts. It is also what the background server offers when MPC is not listing the Manager itself.
+  Tests: `tests/enh.sh` (in the `vst2` section).
+
 **Safe by design**
 - Plugins go only to a folder MPC lists in `SynthContentLocations` (MPC draws a plugin's skin only from there). A location must be writable, not
   `noexec` and not a RAM disk; there is no silent fallback. When nothing qualifies, a red banner says so in plain words and `device.txt` lists every

@@ -1,6 +1,6 @@
 /* A web page on the local network while the manager is loaded on a track (MPC OS 3.10.1 test):
  * http://<mpc address>:WEB_PORT/ is the catalog with Install / Update / Remove and APPLY, the same queue as the screen.
- * GET /api/state is the state as JSON; POST /api/queue?id=<id>&do=install|remove|cancel, /api/migrate?on=0|1, /api/thumbs?on=0|1,
+ * GET /api/state is the state as JSON; POST /api/queue?id=<id>&do=install|remove|cancel, /api/migrate?on=0|1, /api/enhancements?on=0|1, /api/thumbs?on=0|1,
  * /api/apply (prepare, then a second call restarts MPC), /api/refresh change it. A POST must carry "X-PM: 1" and no
  * foreign Origin, so another web site open in the same browser cannot drive it (the header forces a CORS preflight,
  * which is never answered). MPC creates the plugin
@@ -67,8 +67,8 @@ static void web_state(mgr_t *m, wbuf_t *w) {
     wput(w, "\",\"status\":\"");
     wesc(w, st, 0);
     wput(w, "\",\"status_kind\":%d,\"online\":%d,\"loaded\":%d,\"busy\":%d,\"ready\":%d,\"failed\":%d,\"queued\":%d,"
-            "\"vst2\":%d,\"move\":%d,\"migrate\":%d,\"problem\":\"", m->sticky ? m->status_kind : OK, m->online, m->loaded, m->busy, m->ready, m->failed,
-         count_queued(m), m->dev->vst2, m->dev->vst2 == 2 ? m->dev->nmove : 0, m->migrate);
+            "\"vst2\":%d,\"enhoff\":%d,\"reenable\":%d,\"move\":%d,\"migrate\":%d,\"problem\":\"", m->sticky ? m->status_kind : OK, m->online, m->loaded, m->busy, m->ready, m->failed,
+         count_queued(m), m->dev->vst2, ENH_OFF(m->dev) ? 1 : 0, m->reenable, m->dev->vst2 == 2 ? m->dev->nmove : 0, m->migrate);
     wesc(w, m->dev->problem, 0);
     wput(w, "\",\"thumbs\":{\"offer\":%d,\"new\":%d,\"queued\":%d}", tp_offer(m), tp_offer(m) ? m->tp.nnew : 0, tp_queued(m));
     wput(w, ",\"downloading\":%d,\"progress\":%.2f,\"disk\":\"", m->downloading, m->progress);
@@ -177,6 +177,9 @@ static const char *web_post(mgr_t *m, const char *path) {   /* "" done, else why
         if (busy) err = "busy";
         else if (tp_offer(m)) { m->thumbsq = d[0] == '1'; m->ready = m->failed = 0; m->sticky = 0; }
         else err = "no new thumbnails";
+    } else if (!strncmp(path, "/api/enhancements?", 18) && web_arg(path + 17, "on", d, sizeof d)) {   /* External Plugin Support (and the Enhancements master switch) back on: queued, written by APPLY */
+        if (ENH_OFF(m->dev)) { m->reenable = d[0] == '1'; m->ready = m->failed = 0; m->sticky = 0; }
+        else err = "nothing is switched off";
     } else if (!strncmp(path, "/api/migrate?", 13) && web_arg(path + 12, "on", d, sizeof d)) {
         if (m->dev->vst2 == 2 && m->dev->nmove) { m->migrate = d[0] == '1'; m->ready = m->failed = 0; m->sticky = 0; }
         else err = "nothing to move";

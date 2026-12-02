@@ -87,6 +87,8 @@ typedef struct {
 #define THUMBS_ZIP_URL "https://github.com/open-mpc/plugin-manager/releases/download/plugin-manager-g2-v" PM_VERSION "/thumbs-pack.zip"
 #endif
 #define WORK "/tmp/openmpc-pm"
+/* External Plugin Support is off, or on with the Enhancements master switch off: MPC lists no plugins either way. vst2: 0 none, 1 off, 2 on; enh: same for Enhancements.Enabled */
+#define ENH_OFF(d) ((d)->vst2 == 1 || ((d)->vst2 == 2 && (d)->enh == 1))
 #define MAXPKG 1024   /* cards kept: the catalog (272 plugins on 2026-11-17), then local zips and unregistered folders; what does not fit is logged */
 #define ROWS_DEFAULT 5   /* plugin cards per page: the plugin's screen; the mode-slot page (page.c) can ask for up to 9 ("rows") */
 #define ROWS_MAX 9
@@ -176,6 +178,7 @@ typedef struct {
     long long tp_have;   /* the lowest pack revision its targets have (<own>/Plugin Skins/.thumbs-rev, <APP_DIR>/thumbs/rev; 0: as released) */
     int tp_plug, tp_app; /* the pack's targets here: this plugin's two theme skins; the Plugin Manager app's pack store (tp_targets) */
     int thumbsq;         /* SETTINGS / web page: put the pack into the skins at the next APPLY */
+    int reenable;   /* "turn External Plugin Support back on" is queued: APPLY sets Enhancements.Enabled and Enhancements.VST2Support to 1 in MPC.settings (MPC stopped) */
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
@@ -785,6 +788,7 @@ struct device {
     struct { char folder[300], name[64], uid[16], file[320], entry[1500]; int inst; } orphan[8];   /* folders with a plugin-meta.xml and no entry */
     int norphan;
     addin_t addin[32];
+    int enh;               /* Enhancements.Enabled, the master switch: 0 not in MPC.settings, 1 off, 2 on */
     int vst2;              /* MPC OS 3.10.1+: 0 no VST2 Support setting (older OS), 1 off, 2 on (Enhancements.VST2Support in MPC.settings) */
     char vst2dir[220];     /* "<drive of the target>/VST2 Plugins": where 3.10.1 looks for plugins (and where installs go while vst2 == 2) */
     char cand[8][200];     /* LOCATIONS: Synths folders on mounted drives MPC does not list (registered with REGISTER), cand[k] = "<mount>/Synths" */
@@ -2078,6 +2082,7 @@ static void probe_device(device_t *d) {
             attr(p, q, "file", en->file, sizeof en->file);
         }
         d->vst2 = strstr(x, "Enhancements.VST2Support\" val=\"1\"") ? 2 : strstr(x, "Enhancements.VST2Support") ? 1 : 0;
+        d->enh = strstr(x, "Enhancements.Enabled\" val=\"1\"") ? 2 : strstr(x, "Enhancements.Enabled") ? 1 : 0;
         free(x);
     }
     /* internal storage first (One: /media/az01-internal, Force: /sdcard = /media/az01-internal-sd, Gen2: /nvme, One Gen2: /storage on a loop
@@ -2401,6 +2406,7 @@ static void write_report(const device_t *d) {
     fprintf(f, "manager folder: %s\ninstall target: %s%s%s%s\n", own[0] ? own : "(unknown)", d->target[0] ? d->target : "(none)",
             d->via[0] ? "  (from " : "", d->via, d->via[0] ? ")" : "");
     fprintf(f, "vst2: %s%s%s\n", d->vst2 == 2 ? "on" : d->vst2 == 1 ? "off" : "none (MPC OS before 3.10.1)", d->vst2dir[0] ? "  " : "", d->vst2dir);
+    if (d->vst2) fprintf(f, "enhancements: %s\n", d->enh == 2 ? "on" : d->enh == 1 ? "off" : "none");
     if (d->vst2) fprintf(f, "vst2 to move: %d\n", d->nmove);
     for (int i = 0; i < d->nvdrv; i++) fprintf(f, "vst2 drive: %s  (%s)\n", d->vdrv[i], d->vname[i]);
     fprintf(f, "addins: %s\n", d->addins[0] ? d->addins : "(" ADDINS_DIR " not usable)");
@@ -2767,7 +2773,7 @@ static void show_result(mgr_t *m, const pkg_t *pkg, int n) {
         if (!strcmp(a + 1, "ok")) {
             ok++;
             char act[12] = "", ver[24] = "";
-            if (sscanf(b + 1, "%11s %23s", act, ver) >= 1 && strncmp(l, "loc-", 4)) hist_record(m->dev, l, act, ver);
+            if (sscanf(b + 1, "%11s %23s", act, ver) >= 1 && strncmp(l, "loc-", 4) && strncmp(l, "enh-", 4)) hist_record(m->dev, l, act, ver);
         }
         else {
             if (strstr(b + 1, NO_SAFE_COPY)) lost = 1;
@@ -2901,8 +2907,11 @@ static void do_refresh(mgr_t *m) {
     else { m->sticky = 0; m->rev++; }
     if (m->dev->vst2 == 2 && m->dev->nmove && !m->migrate_seen) m->migrate = m->migrate_seen = 1;
     if (!(m->dev->vst2 == 2 && m->dev->nmove)) m->migrate = 0;
+    if (!ENH_OFF(m->dev)) m->reenable = 0;
     if (!m->dev->problem[0] && m->dev->vst2 == 1)
         say_locked(m, WARN, "MPC OS 3.10.1: turn on VST2 Support (Preferences > Enhancements) and restart MPC; until then it lists no plugins");
+    else if (!m->dev->problem[0] && ENH_OFF(m->dev))
+        say_locked(m, WARN, "Enhancements are switched off, so MPC lists no plugins: turn them on (MIDI Config > Dev Enhancements) and restart MPC");
     else if (!m->dev->problem[0] && m->migrate)
         say_locked(m, WARN, "MPC OS 3.10.1 lists only plugins in VST2 Plugins: APPLY copies your %d installed plugin%s there (MPC restarts)",
                    m->dev->nmove, m->dev->nmove == 1 ? "" : "s");
@@ -3086,7 +3095,7 @@ static void prepare(mgr_t *m, pkg_t *q) {
             free(tp);
         }
     }
-    int nsteps = nq + (m->migrate ? 1 : 0) + m->nregq + (theme_dirty(m) ? 1 : 0) + tpq + 1;   /* the last one: starting MPC */
+    int nsteps = nq + (m->reenable ? 1 : 0) + (m->migrate ? 1 : 0) + m->nregq + (theme_dirty(m) ? 1 : 0) + tpq + 1;   /* the last one: starting MPC */
     FILE *f = err ? NULL : fopen(WORK "/apply.sh", "w");
     if (!err && !f) err = "apply.sh could not be written";
     if (f) {
@@ -3224,6 +3233,11 @@ static void prepare(mgr_t *m, pkg_t *q) {
             if (v) { fputs(VST2_MIGRATE_SH, v); fclose(v); }
             else err = "vst2.sh could not be written";
         }
+        if (!err && m->reenable)   /* before anything else: with the switches off MPC would not list what the steps below install. MPC is stopped, so its own settings
+                                    * write cannot undo this; only the values change (CRLF kept), nothing is added to a file that lacks a key. */
+            fprintf(f, "echo '-- turn External Plugin Support back on'\n"
+                       "item 'enh-on' '' register '' sh -c 'sed \"s|\\(name=\\\"Enhancements.Enabled\\\" val=\\\"\\)0|\\11|; s|\\(name=\\\"Enhancements.VST2Support\\\" val=\\\"\\)0|\\11|\" \"$1\" > \"$1.new\" && mv \"$1.new\" \"$1\"' sh '%s'\n",
+                    m->dev->settings);
         if (!err && m->migrate)   /* first, so an update below finds (and upgrades) the VST2 copy with the user's files in it */
             fprintf(f, "echo '-- move to VST2 Plugins'\nprogress move '' ''\nif sh '" WORK "/vst2.sh' --apply; then echo 'move-to-vst2|ok|move' >> \"$RES\"; "
                        "else echo 'move-to-vst2|fail|not every plugin could be copied to VST2 Plugins (" WORK "/apply.log)' >> \"$RES\"; fi\n");
@@ -3655,7 +3669,7 @@ static int can_apply(const mgr_t *m) {
 }
 
 static int count_queued(const mgr_t *m) {
-    int n = theme_dirty(m) + m->migrate + m->nregq + m->clearcache + tp_queued(m);   /* a theme change (or the move to VST2 Plugins) is applied like an install: stop MPC, ..., start MPC */
+    int n = theme_dirty(m) + m->reenable + m->migrate + m->nregq + m->clearcache + tp_queued(m);   /* a theme change (or the move to VST2 Plugins) is applied like an install: stop MPC, ..., start MPC */
     for (int i = 0; i < m->npkg; i++) n += m->pkg[i].queued != 0;
     return n;
 }
@@ -3675,6 +3689,7 @@ static void changes_text(const mgr_t *m, char *b, int n) {   /* the restart prom
     if (m->clearcache && k < n) k += snprintf(b + k, n - k, "%sClear image cache", k ? "\xc2\xa0\xc2\xb7  " : "");
     if (tp_queued(m) && k < n) k += snprintf(b + k, n - k, "%sNew thumbnails (%d)", k ? "\xc2\xa0\xc2\xb7  " : "", m->tp.nnew);
     for (int r = 0; r < m->nregq && k < n; r++) k += snprintf(b + k, n - k, "%sRegister %s", k ? "\xc2\xa0\xc2\xb7  " : "", m->regq[r]);
+    if (m->reenable && k < n) k += snprintf(b + k, n - k, "%sTurn External Plugin Support on", k ? "\xc2\xa0\xc2\xb7  " : "");
     if (m->migrate && k < n) snprintf(b + k, n - k, "%sMove %d plugin%s to VST2 Plugins", k ? "\xc2\xa0\xc2\xb7  " : "", m->dev->nmove, m->dev->nmove == 1 ? "" : "s");
 }
 
@@ -3703,6 +3718,7 @@ static void queue_text(const mgr_t *m, char *b, int n) {
     if (m->clearcache && k < n) k += snprintf(b + k, n - k, "  Clear image cache");
     if (tp_queued(m) && k < n) k += snprintf(b + k, n - k, "  Thumbnails");
     for (int r = 0; r < m->nregq && k < n; r++) k += snprintf(b + k, n - k, "  Register %s", m->regq[r]);
+    if (m->reenable && k < n) k += snprintf(b + k, n - k, "  Turn External Plugin Support on");
     if (m->migrate && k < n) snprintf(b + k, n - k, "  Move %d to VST2 Plugins", m->dev->nmove);
 }
 

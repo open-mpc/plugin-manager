@@ -181,12 +181,14 @@ function draw() {
   st.className = S.problem || S.status_kind == 2 ? 'e' : '';
   if (S.apply) {   // MPC is stopped and its screen is dark while apply.sh runs: say what it is doing (step, of, act, id, version)
     const [n, of, act, id, ver] = S.apply.split('\t'), p = S.plugins.find(x => x.id == id), name = p ? p.name : id;
-    const what = act == 'install' ? `Installing ${name} ${ver}` : act == 'remove' ? `Removing ${name}` : act == 'register' ? `Registering ${name}`
+    const what = act == 'install' ? `Installing ${name} ${ver}` : act == 'remove' ? `Removing ${name}` : id == 'enh-on' ? 'Turning External Plugin Support on' : act == 'register' ? `Registering ${name}`
       : act == 'theme' ? 'Switching the theme' : act == 'move' ? 'Moving plugins to VST2 Plugins' : act == 'start' ? 'Starting MPC' : 'Working';
     st.textContent = `${what} (step ${n} of ${of}). Don't switch the MPC off; it starts again by itself when this is done.`;
     st.className = '';
   }
-  $('mv').innerHTML = S.move ? `<div class="mv r"><span class="t"><b>${S.move} plugins need moving</b> so MPC OS 3.10.1 lists them.
+  $('mv').innerHTML = S.enhoff ? `<div class="mv r"><span class="t"><b>External Plugin Support is off</b>, so MPC lists no plugins.
+    This turns it back on (and the Enhancements switch it needs); MPC restarts.</span><button class="${S.reenable ? 'q' : 'p'}" ${S.busy == 2 || S.busy == 3 ? 'disabled' : ''} onclick="api('/api/enhancements?on=${S.reenable ? 0 : 1}')">${S.reenable ? 'Queued: cancel' : 'Turn on'}</button></div>` : '';
+  $('mv').innerHTML += S.move ? `<div class="mv r"><span class="t"><b>${S.move} plugins need moving</b> so MPC OS 3.10.1 lists them.
     Your projects and ROMs are kept.</span><button class="${S.migrate ? 'q' : 'p'}" onclick="api('/api/migrate?on=${S.migrate ? 0 : 1}')">${S.migrate ? 'Queued: cancel' : 'Move'}</button></div>` : '';
   const th = S.thumbs || {};   // the thumbnail pack for the MPC's own screen (DESIGN 6c); this page already shows the catalog's live pictures
   if (th.offer) $('mv').innerHTML += `<div class="mv"><span class="t"><b>${th.new ? th.new + ' new thumbnails' : 'Updated thumbnails'}</b> for the plugin list on the MPC's screen.

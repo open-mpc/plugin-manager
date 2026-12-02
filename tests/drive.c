@@ -157,6 +157,15 @@ int main(int argc, char **argv) {
     http_get("/api/state");
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "enh")) {   /* Enhancements switched off (and External Plugin Support with them): the page offers to turn them on, APPLY writes the step */
+    printf("screen status: %s\n", get("status"));   /* the page's address, once the port is held */
+    http_get("/api/state");
+    http("POST", "/api/enhancements?on=1", "X-PM: 1\r\n");
+    http_get("/api/state");
+    press("apply"); wait_for("apply_state", "3");
+    printf("prepared: status(%s): %s\n", get("status_kind"), get("status"));
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "addins")) {   /* the offline fixture (tests/fixture.py, tests/addins.sh) */
     set("kind", "3"); printf("ADDINS (DISCOVER: only the one not installed)\n"); cards();
     printf("install beta (card 1)\n"); press("r1_act"); cards();
