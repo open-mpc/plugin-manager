@@ -526,6 +526,28 @@ grep -q "does not fit this skin" /tmp/app-start3.out && ! grep -q "thumbnail pac
 # the app alone (its engine has no theme skins in its folder): the pack is offered for the app and only its store changes
 rm -rf "$A/thumbs" /tmp/openmpc-pm; PM_OWN=/tmp/no-such-folder /tmp/drive_addins thumbs > /tmp/thumbs-app2.out; sh /tmp/openmpc-pm/apply.sh
 grep -qF "start: can=1 |1 NEW|" /tmp/thumbs-app2.out && [ "$(cat "$A/thumbs/rev")" = 202611300001 ] || { cat /tmp/thumbs-app2.out; echo "FAIL: the app engine and the pack"; exit 1; }
+# the app has the theme switch too: both skins in pm-skin.tar, the choice saved in the app folder by APPLY, laid out by pm-app-start.sh
+rm -rf "$A/thumbs" "$A/theme" /run/openmpc-pm-app /tmp/openmpc-pm /tmp/appskin; mkdir -p /tmp/appskin
+cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.dark" "/tmp/appskin/Plugin Skins.dark"
+echo light > "/tmp/appskin/Plugin Skins/.theme"; echo dark > "/tmp/appskin/Plugin Skins.dark/.theme"
+tar -C /tmp/appskin -cf "$A/pm-skin.tar" "Plugin Skins" "Plugin Skins.dark"; rm -f /run/openmpc-pm-app/skin.ok
+S="/run/openmpc-pm-app/Plugin Skins"; sh "$A/pm-app-start.sh" 2> /tmp/app-t1.out
+[ "$(cat "$S/.theme")" = light ] && [ -d "$S.dark" ] || { cat /tmp/app-t1.out; echo "FAIL: the app starts light with the dark skin beside it"; exit 1; }
+echo dark > "$A/theme"; sh "$A/pm-app-start.sh" 2> /tmp/app-t2.out
+[ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t2.out; echo "FAIL: the saved dark theme is laid out"; exit 1; }
+rm -rf /run/openmpc-pm-app; sh "$A/pm-app-start.sh" 2> /tmp/app-t3.out
+[ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t3.out; echo "FAIL: dark survives a reboot"; exit 1; }
+rm -f "$A/theme"; sh "$A/pm-app-start.sh" 2> /tmp/app-t4.out
+[ "$(cat "$S/.theme")" = light ] || { cat /tmp/app-t4.out; echo "FAIL: back to light"; exit 1; }
+rm -f /tmp/openmpc-pm/apply.sh; PM_OWN="$A" PM_PAGE_SKIN="$S" /tmp/drive_addins apptheme > /tmp/app-t5.out
+grep -q "^APPTHEME can=1 now=LIGHT" /tmp/app-t5.out && grep -q "^APPTHEME ready=3" /tmp/app-t5.out || { cat /tmp/app-t5.out; echo "FAIL: the app engine offers the theme"; exit 1; }
+sh /tmp/openmpc-pm/apply.sh > /tmp/app-t6.out 2>&1
+[ "$(cat "$A/theme")" = dark ] && [ "$(cat "$S/.theme")" = light ] || { cat /tmp/app-t6.out; echo "FAIL: APPLY saves the choice and leaves the running skin"; exit 1; }
+sh "$A/pm-app-start.sh" 2> /tmp/app-t7.out
+[ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t7.out; echo "FAIL: the start after APPLY is dark"; exit 1; }
+PM_OWN="$A" PM_PAGE_SKIN="$S" /tmp/drive_addins themeshow2 > /tmp/app-t8.out
+grep -q "^APPTHEME can=1 now=DARK\r\?$" /tmp/app-t8.out || { cat /tmp/app-t8.out; echo "FAIL: nothing left to apply"; exit 1; }
+find /media /sdcard /nvme /data -name .openmpcpm-theme -delete 2>/dev/null || true
 rm -rf "$A" /run/openmpc-pm-app
 unset PM_OWN
 echo "theme OK"

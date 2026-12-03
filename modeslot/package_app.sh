@@ -32,7 +32,8 @@ cp "$DAEMON" "$STAGE/openmpc-pm-daemon"
 cp "$SPLASH" "$STAGE/openmpc-pm-splash"
 cp app/pm-app-start.sh ../vst/TitilliumWeb-SemiBold.ttf ../vst/TitilliumWeb-Bold.ttf \
    ../vst/OFL-TitilliumWeb.txt "$STAGE/"
-tar cf "$STAGE/pm-skin.tar" -C "$(dirname "$SKIN")" "Plugin Skins"
+[ -d "$SKIN.dark" ] || { echo "no dark skin beside $SKIN: build with vst/build_themes.sh" >&2; exit 1; }
+tar cf "$STAGE/pm-skin.tar" -C "$(dirname "$SKIN")" "Plugin Skins" "Plugin Skins.dark"
 python3 make_page.py "$STAGE/page.png" >/dev/null
 python3 make_page.py --icon "$STAGE/icon.png" addin/openmpc-logo.png >/dev/null
 cp app/addin.manifest "$STAGE/"
