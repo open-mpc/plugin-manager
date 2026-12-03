@@ -2965,6 +2965,35 @@ static const char *inspect_zip(const char *zip) {
     return NULL;
 }
 
+/* Where packages are fetched and unpacked (#72). Was always WORK, a RAM disk: a big selection filled it, and a retry fetched everything again.
+ * Now "<internal drive>/.openmpcpm-cache": zips are kept there as <id>-<sha first 16>.zip (a later run finds one by its sha256 and downloads
+ * nothing), and each package is unpacked in "<cache>/pkg/<id>" and removed once installed. Falls back to WORK when the drive is unusable
+ * (volatile, read-only), as before: the zip is then deleted once unpacked. */
+#define CACHE_MAX_MB 2048
+static char stage_root[260], stage_cached;
+static void stage_pick(const mgr_t *m) {
+    char why[200], c[260];
+    stage_cached = 0;
+    snprintf(stage_root, sizeof stage_root, "%s", WORK);
+    if (!m->dev || !m->dev->base[0] || !is_dir(m->dev->base) || bad_fs(m->dev->base, why, sizeof why)) return;
+    snprintf(c, sizeof c, "%s/.openmpcpm-cache", m->dev->base);
+    char cmd[600];
+    if (!can_link(m->dev->base)) return;   /* an exFAT drive (the Gen2 /nvme) loses symlinks and exec bits on unzip: RAM, as before */
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s/pkg' && [ -w '%s' ]", c, c);
+    if (sh(cmd)) return;
+    snprintf(stage_root, sizeof stage_root, "%s", c);
+    stage_cached = 1;
+}
+/* zips of other versions of the same package, and the oldest ones over CACHE_MAX_MB, go; `keep` is the one about to be used */
+static void cache_prune(const char *id, const char *keep) {
+    if (!stage_cached) return;
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "cd '%s' 2>/dev/null || exit 0; for z in '%s'-*.zip; do [ -f \"$z\" ] && [ \"$z\" != '%s' ] && rm -f \"$z\"; done; "
+             "t=0; for z in $(ls -t *.zip 2>/dev/null); do s=$(( $(wc -c < \"$z\") / 1048576 )); t=$((t + s)); [ $t -gt %d ] && [ \"$z\" != '%s' ] && rm -f \"$z\"; done; exit 0",
+             stage_root, id, keep, CACHE_MAX_MB, keep);
+    sh(cmd);
+}
+
 /* Download, check and unpack every queued package, then write apply.sh. Nothing on the device changes yet. */
 static void prepare(mgr_t *m, pkg_t *q) {
     int nq = 0;
@@ -2972,6 +3001,9 @@ static void prepare(mgr_t *m, pkg_t *q) {
      * lock, the folders removed after it (a shell per package, seconds on a slow MPC, with MPC's audio thread waiting on the lock) */
     char (*gone)[64] = calloc(MAXPKG, sizeof *gone);   /* off the stack, and per instance: MPC may open the plugin more than once */
     int ngone = 0;
+    char unpk[300];   /* where packages are unpacked (see stage_pick) */
+    stage_pick(m);
+    snprintf(unpk, sizeof unpk, stage_cached ? "%s/pkg" : "%s", stage_root);
     pthread_mutex_lock(&m->mu);
     for (int i = 0; i < m->npkg; i++) if (m->pkg[i].queued) q[nq++] = m->pkg[i];
     m->failed = 0;
@@ -2982,10 +3014,10 @@ static void prepare(mgr_t *m, pkg_t *q) {
     pthread_mutex_unlock(&m->mu);
     for (int i = 0; i < ngone; i++) {
         char st[300], d[200];
-        snprintf(d, sizeof d, WORK "/%s", gone[i]);
-        snprintf(st, sizeof st, "%s.zip", d);
+        snprintf(d, sizeof d, "%s/%s", unpk, gone[i]);
+        snprintf(st, sizeof st, WORK "/%s.zip", gone[i]);
         if (!is_dir(d) && access(st, F_OK)) continue;   /* nothing left of it: no shell */
-        snprintf(st, sizeof st, "rm -rf '" WORK "/%s' '" WORK "/%s.zip'", gone[i], gone[i]);
+        snprintf(st, sizeof st, "rm -rf '%s' '" WORK "/%s.zip'", d, gone[i]);   /* the cached zip stays: a later run uses it */
         sh(st);
     }
     free(gone);
@@ -3002,11 +3034,13 @@ static void prepare(mgr_t *m, pkg_t *q) {
          * (Audity '78, DUST '87) installs like any other. Up to 2.1.0 it read as "has no download in the catalog" (plugin-manager #54) */
         if (!p->url[0] || strlen(p->sha) != 64) { err = "has no download in the catalog"; break; }
         if (!safe(p->id)) { err = "has an unsupported character in its id"; break; }
-        snprintf(path, sizeof path, WORK "/%s.zip", p->id);
-        /* WORK is RAM (small on a Force): the zip and its unpacked copy must fit beside what is already unpacked. Said plainly
-         * instead of failing later as "could not be unpacked" (Force, 2026-11-18: REMOVE of every plugin filled /tmp) */
+        if (stage_cached) { snprintf(path, sizeof path, "%s/%s-%.16s.zip", stage_root, p->id, p->sha); cache_prune(p->id, strrchr(path, '/') + 1); }
+        else snprintf(path, sizeof path, WORK "/%s.zip", p->id);
+        /* A fallback WORK is RAM (small on a Force): the zip and its unpacked copy must fit beside what is already unpacked. Said plainly
+         * instead of failing later as "could not be unpacked" (Force, 2026-11-18: REMOVE of every plugin filled /tmp). A cached zip
+         * already here needs only its unpacked copy. */
         struct statvfs tv;
-        if (p->size > 0 && !statvfs(WORK, &tv) && (unsigned long long)tv.f_bavail * tv.f_frsize < (unsigned long long)p->size * 3 + (8ull << 20)) {
+        if (p->size > 0 && !statvfs(stage_root, &tv) && (unsigned long long)tv.f_bavail * tv.f_frsize < (unsigned long long)p->size * (stage_cached && is_file(path) ? 2 : 3) + (8ull << 20)) {
             snprintf(why, sizeof why, "not enough temporary space (%lld MB free, needs about %lld MB): APPLY fewer changes at once",
                      (long long)((unsigned long long)tv.f_bavail * tv.f_frsize >> 20), (p->size * 3 >> 20) + 8);
             err = why;
@@ -3020,11 +3054,13 @@ static void prepare(mgr_t *m, pkg_t *q) {
         if ((err = inspect_zip(path))) break;
         /* A removal runs only the package's top-level files (uninstall.sh, plugin_list.awk, mpc-plugin.json): the plugin folder inside
          * is not unpacked. The zip goes once unpacked, so WORK holds one zip at a time, not every queued package's. */
-        snprintf(cmd, sizeof cmd, "rm -rf '" WORK "/%s' && unzip -q -o '%s' %s-d '" WORK "/%s'; r=$?; rm -f '%s'; exit $r",
-                 p->id, path, p->queued == Q_REMOVE ? "-x '*/*/*' " : "", p->id, path);
+        char rmzip[560] = "";   /* the cached zip stays (a retry downloads nothing); a RAM one goes once unpacked */
+        if (!stage_cached) snprintf(rmzip, sizeof rmzip, "rm -f '%s';", path);
+        snprintf(cmd, sizeof cmd, "rm -rf '%s/%s' && unzip -q -o '%s' %s-d '%s/%s'; r=$?; %s exit $r",
+                 unpk, p->id, path, p->queued == Q_REMOVE ? "-x '*/*/*' " : "", unpk, p->id, rmzip);
         if (sh(cmd)) { snprintf(why, sizeof why, "could not be unpacked (temporary space full? %s)", WORK); err = why; break; }
         p->dir[0] = 0;   /* the zip holds one top folder with install.sh / uninstall.sh */
-        snprintf(path, sizeof path, WORK "/%s", p->id);
+        snprintf(path, sizeof path, "%s/%s", unpk, p->id);
         DIR *d = opendir(path);
         struct dirent *e;
         while (d && (e = readdir(d))) {
@@ -3310,8 +3346,8 @@ static void prepare(mgr_t *m, pkg_t *q) {
             if (is_addin(p) && !m->dev->addins[0]) { err = "cannot be installed: this MPC has no writable " ADDINS_DIR " for addins"; break; }
             if (!synths[0] || !safe(synths)) { err = "has no install location"; break; }
             if (is_addin(p) && p->queued == Q_INSTALL)
-                fprintf(f, "echo '-- install %s %s'\nitem '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '" WORK "/%s' '" WORK "/%s.zip'\n",
-                        p->id, p->latest, p->id, dq, p->latest, p->dir, synths, p->id, p->id);
+                fprintf(f, "echo '-- install %s %s'\nitem '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '%s/%s' '" WORK "/%s.zip'\n",
+                        p->id, p->latest, p->id, dq, p->latest, p->dir, synths, unpk, p->id, p->id);
             else if (is_addin(p))
                 fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y -n -t '%s'\n", p->id, p->id, dq, synths, synths);
             else if (p->queued == Q_INSTALL) {
@@ -3319,12 +3355,12 @@ static void prepare(mgr_t *m, pkg_t *q) {
                  * succeeded (a failed one is rolled back and keeps the plugin.json it had, plugin-manager #46) */
                 int js = m->dev->vst2 == 2 && dq[0];
                 fprintf(f, "echo '-- install %s %s'\nif item '%s' '%s' install '%s' sh '%s/install.sh' -y $(batch '%s/install.sh') -t '%s'; then\n"
-                           "  setstate '%s' '%s'; rm -rf '" WORK "/%s' '" WORK "/%s.zip'\n%s%s%s%s%sfi\n",
-                        p->id, p->latest, p->id, dq, p->latest, p->dir, p->dir, synths, p->id, p->latest, p->id, p->id,
+                           "  setstate '%s' '%s'; rm -rf '%s/%s' '" WORK "/%s.zip'\n%s%s%s%s%sfi\n",
+                        p->id, p->latest, p->id, dq, p->latest, p->dir, p->dir, synths, p->id, p->latest, unpk, p->id, p->id,
                         js ? "  [ -d '" : "", js ? dq : "", js ? "' ] && sh '" WORK "/vst2.sh' --json '" : "", js ? dq : "", js ? "'\n" : "");
             } else {
-                fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y $(batch '%s/uninstall.sh') -t '%s' && setstate '%s' '' && rm -rf '" WORK "/%s' '" WORK "/%s.zip'\n",
-                        p->id, p->id, dq, p->dir, p->dir, synths, p->id, p->id, p->id);
+                fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y $(batch '%s/uninstall.sh') -t '%s' && setstate '%s' '' && rm -rf '%s/%s' '" WORK "/%s.zip'\n",
+                        p->id, p->id, dq, p->dir, p->dir, synths, p->id, unpk, p->id, p->id);
                 const char *fb = strrchr(dq, '/');   /* removed from Synths: its copy in VST2 Plugins goes too, or MPC 3.10.1 keeps listing it */
                 if (m->dev->vst2 && m->dev->vst2dir[0] && fb && strcmp(synths, m->dev->vst2dir) && safe(m->dev->vst2dir))
                     fprintf(f, "rm -rf '%s%s'\n", m->dev->vst2dir, fb);
