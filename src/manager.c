@@ -75,7 +75,7 @@ typedef struct {
 #endif
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
-#define PM_VERSION "2.2.0"
+#define PM_VERSION "2.3.0"
 #endif
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
@@ -148,6 +148,7 @@ typedef struct {
     int vis_n, vis_idx[MAXPKG];
     int confirm;                  /* the restart prompt is open (the second APPLY); only shown while ready */
     long long theme_t, tap_t;     /* ms of the last accepted theme press / button press (monotonic) */
+    long long apply_watch; time_t apply_since;   /* after an apply was launched: until when to watch for its result (monotonic ms, 0: not watching), and when it began */
     int retry_n; long long retry_at;   /* the catalog could not be reached: tries made on their own, and when the next one is due (monotonic ms, 0: none) */
     char tap_key[32];             /* the button of that press */
     long long kb_t;               /* ms of the last accepted keyboard key (monotonic) */
@@ -2755,7 +2756,7 @@ static int prune_backups(const device_t *d) {
 #define NO_SAFE_COPY "no safe copy could be kept"   /* in a result line: this item was not put back as it was */
 
 /* The result of the last apply (apply.sh's per-item lines "id|ok|" or "id|fail|reason"), shown once after MPC is back. */
-static void show_result(mgr_t *m, const pkg_t *pkg, int n) {
+static void show_result(mgr_t *m, pkg_t *pkg, int n) {
     /* MPC creates the plugin more than once (it opens it twice), and each instance refreshes: claim the file by renaming it, so exactly
      * one instance reads and reports it (two parsing it at once with strtok showed "2 failed" and garbage on a Live III, 2026-10-31) */
     char mine[96];
@@ -2772,6 +2773,7 @@ static void show_result(mgr_t *m, const pkg_t *pkg, int n) {
         *a = *b = 0;
         if (!strcmp(a + 1, "ok")) {
             ok++;
+            for (int i = 0; i < n; i++) if (!strcmp(pkg[i].id, l)) pkg[i].queued = 0;   /* done: no longer queued (a restart cleared it in the plugin; the always-on server never restarts) */
             char act[12] = "", ver[24] = "";
             if (sscanf(b + 1, "%11s %23s", act, ver) >= 1 && strncmp(l, "loc-", 4) && strncmp(l, "enh-", 4)) hist_record(m->dev, l, act, ver);
         }
@@ -3440,7 +3442,32 @@ static int launch_detached(mgr_t *m, const char *script) {
 #endif
 }
 
+/* apply.sh is running while a process has "openmpc-pm/apply.sh" on its command line */
+static int apply_running(void) {
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    int found = 0;
+    for (struct dirent *e; !found && (e = readdir(d));) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char path[64], c[512];
+        snprintf(path, sizeof path, "/proc/%s/cmdline", e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        size_t n = fread(c, 1, sizeof c - 1, f);
+        fclose(f);
+        for (size_t i = 0; i < n; i++) if (!c[i]) c[i] = ' ';
+        c[n] = 0;
+        found = strstr(c, "openmpc-pm/apply.sh") != NULL;
+    }
+    closedir(d);
+    return found;
+}
+
 static void do_launch(mgr_t *m) {
+    pthread_mutex_lock(&m->mu);
+    m->apply_since = time(NULL) - 1;
+    m->apply_watch = mono_ms() + 15 * 60 * 1000;   /* the always-on server outlives the restart: it refreshes by itself once the apply has written its result */
+    pthread_mutex_unlock(&m->mu);
     say(m, OK, "Restarting MPC\xe2\x80\xa6 it will be back in a few seconds");
     logf_("launching apply.sh");
 #if defined(__arm__) || defined(__aarch64__)
@@ -3459,8 +3486,14 @@ static void *worker(void *ud) {
     m->job = J_REFRESH;
     for (;;) {
         while (!m->quit && m->job == J_NONE) {
-            if (!m->retry_at) { pthread_cond_wait(&m->cv, &m->mu); continue; }
-            long long left = m->retry_at - mono_ms();
+            if (m->apply_watch) {   /* an apply was launched: when apply.sh is over and has left its result, show it and clear what it did from the queue */
+                struct stat rs;
+                if (mono_ms() > m->apply_watch) m->apply_watch = 0;
+                else if (!stat(WORK "/result", &rs) && rs.st_mtime >= m->apply_since && !apply_running()) { m->apply_watch = 0; m->job = J_REFRESH; break; }
+            }
+            if (!m->retry_at && !m->apply_watch) { pthread_cond_wait(&m->cv, &m->mu); continue; }
+            long long left = m->retry_at ? m->retry_at - mono_ms() : 1000;
+            if (m->apply_watch && left > 1000) left = 1000;
             if (left <= 0) {   /* due: only while nothing is queued or being answered, so a retry never pulls the list from under a choice */
                 m->retry_at = 0;
                 if (!m->online && !m->ready && !m->confirm && !count_queued(m)) m->job = J_REFRESH;

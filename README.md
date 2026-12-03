@@ -15,6 +15,14 @@ models, MPC OS 3.x), with a safety net: if an install fails, the plugin folder a
 
 > **Any plugin, however it was built.** The Plugin Manager is part of Open MPC, the delivery side: it installs, updates and removes catalog plugins on MPC OS 3.9.1 and 3.10.1+, including plugins built with Akai's MPC Plugin SDK. Building a plugin is the SDK's job (or the mpc-vst-plugins wrapper's).
 
+## New in 2.3
+
+- **Turn External Plugin Support back on from the web page.** When External Plugin Support (or the Enhancements master switch above it) is
+  switched off, MPC lists no plugins. The page now says so and offers **Turn on**: APPLY sets the two values back in `MPC.settings` first,
+  with MPC stopped, and restarts MPC.
+- **The always-on web server keeps its queue straight after an apply.** Items an apply has finished no longer stay queued (a second APPLY used to
+  repeat them), and the page shows "Last apply: N done" by itself once MPC is back, without a manual refresh.
+
 ## New in 2.2
 
 - **New thumbnails without a release.** Plugins added to the catalog after a release used to show their initials until the next one.
