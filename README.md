@@ -20,6 +20,11 @@ models, MPC OS 3.x), with a safety net: if an install fails, the plugin folder a
 - **Turn External Plugin Support back on from the web page.** When External Plugin Support (or the Enhancements master switch above it) is
   switched off, MPC lists no plugins. The page now says so and offers **Turn on**: APPLY sets the two values back in `MPC.settings` first,
   with MPC stopped, and restarts MPC.
+- **Downloads are kept on the internal drive.** Packages used to be fetched and unpacked in RAM, so a big selection could fill it and a retry
+  fetched everything again. Zips are now kept in `.openmpcpm-cache` on the internal drive (found again by their checksum, so a retry or a later run
+  downloads nothing; older versions and anything over 2 GB are pruned) and each package is unpacked there and removed once installed. Where the
+  drive cannot be used (read-only, or exFAT, which loses symlinks and exec bits on unzip) it works in RAM as before.
+- **A dark theme for the web page.** It follows the browser's preference until you press the Theme button; the choice is then remembered.
 - **The always-on web server keeps its queue straight after an apply.** Items an apply has finished no longer stay queued (a second APPLY used to
   repeat them), and the page shows "Last apply: N done" by itself once MPC is back, without a manual refresh.
 
