@@ -153,6 +153,7 @@ typedef struct {
     char tap_key[32];             /* the button of that press */
     long long kb_t;               /* ms of the last accepted keyboard key (monotonic) */
     char kb_key[16];              /* that key */
+    int theme_app;   /* this engine is the Plugin Manager app's daemon: its skins are the runtime copies pm-app-start.sh unpacks, beside PM_PAGE_SKIN */
     int theme, theme_applied, theme_can;   /* 0 dark, 1 light: the one wanted, the one in `Plugin Skins` at MPC's start, and whether the folder holds both skins */
     char own[300];                /* this plugin's own folder (its skins live there) */
     int wsel, wsel_on, wsel_idle, wsel_half;   /* wsel_half: the Q-Links take two ticks per card (one felt touchy): the parameter counts half cards */
@@ -1663,7 +1664,16 @@ static void theme_init(mgr_t *m) {   /* after the device probe: where the settin
     char a[340], b[340];
     own_folder(m->own, sizeof m->own);
     m->theme_can = 0;
-    if (m->own[0] && m->dev->base[0]) {
+    const char *ps = getenv("PM_PAGE_SKIN");
+    m->theme_app = ps && *ps;
+    if (m->theme_app && m->dev->base[0]) {   /* the app: "Plugin Skins" (in place) and "Plugin Skins.dark" beside it; pm-app-start.sh puts the wanted one in place */
+        snprintf(a, sizeof a, "%s.dark", ps);
+        m->theme_can = is_dir(ps) && is_dir(a);
+        m->theme = theme_read(m->dev->base, ".openmpcpm-theme", 1);
+        m->theme_applied = theme_read(ps, ".theme", 1);
+        if (!m->theme_seen) { m->theme_seen = 1; m->theme_boot = m->theme_can && m->theme != m->theme_applied; }
+    }
+    else if (m->own[0] && m->dev->base[0]) {
         snprintf(a, sizeof a, "%s/Plugin Skins.light", m->own);
         snprintf(b, sizeof b, "%s/Plugin Skins.dark", m->own);
         m->theme_can = is_dir(a) && is_dir(b);
@@ -1856,7 +1866,7 @@ static long long rev_in(const char *path) {   /* a pack revision kept in a file;
 static void tp_targets(mgr_t *m) {
     char a[360];
     long long hp = 0, ha = 0;
-    m->tp_plug = m->theme_can && m->own[0];
+    m->tp_plug = !m->theme_app && m->theme_can && m->own[0];
     m->tp_app = app_installed();
     if (m->tp_plug) { snprintf(a, sizeof a, "%s/Plugin Skins/.thumbs-rev", m->own); hp = rev_in(a); }
     if (m->tp_app) ha = rev_in(APP_DIR "/thumbs/rev");
@@ -3432,7 +3442,13 @@ static void prepare(mgr_t *m, pkg_t *q) {
                        "  rm -rf \"$A/thumbs.old\"; echo '-- thumbnails: kept for the Plugin Manager app'\n"
                        "else ok=0; rm -rf \"$A/thumbs.new\"; [ -d \"$A/thumbs\" ] || [ ! -d \"$A/thumbs.old\" ] || mv \"$A/thumbs.old\" \"$A/thumbs\"; echo '-- thumbnails: the app kept its own'; fi\n");
         if (tpq) fprintf(f, "rm -rf \"$X\"\n[ $ok = 1 ] || echo 'thumbs|fail|the new thumbnails did not check out; the skin is as it was' >> \"$RES\"\n");
-        if (m->theme_can && m->own[0] && safe(m->own)) {
+        if (m->theme_can && app_installed()) {
+            /* the app keeps the choice in its own folder; pm-app-start.sh lays that skin out at MPC's next start (and after every reboot) */
+            const char *w = m->theme ? "light" : "dark";
+            if (m->theme_app) fprintf(f, "echo '-- theme %s'; [ $((STEP + 1)) -ge \"$NSTEP\" ] && NSTEP=$((NSTEP + 1)); progress theme '' ''\n", w);
+            fprintf(f, "echo %s > '" APP_DIR "/theme.new' && mv '" APP_DIR "/theme.new' '" APP_DIR "/theme'\n", w);
+        }
+        if (!m->theme_app && m->theme_can && m->own[0] && safe(m->own)) {
             /* MPC is stopped: copy the wanted skin over "Plugin Skins" (staged, then swapped; the old one goes last). Decided here, after the
              * items, from the skin that is in place now: the Manager's own update has just brought the packaged (light) skin back, and a
              * user who chose dark got light after every update until one more restart (FAQ, 2026-11). */

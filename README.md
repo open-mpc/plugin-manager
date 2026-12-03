@@ -20,6 +20,8 @@ models, MPC OS 3.x), with a safety net: if an install fails, the plugin folder a
 - **Turn External Plugin Support back on from the web page.** When External Plugin Support (or the Enhancements master switch above it) is
   switched off, MPC lists no plugins. The page now says so and offers **Turn on**: APPLY sets the two values back in `MPC.settings` first,
   with MPC stopped, and restarts MPC.
+- **Light and dark on the Plugin Manager app's own screens.** SETTINGS > THEME was missing in the app (it shipped one skin); it now has both,
+  and the choice is kept across restarts and reboots.
 - **Downloads are kept on the internal drive.** Packages used to be fetched and unpacked in RAM, so a big selection could fill it and a retry
   fetched everything again. Zips are now kept in `.openmpcpm-cache` on the internal drive (found again by their checksum, so a retry or a later run
   downloads nothing; older versions and anything over 2 GB are pruned) and each package is unpacked there and removed once installed. Where the
