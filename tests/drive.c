@@ -9,6 +9,9 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
 typedef struct { void *(*create)(const char *); void (*destroy)(void *); void (*midi)(void *, const uint8_t *, int);
   void (*set_param)(void *, const char *, const char *); int (*get_param)(void *, const char *, char *, int);
   void (*render)(void *, int16_t *, int); void *process; } E;
@@ -121,6 +124,26 @@ int main(int argc, char **argv) {
     http_get("/api/ls?id=mpc-plaits&path=roms");
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "afterapply")) {   /* the always-on server outlives an apply: when the apply has left its result, it shows it and drops what is done from the queue by itself */
+    http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");
+    http("POST", "/api/apply", "X-PM: 1\r\n");                       /* prepare */
+    wait_for("apply_state", "3");
+    mkdir("/tmp/openmpc-pm", 0755);
+    FILE *f = fopen("/tmp/openmpc-pm/result", "w");                    /* a result left by an EARLIER apply (an hour old): not this one */
+    if (f) { fputs("stale-thing|ok|install 0.0.1\n", f); fclose(f); }
+    struct timeval old[2] = {{time(NULL) - 3600, 0}, {time(NULL) - 3600, 0}};
+    utimes("/tmp/openmpc-pm/result", old);
+    http("POST", "/api/apply", "X-PM: 1\r\n");                       /* GO: a host build only writes apply.sh and watches for the result */
+    sleep(3);
+    printf("AFTER-GO\n");
+    http_get("/api/state");                                            /* still queued, still the restart message: the stale result was not taken */
+    f = fopen("/tmp/openmpc-pm/result", "w");                          /* this apply finished: fresh result */
+    if (f) { fputs("beta-addin|ok|install 1.0.0\n", f); fclose(f); }
+    sleep(5);                                                          /* the watcher looks once a second */
+    printf("AFTER-RESULT\n");
+    http_get("/api/state");                                            /* no refresh was asked for: queued 0 */
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "web")) {   /* the web page; a second instance waits for the port and takes over */
     printf("screen status: %s\n", get("status"));   /* the page's address, once the port is held */
     http_get("/api/state"); http_get("/"); http_get("/nope");
@@ -155,6 +178,15 @@ int main(int argc, char **argv) {
     printf("applied: pill=%s act=%s\n", get("pat1_pill"), get("pat1_canact"));
     http("POST", "/api/register?path=%2Fnowhere", "X-PM: 1\r\n");                                     /* not a listed candidate: 409 */
     http_get("/api/state");
+    e->destroy(m); return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "enh")) {   /* Enhancements switched off (and External Plugin Support with them): the page offers to turn them on, APPLY writes the step */
+    printf("screen status: %s\n", get("status"));   /* the page's address, once the port is held */
+    http_get("/api/state");
+    http("POST", "/api/enhancements?on=1", "X-PM: 1\r\n");
+    http_get("/api/state");
+    press("apply"); wait_for("apply_state", "3");
+    printf("prepared: status(%s): %s\n", get("status_kind"), get("status"));
     e->destroy(m); return 0;
   }
   if (argc > 1 && !strcmp(argv[1], "addins")) {   /* the offline fixture (tests/fixture.py, tests/addins.sh) */

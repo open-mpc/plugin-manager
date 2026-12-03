@@ -98,6 +98,12 @@ rm -rf /tmp/openmpc-pm; /tmp/drive_addins links > /tmp/links-yes.out
 ! grep -q "symbolic links" /tmp/links-yes.out
 grep -q "apply_state 3" /tmp/links-yes.out
 grep -q "/linky.*install.sh\|Linky-1.0.0/install.sh" /tmp/openmpc-pm/apply.sh
+# the download cache (#72): the zip is kept on the internal drive by its sha, the package unpacked there, and a second run fetches nothing
+Z=$(ls /media/az01-internal/.openmpcpm-cache/linky-*.zip) && [ -d /media/az01-internal/.openmpcpm-cache/pkg/linky ] || { echo "FAIL #72: no cached zip / unpacked package"; ls -R /media/az01-internal/.openmpcpm-cache; exit 1; }
+grep -qF "/media/az01-internal/.openmpcpm-cache/pkg/linky" /tmp/openmpc-pm/apply.sh
+M1=$(stat -c %Y%N "$Z"); sleep 1; rm -rf /tmp/openmpc-pm; /tmp/drive_addins links > /tmp/links-again.out; grep -q "apply_state 3" /tmp/links-again.out
+[ "$M1" = "$(stat -c %Y%N "$Z")" ] || { echo "FAIL #72: the cached zip was fetched again"; exit 1; }
+PM_NOLINKS=1 /tmp/drive_addins links > /dev/null 2>&1 || true
 echo "links OK"
 fi # links
 if want regress; then
@@ -280,6 +286,8 @@ sed -i "s|VST2Support\" val=\"1\"|VST2Support\" val=\"0\"|" /data/Settings/MPC/M
 /tmp/drive_addins links > /tmp/nosynths-off.out || true
 grep -qxF "install target: (none)" /tmp/openmpc-pm/device.txt || { grep -E "^(install target|vst2)" /tmp/openmpc-pm/device.txt; exit 1; }
 echo "vst2 OK"
+echo "== enhancements off (offline fixture): the page offers to turn External Plugin Support back on; APPLY writes the step"
+sh tests/enh.sh
 fi # vst2
 if want pick; then
 echo "== pick (offline fixture): two usable locations, CHANGE on the restart prompt"
@@ -626,7 +634,7 @@ grep -q "^faily|ok|remove" /tmp/openmpc-pm/result || { cat /tmp/openmpc-pm/resul
 grep -qF -- "-- faily: removed without a safe copy" /tmp/openmpc-pm/apply.log && [ ! -e "$T/.pm-safe-faily" ] && [ ! -e "$T/.pm-safe-faily.part" ] || { echo "FAIL: a removal staged a copy on a full drive"; exit 1; }
 # the same removal failing: the folder is left as it is, and the message does not claim it was put back
 rm -rf /tmp/openmpc-pm "$T/Faily dir"; /tmp/drive_addins one Faily > /dev/null; as_removal
-printf "#!/bin/sh\necho stuck\nexit 4\n" > /tmp/openmpc-pm/faily/Faily-1.0.0/uninstall.sh
+printf "#!/bin/sh\necho stuck\nexit 4\n" > /media/az01-internal/.openmpcpm-cache/pkg/faily/Faily-1.0.0/uninstall.sh
 mkdir -p "$T/Faily dir"; echo old > "$T/Faily dir/old"
 PATH=/tmp/fakedf:$PATH PM_SNAP_KB=0 sh /tmp/openmpc-pm/apply.sh
 grep -q "^faily|fail|the removal stopped and no safe copy could be kept: stuck" /tmp/openmpc-pm/result || { cat /tmp/openmpc-pm/result; echo "FAIL: the failed removal without a copy"; exit 1; }
@@ -815,6 +823,7 @@ grep -q "\"id\":\"alpha-addin\"" /tmp/web-live3.out && ! grep -q "\"id\":\"sampl
 grep -q "\"id\":\"sample-only\"" /tmp/web.out   # an unknown model hides nothing
 grep -qF "\"model\":\"mpc-live-iii\"" /tmp/web-live3.out && grep -qF "\"model\":\"\"" /tmp/web.out || { echo "FAIL: the state names the model (Works for me, #65)"; exit 1; }
 grep -qF "&report=" /p/src/web_page.h && grep -qF "/api/counts" /p/src/web_page.h   # Works for me opens the catalog site prefilled; counts from the signals service
+grep -qF "pm-theme" /p/src/web_page.h && grep -qF "data-theme=dark" /p/src/web_page.h   # dark theme (#72): the toggle and the dark palette are in the page
 ! grep -q "\"id\":\"new-os-only\"" /tmp/web.out || { echo "min_os 3.10.1 must be hidden on MPC OS before 3.10.1"; exit 1; }
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
 sh tests/devices/gen2-3101-vst2.sh && sh tests/addins.sh && /tmp/drive_addins web > /tmp/web-3101.out 2>&1 || true
@@ -844,6 +853,14 @@ grep -q "\[{\"name\":\"My ROM.bin\",\"size\":4}\]" /tmp/webfiles.out
 [ "$(grep -c "this plugin has no such folder for your files" /tmp/webfiles.out)" = 2 ]   # other, acid
 grep -q "^bad folder" /tmp/webfiles.out && grep -q "^that file name cannot be used" /tmp/webfiles.out && grep -q "^refused: not from this page" /tmp/webfiles.out
 [ ! -e "$P/x.bin" ] && [ ! -e "$P/evil.bin" ] && [ -z "$(ls -A "$P/roms")" ]   # nothing escaped, the delete removed the file
+echo "-- after an apply (the always-on server does not restart): the result clears the queue and shows by itself"
+rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+sh tests/devices/mpc-one.sh && sh tests/addins.sh
+/tmp/drive_addins afterapply > /tmp/afterapply.out 2>&1 || true
+sed -n "/^AFTER-GO/,/^AFTER-RESULT/p" /tmp/afterapply.out > /tmp/after-go.out; sed -n "/^AFTER-RESULT/,\$p" /tmp/afterapply.out > /tmp/after-result.out
+grep -qF "\"queued\":1," /tmp/after-go.out && ! grep -qF "Last apply" /tmp/after-go.out || { cut -c1-300 /tmp/after-go.out | tail -n 4; echo "FAIL: an old result was taken for this apply, or the item left the queue early"; exit 1; }
+grep -qF "\"status\":\"Last apply: 1 done.\"" /tmp/after-result.out || { grep -o "\"status\":\"[^\"]*\"" /tmp/after-result.out; echo "FAIL: the server did not show the result by itself"; exit 1; }
+grep -qF "\"queued\":0," /tmp/after-result.out || { grep -o "\"queued\":[0-9]*" /tmp/after-result.out; echo "FAIL: a finished item stays queued"; exit 1; }
 echo "web OK"
 fi # web
 if want splash; then

@@ -75,7 +75,7 @@ typedef struct {
 #endif
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
-#define PM_VERSION "2.2.0"
+#define PM_VERSION "2.3.0"
 #endif
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
@@ -87,6 +87,8 @@ typedef struct {
 #define THUMBS_ZIP_URL "https://github.com/open-mpc/plugin-manager/releases/download/plugin-manager-g2-v" PM_VERSION "/thumbs-pack.zip"
 #endif
 #define WORK "/tmp/openmpc-pm"
+/* External Plugin Support is off, or on with the Enhancements master switch off: MPC lists no plugins either way. vst2: 0 none, 1 off, 2 on; enh: same for Enhancements.Enabled */
+#define ENH_OFF(d) ((d)->vst2 == 1 || ((d)->vst2 == 2 && (d)->enh == 1))
 #define MAXPKG 1024   /* cards kept: the catalog (272 plugins on 2026-11-17), then local zips and unregistered folders; what does not fit is logged */
 #define ROWS_DEFAULT 5   /* plugin cards per page: the plugin's screen; the mode-slot page (page.c) can ask for up to 9 ("rows") */
 #define ROWS_MAX 9
@@ -146,6 +148,7 @@ typedef struct {
     int vis_n, vis_idx[MAXPKG];
     int confirm;                  /* the restart prompt is open (the second APPLY); only shown while ready */
     long long theme_t, tap_t;     /* ms of the last accepted theme press / button press (monotonic) */
+    long long apply_watch; time_t apply_since;   /* after an apply was launched: until when to watch for its result (monotonic ms, 0: not watching), and when it began */
     int retry_n; long long retry_at;   /* the catalog could not be reached: tries made on their own, and when the next one is due (monotonic ms, 0: none) */
     char tap_key[32];             /* the button of that press */
     long long kb_t;               /* ms of the last accepted keyboard key (monotonic) */
@@ -176,6 +179,7 @@ typedef struct {
     long long tp_have;   /* the lowest pack revision its targets have (<own>/Plugin Skins/.thumbs-rev, <APP_DIR>/thumbs/rev; 0: as released) */
     int tp_plug, tp_app; /* the pack's targets here: this plugin's two theme skins; the Plugin Manager app's pack store (tp_targets) */
     int thumbsq;         /* SETTINGS / web page: put the pack into the skins at the next APPLY */
+    int reenable;   /* "turn External Plugin Support back on" is queued: APPLY sets Enhancements.Enabled and Enhancements.VST2Support to 1 in MPC.settings (MPC stopped) */
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
@@ -785,6 +789,7 @@ struct device {
     struct { char folder[300], name[64], uid[16], file[320], entry[1500]; int inst; } orphan[8];   /* folders with a plugin-meta.xml and no entry */
     int norphan;
     addin_t addin[32];
+    int enh;               /* Enhancements.Enabled, the master switch: 0 not in MPC.settings, 1 off, 2 on */
     int vst2;              /* MPC OS 3.10.1+: 0 no VST2 Support setting (older OS), 1 off, 2 on (Enhancements.VST2Support in MPC.settings) */
     char vst2dir[220];     /* "<drive of the target>/VST2 Plugins": where 3.10.1 looks for plugins (and where installs go while vst2 == 2) */
     char cand[8][200];     /* LOCATIONS: Synths folders on mounted drives MPC does not list (registered with REGISTER), cand[k] = "<mount>/Synths" */
@@ -2078,6 +2083,7 @@ static void probe_device(device_t *d) {
             attr(p, q, "file", en->file, sizeof en->file);
         }
         d->vst2 = strstr(x, "Enhancements.VST2Support\" val=\"1\"") ? 2 : strstr(x, "Enhancements.VST2Support") ? 1 : 0;
+        d->enh = strstr(x, "Enhancements.Enabled\" val=\"1\"") ? 2 : strstr(x, "Enhancements.Enabled") ? 1 : 0;
         free(x);
     }
     /* internal storage first (One: /media/az01-internal, Force: /sdcard = /media/az01-internal-sd, Gen2: /nvme, One Gen2: /storage on a loop
@@ -2401,6 +2407,7 @@ static void write_report(const device_t *d) {
     fprintf(f, "manager folder: %s\ninstall target: %s%s%s%s\n", own[0] ? own : "(unknown)", d->target[0] ? d->target : "(none)",
             d->via[0] ? "  (from " : "", d->via, d->via[0] ? ")" : "");
     fprintf(f, "vst2: %s%s%s\n", d->vst2 == 2 ? "on" : d->vst2 == 1 ? "off" : "none (MPC OS before 3.10.1)", d->vst2dir[0] ? "  " : "", d->vst2dir);
+    if (d->vst2) fprintf(f, "enhancements: %s\n", d->enh == 2 ? "on" : d->enh == 1 ? "off" : "none");
     if (d->vst2) fprintf(f, "vst2 to move: %d\n", d->nmove);
     for (int i = 0; i < d->nvdrv; i++) fprintf(f, "vst2 drive: %s  (%s)\n", d->vdrv[i], d->vname[i]);
     fprintf(f, "addins: %s\n", d->addins[0] ? d->addins : "(" ADDINS_DIR " not usable)");
@@ -2749,7 +2756,7 @@ static int prune_backups(const device_t *d) {
 #define NO_SAFE_COPY "no safe copy could be kept"   /* in a result line: this item was not put back as it was */
 
 /* The result of the last apply (apply.sh's per-item lines "id|ok|" or "id|fail|reason"), shown once after MPC is back. */
-static void show_result(mgr_t *m, const pkg_t *pkg, int n) {
+static void show_result(mgr_t *m, pkg_t *pkg, int n) {
     /* MPC creates the plugin more than once (it opens it twice), and each instance refreshes: claim the file by renaming it, so exactly
      * one instance reads and reports it (two parsing it at once with strtok showed "2 failed" and garbage on a Live III, 2026-10-31) */
     char mine[96];
@@ -2766,8 +2773,9 @@ static void show_result(mgr_t *m, const pkg_t *pkg, int n) {
         *a = *b = 0;
         if (!strcmp(a + 1, "ok")) {
             ok++;
+            for (int i = 0; i < n; i++) if (!strcmp(pkg[i].id, l)) pkg[i].queued = 0;   /* done: no longer queued (a restart cleared it in the plugin; the always-on server never restarts) */
             char act[12] = "", ver[24] = "";
-            if (sscanf(b + 1, "%11s %23s", act, ver) >= 1 && strncmp(l, "loc-", 4)) hist_record(m->dev, l, act, ver);
+            if (sscanf(b + 1, "%11s %23s", act, ver) >= 1 && strncmp(l, "loc-", 4) && strncmp(l, "enh-", 4)) hist_record(m->dev, l, act, ver);
         }
         else {
             if (strstr(b + 1, NO_SAFE_COPY)) lost = 1;
@@ -2901,8 +2909,11 @@ static void do_refresh(mgr_t *m) {
     else { m->sticky = 0; m->rev++; }
     if (m->dev->vst2 == 2 && m->dev->nmove && !m->migrate_seen) m->migrate = m->migrate_seen = 1;
     if (!(m->dev->vst2 == 2 && m->dev->nmove)) m->migrate = 0;
+    if (!ENH_OFF(m->dev)) m->reenable = 0;
     if (!m->dev->problem[0] && m->dev->vst2 == 1)
         say_locked(m, WARN, "MPC OS 3.10.1: turn on VST2 Support (Preferences > Enhancements) and restart MPC; until then it lists no plugins");
+    else if (!m->dev->problem[0] && ENH_OFF(m->dev))
+        say_locked(m, WARN, "Enhancements are switched off, so MPC lists no plugins: turn them on (MIDI Config > Dev Enhancements) and restart MPC");
     else if (!m->dev->problem[0] && m->migrate)
         say_locked(m, WARN, "MPC OS 3.10.1 lists only plugins in VST2 Plugins: APPLY copies your %d installed plugin%s there (MPC restarts)",
                    m->dev->nmove, m->dev->nmove == 1 ? "" : "s");
@@ -2965,6 +2976,43 @@ static const char *inspect_zip(const char *zip) {
     return NULL;
 }
 
+/* Where packages are fetched and unpacked (#72). Was always WORK, a RAM disk: a big selection filled it, and a retry fetched everything again.
+ * Now "<internal drive>/.openmpcpm-cache": zips are kept there as <id>-<sha first 16>.zip (a later run finds one by its sha256 and downloads
+ * nothing), and each package is unpacked in "<cache>/pkg/<id>" and removed once installed. Falls back to WORK when the drive is unusable
+ * (volatile, read-only), as before: the zip is then deleted once unpacked. */
+#define CACHE_MAX_MB 2048
+static char stage_root[260], stage_cached;
+static void stage_pick(const mgr_t *m) {
+    char why[200], c[260];
+    stage_cached = 0;
+    snprintf(stage_root, sizeof stage_root, "%s", WORK);
+    if (!m->dev || !m->dev->base[0] || !is_dir(m->dev->base) || bad_fs(m->dev->base, why, sizeof why)) return;
+    snprintf(c, sizeof c, "%s/.openmpcpm-cache", m->dev->base);
+    char cmd[600];
+    if (!can_link(m->dev->base)) return;   /* an exFAT drive (the Gen2 /nvme) loses symlinks and exec bits on unzip: RAM, as before */
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s/pkg' && [ -w '%s' ]", c, c);
+    if (sh(cmd)) return;
+    snprintf(stage_root, sizeof stage_root, "%s", c);
+    stage_cached = 1;
+}
+/* zips of other versions of the same package, and the oldest ones over CACHE_MAX_MB, go; `keep` is the one about to be used */
+static void cache_prune(const char *id, const char *keep) {
+    if (!stage_cached) return;
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "cd '%s' 2>/dev/null || exit 0; for z in '%s'-*.zip; do [ -f \"$z\" ] && [ \"$z\" != '%s' ] && rm -f \"$z\"; done; "
+             "t=0; for z in $(ls -t *.zip 2>/dev/null); do s=$(( $(wc -c < \"$z\") / 1048576 )); t=$((t + s)); [ $t -gt %d ] && [ \"$z\" != '%s' ] && rm -f \"$z\"; done; exit 0",
+             stage_root, id, keep, CACHE_MAX_MB, keep);
+    sh(cmd);
+}
+
+/* the folder a package was unpacked into ("<root>/<id>", the parent of p->dir): what apply.sh removes once the package is done */
+static const char *pkroot(const pkg_t *p, char *out, size_t n) {
+    snprintf(out, n, "%s", p->dir);
+    char *sl = strrchr(out, '/');
+    if (sl) *sl = 0;
+    return out;
+}
+
 /* Download, check and unpack every queued package, then write apply.sh. Nothing on the device changes yet. */
 static void prepare(mgr_t *m, pkg_t *q) {
     int nq = 0;
@@ -2972,6 +3020,9 @@ static void prepare(mgr_t *m, pkg_t *q) {
      * lock, the folders removed after it (a shell per package, seconds on a slow MPC, with MPC's audio thread waiting on the lock) */
     char (*gone)[64] = calloc(MAXPKG, sizeof *gone);   /* off the stack, and per instance: MPC may open the plugin more than once */
     int ngone = 0;
+    char unpk[300];   /* where packages are unpacked (see stage_pick) */
+    stage_pick(m);
+    snprintf(unpk, sizeof unpk, stage_cached ? "%s/pkg" : "%s", stage_root);
     pthread_mutex_lock(&m->mu);
     for (int i = 0; i < m->npkg; i++) if (m->pkg[i].queued) q[nq++] = m->pkg[i];
     m->failed = 0;
@@ -2982,14 +3033,16 @@ static void prepare(mgr_t *m, pkg_t *q) {
     pthread_mutex_unlock(&m->mu);
     for (int i = 0; i < ngone; i++) {
         char st[300], d[200];
-        snprintf(d, sizeof d, WORK "/%s", gone[i]);
-        snprintf(st, sizeof st, "%s.zip", d);
-        if (!is_dir(d) && access(st, F_OK)) continue;   /* nothing left of it: no shell */
-        snprintf(st, sizeof st, "rm -rf '" WORK "/%s' '" WORK "/%s.zip'", gone[i], gone[i]);
+        snprintf(d, sizeof d, "%s/%s", unpk, gone[i]);
+        snprintf(st, sizeof st, WORK "/%s.zip", gone[i]);
+        char w2[300];
+        snprintf(w2, sizeof w2, WORK "/%s", gone[i]);
+        if (!is_dir(d) && !is_dir(w2) && access(st, F_OK)) continue;   /* nothing left of it: no shell */
+        snprintf(st, sizeof st, "rm -rf '%s' '" WORK "/%s' '" WORK "/%s.zip'", d, gone[i], gone[i]);   /* the cached zip stays: a later run uses it */
         sh(st);
     }
     free(gone);
-    char path[512], cmd[1400];
+    char path[512], cmd[1400], pr[600];
     const char *err = NULL;
     char why[300];
     int i;
@@ -3002,11 +3055,25 @@ static void prepare(mgr_t *m, pkg_t *q) {
          * (Audity '78, DUST '87) installs like any other. Up to 2.1.0 it read as "has no download in the catalog" (plugin-manager #54) */
         if (!p->url[0] || strlen(p->sha) != 64) { err = "has no download in the catalog"; break; }
         if (!safe(p->id)) { err = "has an unsupported character in its id"; break; }
+        /* The cache takes this package when the drive has room for it (the zip, if not already there, and its unpacked copy); on a full
+         * drive, for a removal above all (how a user makes room), it goes through WORK as before. cached: this package's choice */
+        int cached = 0;
+        struct statvfs tv;
         snprintf(path, sizeof path, WORK "/%s.zip", p->id);
+        snprintf(unpk, sizeof unpk, "%s", WORK);
+        if (stage_cached) {
+            char zp[400];
+            snprintf(zp, sizeof zp, "%s/%s-%.16s.zip", stage_root, p->id, p->sha);
+            if (p->size <= 0 || (!statvfs(stage_root, &tv) && (unsigned long long)tv.f_bavail * tv.f_frsize >= (unsigned long long)p->size * (is_file(zp) ? 2 : 3) + (64ull << 20))) {
+                cached = 1;
+                snprintf(path, sizeof path, "%s", zp);
+                snprintf(unpk, sizeof unpk, "%s/pkg", stage_root);
+                cache_prune(p->id, strrchr(zp, '/') + 1);
+            }
+        }
         /* WORK is RAM (small on a Force): the zip and its unpacked copy must fit beside what is already unpacked. Said plainly
          * instead of failing later as "could not be unpacked" (Force, 2026-11-18: REMOVE of every plugin filled /tmp) */
-        struct statvfs tv;
-        if (p->size > 0 && !statvfs(WORK, &tv) && (unsigned long long)tv.f_bavail * tv.f_frsize < (unsigned long long)p->size * 3 + (8ull << 20)) {
+        if (!cached && p->size > 0 && !statvfs(WORK, &tv) && (unsigned long long)tv.f_bavail * tv.f_frsize < (unsigned long long)p->size * 3 + (8ull << 20)) {
             snprintf(why, sizeof why, "not enough temporary space (%lld MB free, needs about %lld MB): APPLY fewer changes at once",
                      (long long)((unsigned long long)tv.f_bavail * tv.f_frsize >> 20), (p->size * 3 >> 20) + 8);
             err = why;
@@ -3020,11 +3087,13 @@ static void prepare(mgr_t *m, pkg_t *q) {
         if ((err = inspect_zip(path))) break;
         /* A removal runs only the package's top-level files (uninstall.sh, plugin_list.awk, mpc-plugin.json): the plugin folder inside
          * is not unpacked. The zip goes once unpacked, so WORK holds one zip at a time, not every queued package's. */
-        snprintf(cmd, sizeof cmd, "rm -rf '" WORK "/%s' && unzip -q -o '%s' %s-d '" WORK "/%s'; r=$?; rm -f '%s'; exit $r",
-                 p->id, path, p->queued == Q_REMOVE ? "-x '*/*/*' " : "", p->id, path);
+        char rmzip[560] = "";   /* the cached zip stays (a retry downloads nothing); a RAM one goes once unpacked */
+        if (!cached) snprintf(rmzip, sizeof rmzip, "rm -f '%s';", path);
+        snprintf(cmd, sizeof cmd, "rm -rf '%s/%s' && unzip -q -o '%s' %s-d '%s/%s'; r=$?; %s exit $r",
+                 unpk, p->id, path, p->queued == Q_REMOVE ? "-x '*/*/*' " : "", unpk, p->id, rmzip);
         if (sh(cmd)) { snprintf(why, sizeof why, "could not be unpacked (temporary space full? %s)", WORK); err = why; break; }
         p->dir[0] = 0;   /* the zip holds one top folder with install.sh / uninstall.sh */
-        snprintf(path, sizeof path, WORK "/%s", p->id);
+        snprintf(path, sizeof path, "%s/%s", unpk, p->id);
         DIR *d = opendir(path);
         struct dirent *e;
         while (d && (e = readdir(d))) {
@@ -3086,7 +3155,7 @@ static void prepare(mgr_t *m, pkg_t *q) {
             free(tp);
         }
     }
-    int nsteps = nq + (m->migrate ? 1 : 0) + m->nregq + (theme_dirty(m) ? 1 : 0) + tpq + 1;   /* the last one: starting MPC */
+    int nsteps = nq + (m->reenable ? 1 : 0) + (m->migrate ? 1 : 0) + m->nregq + (theme_dirty(m) ? 1 : 0) + tpq + 1;   /* the last one: starting MPC */
     FILE *f = err ? NULL : fopen(WORK "/apply.sh", "w");
     if (!err && !f) err = "apply.sh could not be written";
     if (f) {
@@ -3224,6 +3293,11 @@ static void prepare(mgr_t *m, pkg_t *q) {
             if (v) { fputs(VST2_MIGRATE_SH, v); fclose(v); }
             else err = "vst2.sh could not be written";
         }
+        if (!err && m->reenable)   /* before anything else: with the switches off MPC would not list what the steps below install. MPC is stopped, so its own settings
+                                    * write cannot undo this; only the values change (CRLF kept), nothing is added to a file that lacks a key. */
+            fprintf(f, "echo '-- turn External Plugin Support back on'\n"
+                       "item 'enh-on' '' register '' sh -c 'sed \"s|\\(name=\\\"Enhancements.Enabled\\\" val=\\\"\\)0|\\11|; s|\\(name=\\\"Enhancements.VST2Support\\\" val=\\\"\\)0|\\11|\" \"$1\" > \"$1.new\" && mv \"$1.new\" \"$1\"' sh '%s'\n",
+                    m->dev->settings);
         if (!err && m->migrate)   /* first, so an update below finds (and upgrades) the VST2 copy with the user's files in it */
             fprintf(f, "echo '-- move to VST2 Plugins'\nprogress move '' ''\nif sh '" WORK "/vst2.sh' --apply; then echo 'move-to-vst2|ok|move' >> \"$RES\"; "
                        "else echo 'move-to-vst2|fail|not every plugin could be copied to VST2 Plugins (" WORK "/apply.log)' >> \"$RES\"; fi\n");
@@ -3310,8 +3384,8 @@ static void prepare(mgr_t *m, pkg_t *q) {
             if (is_addin(p) && !m->dev->addins[0]) { err = "cannot be installed: this MPC has no writable " ADDINS_DIR " for addins"; break; }
             if (!synths[0] || !safe(synths)) { err = "has no install location"; break; }
             if (is_addin(p) && p->queued == Q_INSTALL)
-                fprintf(f, "echo '-- install %s %s'\nitem '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '" WORK "/%s' '" WORK "/%s.zip'\n",
-                        p->id, p->latest, p->id, dq, p->latest, p->dir, synths, p->id, p->id);
+                fprintf(f, "echo '-- install %s %s'\nitem '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '%s' '" WORK "/%s.zip'\n",
+                        p->id, p->latest, p->id, dq, p->latest, p->dir, synths, pkroot(p, pr, sizeof pr), p->id);
             else if (is_addin(p))
                 fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y -n -t '%s'\n", p->id, p->id, dq, synths, synths);
             else if (p->queued == Q_INSTALL) {
@@ -3319,12 +3393,12 @@ static void prepare(mgr_t *m, pkg_t *q) {
                  * succeeded (a failed one is rolled back and keeps the plugin.json it had, plugin-manager #46) */
                 int js = m->dev->vst2 == 2 && dq[0];
                 fprintf(f, "echo '-- install %s %s'\nif item '%s' '%s' install '%s' sh '%s/install.sh' -y $(batch '%s/install.sh') -t '%s'; then\n"
-                           "  setstate '%s' '%s'; rm -rf '" WORK "/%s' '" WORK "/%s.zip'\n%s%s%s%s%sfi\n",
-                        p->id, p->latest, p->id, dq, p->latest, p->dir, p->dir, synths, p->id, p->latest, p->id, p->id,
+                           "  setstate '%s' '%s'; rm -rf '%s' '" WORK "/%s.zip'\n%s%s%s%s%sfi\n",
+                        p->id, p->latest, p->id, dq, p->latest, p->dir, p->dir, synths, p->id, p->latest, pkroot(p, pr, sizeof pr), p->id,
                         js ? "  [ -d '" : "", js ? dq : "", js ? "' ] && sh '" WORK "/vst2.sh' --json '" : "", js ? dq : "", js ? "'\n" : "");
             } else {
-                fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y $(batch '%s/uninstall.sh') -t '%s' && setstate '%s' '' && rm -rf '" WORK "/%s' '" WORK "/%s.zip'\n",
-                        p->id, p->id, dq, p->dir, p->dir, synths, p->id, p->id, p->id);
+                fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y $(batch '%s/uninstall.sh') -t '%s' && setstate '%s' '' && rm -rf '%s' '" WORK "/%s.zip'\n",
+                        p->id, p->id, dq, p->dir, p->dir, synths, p->id, pkroot(p, pr, sizeof pr), p->id);
                 const char *fb = strrchr(dq, '/');   /* removed from Synths: its copy in VST2 Plugins goes too, or MPC 3.10.1 keeps listing it */
                 if (m->dev->vst2 && m->dev->vst2dir[0] && fb && strcmp(synths, m->dev->vst2dir) && safe(m->dev->vst2dir))
                     fprintf(f, "rm -rf '%s%s'\n", m->dev->vst2dir, fb);
@@ -3426,7 +3500,32 @@ static int launch_detached(mgr_t *m, const char *script) {
 #endif
 }
 
+/* apply.sh is running while a process has "openmpc-pm/apply.sh" on its command line */
+static int apply_running(void) {
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    int found = 0;
+    for (struct dirent *e; !found && (e = readdir(d));) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char path[64], c[512];
+        snprintf(path, sizeof path, "/proc/%s/cmdline", e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        size_t n = fread(c, 1, sizeof c - 1, f);
+        fclose(f);
+        for (size_t i = 0; i < n; i++) if (!c[i]) c[i] = ' ';
+        c[n] = 0;
+        found = strstr(c, "openmpc-pm/apply.sh") != NULL;
+    }
+    closedir(d);
+    return found;
+}
+
 static void do_launch(mgr_t *m) {
+    pthread_mutex_lock(&m->mu);
+    m->apply_since = time(NULL) - 1;
+    m->apply_watch = mono_ms() + 15 * 60 * 1000;   /* the always-on server outlives the restart: it refreshes by itself once the apply has written its result */
+    pthread_mutex_unlock(&m->mu);
     say(m, OK, "Restarting MPC\xe2\x80\xa6 it will be back in a few seconds");
     logf_("launching apply.sh");
 #if defined(__arm__) || defined(__aarch64__)
@@ -3445,8 +3544,14 @@ static void *worker(void *ud) {
     m->job = J_REFRESH;
     for (;;) {
         while (!m->quit && m->job == J_NONE) {
-            if (!m->retry_at) { pthread_cond_wait(&m->cv, &m->mu); continue; }
-            long long left = m->retry_at - mono_ms();
+            if (m->apply_watch) {   /* an apply was launched: when apply.sh is over and has left its result, show it and clear what it did from the queue */
+                struct stat rs;
+                if (mono_ms() > m->apply_watch) m->apply_watch = 0;
+                else if (!stat(WORK "/result", &rs) && rs.st_mtime >= m->apply_since && !apply_running()) { m->apply_watch = 0; m->job = J_REFRESH; break; }
+            }
+            if (!m->retry_at && !m->apply_watch) { pthread_cond_wait(&m->cv, &m->mu); continue; }
+            long long left = m->retry_at ? m->retry_at - mono_ms() : 1000;
+            if (m->apply_watch && left > 1000) left = 1000;
             if (left <= 0) {   /* due: only while nothing is queued or being answered, so a retry never pulls the list from under a choice */
                 m->retry_at = 0;
                 if (!m->online && !m->ready && !m->confirm && !count_queued(m)) m->job = J_REFRESH;
@@ -3655,7 +3760,7 @@ static int can_apply(const mgr_t *m) {
 }
 
 static int count_queued(const mgr_t *m) {
-    int n = theme_dirty(m) + m->migrate + m->nregq + m->clearcache + tp_queued(m);   /* a theme change (or the move to VST2 Plugins) is applied like an install: stop MPC, ..., start MPC */
+    int n = theme_dirty(m) + m->reenable + m->migrate + m->nregq + m->clearcache + tp_queued(m);   /* a theme change (or the move to VST2 Plugins) is applied like an install: stop MPC, ..., start MPC */
     for (int i = 0; i < m->npkg; i++) n += m->pkg[i].queued != 0;
     return n;
 }
@@ -3675,6 +3780,7 @@ static void changes_text(const mgr_t *m, char *b, int n) {   /* the restart prom
     if (m->clearcache && k < n) k += snprintf(b + k, n - k, "%sClear image cache", k ? "\xc2\xa0\xc2\xb7  " : "");
     if (tp_queued(m) && k < n) k += snprintf(b + k, n - k, "%sNew thumbnails (%d)", k ? "\xc2\xa0\xc2\xb7  " : "", m->tp.nnew);
     for (int r = 0; r < m->nregq && k < n; r++) k += snprintf(b + k, n - k, "%sRegister %s", k ? "\xc2\xa0\xc2\xb7  " : "", m->regq[r]);
+    if (m->reenable && k < n) k += snprintf(b + k, n - k, "%sTurn External Plugin Support on", k ? "\xc2\xa0\xc2\xb7  " : "");
     if (m->migrate && k < n) snprintf(b + k, n - k, "%sMove %d plugin%s to VST2 Plugins", k ? "\xc2\xa0\xc2\xb7  " : "", m->dev->nmove, m->dev->nmove == 1 ? "" : "s");
 }
 
@@ -3703,6 +3809,7 @@ static void queue_text(const mgr_t *m, char *b, int n) {
     if (m->clearcache && k < n) k += snprintf(b + k, n - k, "  Clear image cache");
     if (tp_queued(m) && k < n) k += snprintf(b + k, n - k, "  Thumbnails");
     for (int r = 0; r < m->nregq && k < n; r++) k += snprintf(b + k, n - k, "  Register %s", m->regq[r]);
+    if (m->reenable && k < n) k += snprintf(b + k, n - k, "  Turn External Plugin Support on");
     if (m->migrate && k < n) snprintf(b + k, n - k, "  Move %d to VST2 Plugins", m->dev->nmove);
 }
 

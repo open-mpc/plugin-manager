@@ -15,6 +15,20 @@ models, MPC OS 3.x), with a safety net: if an install fails, the plugin folder a
 
 > **Any plugin, however it was built.** The Plugin Manager is part of Open MPC, the delivery side: it installs, updates and removes catalog plugins on MPC OS 3.9.1 and 3.10.1+, including plugins built with Akai's MPC Plugin SDK. Building a plugin is the SDK's job (or the mpc-vst-plugins wrapper's).
 
+## New in 2.3
+
+- **Turn External Plugin Support back on from the web page.** When External Plugin Support (or the Enhancements master switch above it) is
+  switched off, MPC lists no plugins. The page now says so and offers **Turn on**: APPLY sets the two values back in `MPC.settings` first,
+  with MPC stopped, and restarts MPC.
+- **Downloads are kept on the internal drive.** Packages used to be fetched and unpacked in RAM, so a big selection could fill it and a retry
+  fetched everything again. Zips are now kept in `.openmpcpm-cache` on the internal drive (found again by their checksum, so a retry or a later run
+  downloads nothing; older versions and anything over 2 GB are pruned) and each package is unpacked there and removed once installed. Where the
+  drive cannot be used (read-only, or exFAT, which loses symlinks and exec bits on unzip), or has no room for a package (a removal above all, which is
+  how you make room), it works in RAM as before.
+- **A dark theme for the web page.** It follows the browser's preference until you press the Theme button; the choice is then remembered.
+- **The always-on web server keeps its queue straight after an apply.** Items an apply has finished no longer stay queued (a second APPLY used to
+  repeat them), and the page shows "Last apply: N done" by itself once MPC is back, without a manual refresh.
+
 ## New in 2.2
 
 - **New thumbnails without a release.** Plugins added to the catalog after a release used to show their initials until the next one.
@@ -86,6 +100,12 @@ the project's development**: the catalog, its release rules and the official way
   the port, another takes over when it closes. No password: changes need the page's own `X-PM` header and no foreign `Origin`,
   so another web site open in the same browser cannot drive it, but anyone on the network can open it. Source: `src/web.c`, the
   page `src/web_page.html` (embedded by `vst/gen_web.py`); tests: `ONLY=web tests/run.sh`. The page also lists Locations (MAKE DEFAULT, REGISTER: queued, written by APPLY) and Patches (CHECK; APPLY/UNDO only ask, and the PATCHES page on the MPC screen asks for one tap to confirm, so nobody on the network can change the MPC itself; a patch that restarts MPC runs outside MPC and the manager reports the result when MPC is back).
+
+**External Plugin Support off.** MPC OS 3.10.1+ lists no plugins while External Plugin Support (or the Enhancements master switch above it) is off. The page then
+  shows "External Plugin Support is off" with a **Turn on** button: it queues one step that APPLY runs first, with MPC stopped, setting
+  `Enhancements.Enabled` and `Enhancements.VST2Support` to 1 in `MPC.settings` (only those two values, line endings kept, nothing added to a
+  file that lacks the keys), then MPC starts. It is also what the background server offers when MPC is not listing the Manager itself.
+  Tests: `tests/enh.sh` (in the `vst2` section).
 
 **Safe by design**
 - Plugins go only to a folder MPC lists in `SynthContentLocations` (MPC draws a plugin's skin only from there). A location must be writable, not
