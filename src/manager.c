@@ -75,7 +75,7 @@ typedef struct {
 #endif
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
-#define PM_VERSION "2.3.0"
+#define PM_VERSION "2.3.1"
 #endif
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
@@ -168,6 +168,7 @@ typedef struct {
     char q[28];                   /* the search (typed on the drawn keyboard), "" none */
     int tab, kindf;               /* 0 discover, 1 installed, 2 updates; 0 all, 1 instruments, 2 effects, 3 addins */
     int online, loaded, failed;   /* catalog reachable; ever loaded; the last APPLY failed (offer RETRY) */
+    char tpick[260];              /* a drive pick that could not be saved (a full settings drive): it holds in memory until it can be */
     int sticky, status_kind;      /* status set by the worker or an action (else the queue summary); 0 ok, 1 warn, 2 error */
     int downloading;
     float progress, disk_used;
@@ -1921,15 +1922,24 @@ static void cfg_base_guess(char *out, size_t n) {
 
 static int theme_dirty(const mgr_t *m) { return m->theme_can && m->theme != m->theme_applied; }
 
-static void theme_save(const mgr_t *m) {   /* tmp, then rename */
-    char f[320], t[330];
-    snprintf(f, sizeof f, "%s/.openmpcpm-theme", m->dev->base);
-    snprintf(t, sizeof t, "%s.new", f);
+/* One line to <path>: tmp, then rename, and only a tmp that was written whole. On a full drive the old file is kept (an empty one, renamed
+ * over it, read back as "Internal": the drive pick would not stick, plugin-manager #75). 0 when saved. */
+static int save_line(const char *path, const char *line) {
+    char t[330];
+    snprintf(t, sizeof t, "%s.new", path);
     FILE *fp = fopen(t, "w");
-    if (!fp) return;
-    fprintf(fp, "%s\n", m->theme ? "light" : "dark");
-    fclose(fp);
-    rename(t, f);
+    if (!fp) return -1;
+    int bad = fprintf(fp, "%s\n", line) < 0 || fflush(fp);
+    bad |= fclose(fp);
+    if (!bad && !rename(t, path)) return 0;
+    unlink(t);
+    return -1;
+}
+
+static void theme_save(const mgr_t *m) {   /* tmp, then rename */
+    char f[320];
+    snprintf(f, sizeof f, "%s/.openmpcpm-theme", m->dev->base);
+    if (save_line(f, m->theme ? "light" : "dark")) logf_("could not save the theme choice to %s: is the drive full?", f);
 }
 
 /* where a new install goes: the location picked on the restart prompt, else the first usable one */
@@ -1970,24 +1980,27 @@ static int loc_target_index(const mgr_t *m, const char *path) {
 static void target_init(mgr_t *m) {
     char f[320], b[260] = "";
     snprintf(f, sizeof f, "%s/.openmpcpm-target", m->dev->base);
-    FILE *fp = fopen(f, "r");
+    FILE *fp = m->tpick[0] ? NULL : fopen(f, "r");
     m->tsel = 0;
-    if (!fp) return;
-    if (fgets(b, sizeof b, fp)) b[strcspn(b, "\r\n")] = 0;
-    fclose(fp);
+    if (!fp && !m->tpick[0]) return;
+    if (!fp) snprintf(b, sizeof b, "%s", m->tpick);
+    else {
+        if (fgets(b, sizeof b, fp)) b[strcspn(b, "\r\n")] = 0;
+        fclose(fp);
+    }
     for (int k = 0; b[0] && k < ntargets(m); k++)
         if (!strcmp(target_at(m, k), b)) m->tsel = k;
 }
 
-static void target_save(const mgr_t *m) {   /* tmp, then rename */
-    char f[320], t[330];
+#define PICK_UNSAVED "The drive choice could not be saved (no room for settings): it holds until MPC restarts"
+static int target_save(mgr_t *m) {   /* 0 when saved; else the pick is kept in memory */
+    char f[320], d[260];
     snprintf(f, sizeof f, "%s/.openmpcpm-target", m->dev->base);
-    snprintf(t, sizeof t, "%s.new", f);
-    FILE *fp = fopen(t, "w");
-    if (!fp) return;
-    fprintf(fp, "%s\n", dest(m));
-    fclose(fp);
-    rename(t, f);
+    snprintf(d, sizeof d, "%s", dest(m));
+    int bad = save_line(f, d);
+    snprintf(m->tpick, sizeof m->tpick, "%s", bad ? d : "");
+    if (bad) logf_("could not save the drive choice to %s: is the drive full?", f);
+    return bad;
 }
 
 /* 3.10.1 (VST2 Support on): where an install or update goes. An update stays on the drive the plugin is already on ("<that drive>/VST2
@@ -1997,7 +2010,12 @@ static void target_save(const mgr_t *m) {   /* tmp, then rename */
 static int loc_target_index(const mgr_t *m, const char *path);
 static const char *vst2_target(const mgr_t *m, const pkg_t *p) {
     int k = p->synths[0] ? loc_target_index(m, p->synths) : -1;
-    return k >= 0 ? target_at(m, k) : dest(m);
+    if (k >= 0) return target_at(m, k);
+    /* Installed in a "VST2 Plugins" folder whose drive is no longer offered (under 64 MB free): the update still goes there, where the
+     * installer says there is no room, rather than making a second copy on the picked drive (#75) */
+    const char *leaf = strrchr(p->synths, '/');
+    if (p->installed[0] && leaf && !strcmp(leaf, "/VST2 Plugins") && is_dir(p->synths)) return p->synths;
+    return dest(m);
 }
 
 /* Can this folder hold a symbolic link? FAT, exFAT and NTFS cannot (Gen2's internal /nvme is exFAT). Asked of a package that needs
@@ -2920,6 +2938,7 @@ static void do_refresh(mgr_t *m) {
         say_locked(m, WARN, "%s: showing the zips in local-plugins (%d) and what is installed. Check the MPC's network to browse the catalog.",
                    offline == 2 ? "The plugin catalog could not be read" : "Can't reach the plugin catalog", local);
     }
+    else if (m->tpick[0]) say_locked(m, WARN, PICK_UNSAVED);
     else { m->sticky = 0; m->rev++; }
     if (m->dev->vst2 == 2 && m->dev->nmove && !m->migrate_seen) m->migrate = m->migrate_seen = 1;
     if (!(m->dev->vst2 == 2 && m->dev->nmove)) m->migrate = 0;
@@ -3269,12 +3288,30 @@ static void prepare(mgr_t *m, pkg_t *q) {
                    "    echo \"$id|fail|the removal stopped and " NO_SAFE_COPY ": $(echo \"$out\" | tail -n 1 | tr '|' ' ')\" >> \"$RES\"; echo \"-- $id failed: no safe copy to put back\"; return 1; fi\n"
                    /* roll back: the failed folder is moved aside (not deleted) until the safety copy is back in its place. The copy on the
                     * drive goes back by a rename, so a power cut here leaves a whole .pm-safe-<id> for heal */
+                   /* first the installer's half-made copies go (an older installer leaves them, filling the drive): its staged folder, and an
+                    * addin's staged files */
                    "  if [ -n \"$snap\" ] && [ -d \"$snap\" ]; then\n"
+                   "    rm -rf \"$(dirname \"$dir\")/.${dir##*/}.new\"\n"
+                   "    for x in \"$dir\"/*.new; do [ -f \"$x\" ] && [ ! -e \"$snap/${x##*/}\" ] && rm -f \"$x\"; done\n"
+                   "  fi\n"
+                   /* an installer that changed nothing leaves nothing to put back (and putting it back needs the folder's size free again) */
+                   "  if [ -n \"$snap\" ] && [ -d \"$snap\" ] && diff -rq \"$snap\" \"$dir\" >/dev/null 2>&1; then\n"
+                   "    if [ -n \"$side\" ]; then mv \"$side\" \"$side.part\"; rm -rf \"$side.part\"; else rm -rf \"$snap\"; fi\n"
+                   "  elif [ -n \"$snap\" ] && [ -d \"$snap\" ]; then\n"
                    "    bad=\"$(dirname \"$dir\")/.pm-failed-$id\"; rm -rf \"$bad\"\n"
                    "    if [ -e \"$dir\" ] && ! mv \"$dir\" \"$bad\"; then echo \"-- $id: could not move the failed folder aside; the safety copy stays at ${side:-$snap}\"\n"
                    "    elif if [ -n \"$side\" ]; then mv \"$snap\" \"$dir\"; else cp -a \"$snap\" \"$dir\"; fi; then\n"
                    "      rm -rf \"$bad\"; if [ -n \"$side\" ]; then rmdir \"$side\"; else rm -rf \"$snap\"; fi\n"
-                   "    else rm -rf \"$dir\"; [ -e \"$bad\" ] && mv \"$bad\" \"$dir\"; echo \"-- $id: could not put the old folder back; the safety copy stays at ${side:-$snap}\"; fi\n"
+                   "    else rm -rf \"$dir\"\n"
+                   /* no room for the failed folder and the old one at once: when removing the failed one makes enough, it goes first (the
+                    * safety copy in memory is whole) */
+                   "      if [ -z \"$side\" ] && [ -e \"$bad\" ]; then\n"
+                   "        free=$(df -Pk \"$(dirname \"$dir\")\" 2>/dev/null | awk 'NR==2 {print $4}'); h=$(du -sk \"$bad\" 2>/dev/null | cut -f1); w=$(du -sk \"$snap\" 2>/dev/null | cut -f1)\n"
+                   "        [ $((${free:-0} + ${h:-0})) -ge $((${w:-0} + 1024)) ] && rm -rf \"$bad\"\n"
+                   "      fi\n"
+                   "      if [ -z \"$side\" ] && [ ! -e \"$bad\" ] && cp -a \"$snap\" \"$dir\"; then rm -rf \"$snap\"; echo \"-- $id: the old folder is back (the failed one went first, to make room)\"\n"
+                   "      else [ -e \"$bad\" ] && { rm -rf \"$dir\"; mv \"$bad\" \"$dir\"; }; echo \"-- $id: could not put the old folder back; the safety copy stays at ${side:-$snap}\"; fi\n"
+                   "    fi\n"
                    "  elif [ $keep = 1 ]; then   # nothing was copied: what is in place stays, the installer's leftovers go\n"
                    "    p=$(dirname \"$dir\"); b=$(basename \"$dir\")\n"
                    "    [ ! -d \"$dir\" ] && [ -d \"$p/.$b.old\" ] && mv \"$p/.$b.old\" \"$dir\"\n"

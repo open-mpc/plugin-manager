@@ -124,6 +124,13 @@ int main(int argc, char **argv) {
     http_get("/api/ls?id=mpc-plaits&path=roms");
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "pickfull")) {   /* a drive pick that cannot be saved (the settings drive is full): said, and kept */
+    http("POST", "/api/target?k=1", "X-PM: 1\r\n");
+    sleep(3);
+    printf("PICKFULL\n");
+    http_get("/api/state");
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "applyrefresh")) {   /* APPLY while a slow refresh (PM_REFRESH_MS) runs: not lost, it prepares when the refresh ends */
     int screen = argc > 2;
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");
