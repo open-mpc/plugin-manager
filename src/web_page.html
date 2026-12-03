@@ -2,13 +2,15 @@
 <!-- The Plugin Manager's web page (src/web.c serves it; regenerate src/web_page.h with vst/gen_web.py after editing). -->
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plugin Manager</title>
 <style>
-:root { --bg:#e9e7e2; --p:#f7f6f3; --l:#cdcac2; --fg:#1b1c1f; --m:#64666d; --a:#d63a30; --ok:#2e7d32; }
+:root { --bg:#e9e7e2; --p:#f7f6f3; --l:#cdcac2; --fg:#1b1c1f; --m:#64666d; --a:#d63a30; --ok:#2e7d32; --wb:#f6ead0; --wf:#7a5600; --on:#fff; color-scheme:light; }
+/* dark: the browser's own preference until the Theme button is pressed (then the choice is kept in localStorage; #72) */
+:root[data-theme=dark] { --bg:#16171a; --p:#202226; --l:#3a3d44; --fg:#e8e8ea; --m:#9a9da6; --a:#ff6a5e; --ok:#6fcf74; --wb:#3a2f12; --wf:#f0c050; --on:#16171a; color-scheme:dark; }
 body { font:15px/1.5 system-ui,sans-serif; margin:0 16px 90px; background:var(--bg); color:var(--fg); }
 .w { max-width:1180px; margin:auto; }
 h1 { font:700 30px system-ui; text-transform:uppercase; margin:22px 0 4px; }
 .hd { display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 #st { color:var(--m); margin:0 0 12px; } #st.e { color:var(--a); }
-.tabs { display:flex; gap:6px; margin:8px 0; } .tabs button[aria-pressed=true] { background:var(--fg); color:#fff; }
+.tabs { display:flex; gap:6px; margin:8px 0; } .tabs button[aria-pressed=true] { background:var(--fg); color:var(--on); }
 input[type=search] { font:15px system-ui; padding:9px 11px; border:1px solid var(--l); border-radius:6px; width:100%; box-sizing:border-box; background:var(--p); }
 /* cards: the catalog site's look (tools/catalog_site/site.css .grid/.card/.tag/.meta) */
 .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap:14px; margin:10px 0; align-items:start; }
@@ -23,8 +25,8 @@ input[type=search] { font:15px system-ui; padding:9px 11px; border:1px solid var
 .card p { margin:0; font-size:14px; }
 .tags { display:flex; gap:6px; flex-wrap:wrap; }
 .tag { font:600 10px/1 system-ui; letter-spacing:.1em; text-transform:uppercase; color:var(--m); border:1px solid var(--l); border-radius:3px; padding:5px 7px; }
-.tag.v { color:var(--a); border-color:var(--a); } .tag.g { color:var(--fg); border-color:var(--fg); } .tag.x { color:#7a5600; border-color:#e0a100; background:#f6ead0; }
-.tag.inst { color:var(--ok); border-color:var(--ok); } .tag.upd { color:#7a5600; border-color:#e0a100; }
+.tag.v { color:var(--a); border-color:var(--a); } .tag.g { color:var(--fg); border-color:var(--fg); } .tag.x { color:var(--wf); border-color:#e0a100; background:var(--wb); }
+.tag.inst { color:var(--ok); border-color:var(--ok); } .tag.upd { color:var(--wf); border-color:#e0a100; }
 .meta { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; font-size:12px; color:var(--m); border-top:1px solid var(--l); padding-top:10px; margin:0; }
 .meta dt { font-weight:600; text-transform:uppercase; letter-spacing:.08em; font-size:11px; } .meta dd { margin:0; color:var(--fg); }
 .linkbtn { background:none; border:0; color:var(--a); padding:9px 4px; } a.linkbtn { text-decoration:none; display:inline-block; font-size:13px; }
@@ -36,20 +38,20 @@ input[type=search] { font:15px system-ui; padding:9px 11px; border:1px solid var
 .r { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .r .t { flex:1 1 220px; min-width:0; }
 .d { color:var(--m); font-size:13px; display:block; }
 button { font:600 13px system-ui; text-transform:uppercase; letter-spacing:.06em; border:1px solid var(--l); background:var(--p); border-radius:6px; padding:9px 12px; cursor:pointer; color:var(--fg); }
-button.p { background:var(--a); border-color:var(--a); color:#fff; } button.q { border-color:var(--a); color:var(--a); } button:disabled { opacity:.45; }
+button.p { background:var(--a); border-color:var(--a); color:var(--on); } button.q { border-color:var(--a); color:var(--a); } button:disabled { opacity:.45; }
 .mv { background:var(--p); border:1px solid var(--l); border-left:4px solid var(--a); border-radius:6px; padding:10px 12px; margin:10px 0; }
 .files { background:var(--p); border:1px solid var(--l); border-radius:6px; padding:10px 12px; margin:8px 0 2px; }
 .files h3 { font:700 14px system-ui; text-transform:uppercase; letter-spacing:.06em; margin:4px 0; }
 .files ul { list-style:none; padding:0; margin:6px 0; } .files li { display:flex; gap:8px; align-items:center; padding:3px 0; font-size:14px; }
 .files li span { flex:1; } .ok { color:var(--ok); } .bad { color:var(--a); }
-#bar { position:fixed; left:0; right:0; bottom:0; background:var(--fg); color:#fff; padding:12px 16px; display:flex; justify-content:center; gap:14px; align-items:center; }
+#bar { position:fixed; left:0; right:0; bottom:0; background:var(--fg); color:var(--on); padding:12px 16px; display:flex; justify-content:center; gap:14px; align-items:center; }
 #bar[hidden] { display:none; }
 #kinds button { padding:7px 10px; font-size:12px; } #kinds .n { opacity:.6; margin-left:4px; }
 .top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; } .top select { font:14px system-ui; padding:8px; border-radius:6px; border:1px solid var(--l); background:var(--p); }
 .pg { height:6px; background:var(--l); border-radius:3px; overflow:hidden; margin:4px 0 0; } .pg i { display:block; height:100%; background:var(--a); }
 </style>
 <div class="w">
-  <div class="hd"><h1>Plugin Manager</h1><span class="hdver" id="pmver"><a href="https://github.com/open-mpc/plugin-manager" target="_blank" rel="noopener" title="Plugin Manager on GitHub"></a></span><button id="sync" onclick="sync()" title="Re-check the catalog for new and updated plugins">Sync</button></div>
+  <div class="hd"><h1>Plugin Manager</h1><span class="hdver" id="pmver"><a href="https://github.com/open-mpc/plugin-manager" target="_blank" rel="noopener" title="Plugin Manager on GitHub"></a></span><button id="theme" onclick="theme(1)" title="Switch between the light and the dark look"></button><button id="sync" onclick="sync()" title="Re-check the catalog for new and updated plugins">Sync</button></div>
   <p id="st">Loading…</p><div id="pg"></div>
   <div class="top"><span id="to"></span></div>
   <div id="mv"></div>
@@ -64,6 +66,14 @@ button.p { background:var(--a); border-color:var(--a); color:#fff; } button.q { 
 </div>
 <div id="bar" hidden><span id="bt"></span><button class="p" id="ap">Apply</button></div>
 <script>
+function theme(flip) {   // light or dark: the saved choice, else the browser's
+  let t = null; try { t = localStorage.getItem('pm-theme'); } catch (e) {}
+  if (t != 'dark' && t != 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  if (flip) { t = t == 'dark' ? 'light' : 'dark'; try { localStorage.setItem('pm-theme', t); } catch (e) {} }
+  document.documentElement.dataset.theme = t;
+  const b = document.getElementById('theme'); if (b) b.textContent = t == 'dark' ? 'Light' : 'Dark';
+}
+theme(0);
 let S = null, tab = 0, open = {}, kind = 'all';   // open: plugin id -> its files panel (HTML) while shown
 const $ = i => document.getElementById(i);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
