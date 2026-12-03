@@ -124,6 +124,16 @@ int main(int argc, char **argv) {
     http_get("/api/ls?id=mpc-plaits&path=roms");
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "applyrefresh")) {   /* APPLY while a slow refresh (PM_REFRESH_MS) runs: not lost, it prepares when the refresh ends */
+    int screen = argc > 2;
+    http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");
+    http("POST", "/api/refresh", "X-PM: 1\r\n");
+    usleep(300 * 1000);
+    if (screen) press("apply"); else http("POST", "/api/apply", "X-PM: 1\r\n");
+    wait_for("apply_state", "3");
+    printf("APPLYREFRESH state=%s\n", get("apply_state"));
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "afterapply")) {   /* the always-on server outlives an apply: when the apply has left its result, it shows it and drops what is done from the queue by itself */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");
     http("POST", "/api/apply", "X-PM: 1\r\n");                       /* prepare */

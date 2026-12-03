@@ -140,6 +140,7 @@ typedef struct {
     pthread_mutex_t mu;
     pthread_cond_t cv;
     int quit, job, busy, ready;   /* ready: a prepared apply.sh waits for the second APPLY press */
+    int prepq;                    /* APPLY was pressed while the catalog was being refreshed: prepare when that ends */
     pkg_t pkg[MAXPKG];
     int npkg, page, sel, menu;    /* sel, menu: pkg indexes (-1 none); menu = the card showing Reinstall/Remove */
     char detail[48];              /* the plugin in the detail view (its id: pkg indexes change on a refresh), "" the list */
@@ -2824,6 +2825,9 @@ static void recover_cut_off(mgr_t *m) {
 }
 
 static void do_refresh(mgr_t *m) {
+#ifdef FS_ANY
+    if (getenv("PM_REFRESH_MS")) usleep(atoi(getenv("PM_REFRESH_MS")) * 1000);   /* tests: a slow network */
+#endif
     say(m, OK, "Loading the plugin catalog\xe2\x80\xa6");
     sink_t s = {0};
     int got = fetch(m, CATALOG_URL, &s) == 0;
@@ -3553,6 +3557,7 @@ static void do_launch(mgr_t *m) {
 }
 
 static int count_queued(const mgr_t *m);
+static int can_apply(const mgr_t *m);
 static void *worker(void *ud) {
     mgr_t *m = ud;
     mkdir(WORK, 0755);
@@ -3606,6 +3611,10 @@ static void *worker(void *ud) {
         else if (job == J_PAPPLY) do_papply(m);
         pthread_mutex_lock(&m->mu);
         m->busy = 0;
+        if (m->prepq && !m->job) {   /* the APPLY that came in during the refresh */
+            m->prepq = 0;
+            if (!m->ready && can_apply(m)) m->job = J_PREPARE;
+        }
         m->rev++;
     }
     pthread_mutex_unlock(&m->mu);
@@ -4025,6 +4034,17 @@ static void post(mgr_t *m, int job) {   /* called with mu held */
     pthread_cond_signal(&m->cv);
 }
 
+/* The first APPLY. post() drops a job while the worker is busy, so a press during a refresh (slow on a bad network) was lost while the
+ * web page was told it was taken: it is kept and runs when the refresh ends. 0 when the worker is busy with something else. mu held. */
+static int post_prepare(mgr_t *m) {
+    if (!m->busy && !m->job) { post(m, J_PREPARE); return 1; }
+    if (m->job == J_PREPARE || m->busy == J_PREPARE) return 1;
+    if (m->busy != J_REFRESH && m->job != J_REFRESH) return 0;
+    m->prepq = 1;
+    logf_("apply: pressed during a refresh, preparing when it ends");
+    return 1;
+}
+
 /* The restart prompt's GO. post() drops a job while the worker is busy; with ready cleared first the press was lost without a word and
  * the apply never ran. It stays ready, so the next press goes through. 1 when the launch was posted. Called with mu held. */
 static int post_launch(mgr_t *m) {
@@ -4038,6 +4058,7 @@ static int post_launch(mgr_t *m) {
 static void requeue(mgr_t *m, pkg_t *p, int q) {   /* any change to the queue drops a prepared or failed APPLY */
     p->queued = q;
     m->ready = m->failed = 0;
+    m->prepq = 0;   /* an APPLY still waiting was for the queue as it was */
     m->sticky = 0;
     m->menu = -1;
 }
@@ -4156,7 +4177,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
             m->tsel = (m->tsel + 1) % ntargets(m);   /* the apply script names the target: prepare again (the downloads are cached) */
             m->ready = 0;
             m->reprompt = 1;
-            post(m, J_PREPARE);
+            post_prepare(m);
         } else if (v >= 0.5 && !strcmp(key, "confirm_cancel")) m->confirm = 0;   /* the prepared queue stays ready */
         else if (v >= 0.5 && !strcmp(key, "confirm_go")) {
             m->confirm = 0;
@@ -4365,7 +4386,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         for (int i = 0; i < m->npkg; i++) if (has_update(&m->pkg[i]) && !m->pkg[i].queued) requeue(m, &m->pkg[i], Q_INSTALL);
     } else if (!strcmp(key, "apply") && !busy) {
         if (m->ready) m->confirm = 1;   /* restart only from the prompt */
-        else if (can_apply(m)) post(m, J_PREPARE);
+        else if (can_apply(m)) post_prepare(m);
     } else if (key[0] == 'r' && key[1] >= '1' && key[1] <= '0' + m->rows && key[2] == '_' && !m->detail[0]) {
         int k = m->page * m->rows + key[1] - '1';
         const char *f = key + 3;

@@ -883,6 +883,13 @@ sed -n "/^AFTER-GO/,/^AFTER-RESULT/p" /tmp/afterapply.out > /tmp/after-go.out; s
 grep -qF "\"queued\":1," /tmp/after-go.out && ! grep -qF "Last apply" /tmp/after-go.out || { cut -c1-300 /tmp/after-go.out | tail -n 4; echo "FAIL: an old result was taken for this apply, or the item left the queue early"; exit 1; }
 grep -qF "\"status\":\"Last apply: 1 done.\"" /tmp/after-result.out || { grep -o "\"status\":\"[^\"]*\"" /tmp/after-result.out; echo "FAIL: the server did not show the result by itself"; exit 1; }
 grep -qF "\"queued\":0," /tmp/after-result.out || { grep -o "\"queued\":[0-9]*" /tmp/after-result.out; echo "FAIL: a finished item stays queued"; exit 1; }
+echo "-- APPLY during a slow refresh (the page, then the screen): kept, and prepared when the refresh ends"
+for how in "" screen; do
+  rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+  sh tests/devices/mpc-one.sh && sh tests/addins.sh
+  PM_REFRESH_MS=3000 /tmp/drive_addins applyrefresh $how > /tmp/applyrefresh.out 2>&1 || true
+  grep -qF "APPLYREFRESH state=3" /tmp/applyrefresh.out || { tail -n 4 /tmp/applyrefresh.out | cut -c1-300; echo "FAIL: APPLY during a refresh was lost ($how)"; exit 1; }
+done
 echo "web OK"
 fi # web
 if want splash; then
