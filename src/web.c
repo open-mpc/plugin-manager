@@ -188,7 +188,7 @@ static const char *web_post(mgr_t *m, const char *path) {   /* "" done, else why
         if (k < 0 || k >= ntargets(m) || k >= 4) err = "no such drive";
         else if (k != m->tsel % ntargets(m)) {
             m->tsel = k;
-            target_save(m);
+            if (target_save(m)) err = PICK_UNSAVED;
             m->ready = 0;
             post(m, J_REFRESH);
         }
@@ -199,7 +199,7 @@ static const char *web_post(mgr_t *m, const char *path) {   /* "" done, else why
     } else if (!strncmp(path, "/api/default?", 13) && web_arg(path + 12, "k", d, sizeof d)) {   /* LOCATIONS: MAKE DEFAULT (the same as the drive menu) */
         int k = atoi(d);
         if (k < 0 || k >= ntargets(m)) err = "no such drive";
-        else if (k != m->tsel % ntargets(m)) { m->tsel = k; target_save(m); m->ready = 0; post(m, J_REFRESH); }
+        else if (k != m->tsel % ntargets(m)) { m->tsel = k; if (target_save(m)) err = PICK_UNSAVED; m->ready = 0; post(m, J_REFRESH); }
     } else if (!strncmp(path, "/api/patch?", 11) && web_arg(path + 10, "id", id, sizeof id) && web_arg(path + 10, "do", d, sizeof d)) {
         /* PATCHES: CHECK runs the patch's status (changes nothing). APPLY and UNDO are only requested here: the MPC screen shows the request and
          * its own tap confirms it, so nobody on the network can change MPC itself. */
@@ -220,7 +220,7 @@ static const char *web_post(mgr_t *m, const char *path) {   /* "" done, else why
         } else err = "not possible now";
     } else if (!strncmp(path, "/api/apply", 10)) {   /* the page asked first: the second call is the restart prompt's GO */
         if (m->ready) { if (!post_launch(m)) err = "busy"; }
-        else if (can_apply(m)) post(m, J_PREPARE);
+        else if (can_apply(m)) { if (!post_prepare(m)) err = "busy"; }
         else err = count_queued(m) ? "installing is turned off on this MPC" : "nothing queued";
     } else err = "unknown request";
     m->rev++;

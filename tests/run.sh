@@ -576,6 +576,22 @@ mkdir -p "$T/Faily dir" && echo old > "$T/Faily dir/old"; rm -rf "$T/Faily dir/p
 PM_SNAP_KB=0 sh /tmp/openmpc-pm/apply.sh
 grep -q "^faily|fail|disk full" /tmp/openmpc-pm/result
 [ -f "$T/Faily dir/old" ] && [ ! -e "$T/Faily dir/partial" ] && [ ! -e "$T/.pm-snap-faily" ] && [ ! -e "$T/.pm-safe-faily" ] && [ ! -e "$T/.pm-failed-faily" ] || { echo "FAIL: the big-folder rollback"; exit 1; }
+# #75: an installer that stops without changing anything (no room): nothing is copied back, and a half-made copy an older one left goes
+rm -rf /tmp/openmpc-pm; /tmp/drive_addins one Faily > /dev/null
+rm -rf "$T/Faily dir"; mkdir -p "$T/Faily dir" "$T/.Faily dir.new"; echo old > "$T/Faily dir/old"; echo half > "$T/.Faily dir.new/half"
+I=$(sed -n "s/^.*item .faily. .* sh .\([^ ]*install\.sh\). .*$/\1/p" /tmp/openmpc-pm/apply.sh | head -n 1); [ -f "$I" ] || { grep faily /tmp/openmpc-pm/apply.sh; echo "FAIL: no installer found"; exit 1; }
+printf "#!/bin/sh\necho \"error: not enough free space\"\nexit 1\n" > "$I"
+sh /tmp/openmpc-pm/apply.sh
+grep -q "^faily|fail|error: not enough free space" /tmp/openmpc-pm/result || { cat /tmp/openmpc-pm/result; echo "FAIL: the refusal is not reported"; exit 1; }
+[ "$(cat "$T/Faily dir/old")" = old ] && [ ! -e "$T/.Faily dir.new" ] && [ ! -e "$T/.pm-failed-faily" ] && ! grep -q "could not put the old folder back" /tmp/openmpc-pm/apply.log || { ls -a "$T"; echo "FAIL: the rollback after a refusal"; exit 1; }
+# #75: a drive pick that cannot be saved (a full settings drive) says so, holds, and leaves no empty file that reads back as the first drive
+rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+sh tests/devices/two-targets.sh; ln -s /dev/full /media/az01-internal/.openmpcpm-target.new
+/tmp/drive_addins pickfull > /tmp/pickfull.out 2>&1 || true
+sed -n "/^PICKFULL/,\$p" /tmp/pickfull.out > /tmp/pickfull.state
+grep -q "could not be saved" /tmp/pickfull.state && grep -q "\"tsel\":1" /tmp/pickfull.state && [ ! -e /media/az01-internal/.openmpcpm-target ] || { cut -c1-400 /tmp/pickfull.out | tail -n 5; ls -la /media/az01-internal; echo "FAIL: the unsaved drive pick"; exit 1; }
+rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+sh tests/devices/mpc-one.sh
 # #46: what a power cut leaves behind does not block the next update.
 # a safety copy from an older Manager (.pm-snap-<id>, maybe half a copy): the folder is there, so the copy is dropped and the item runs
 rm -rf /tmp/openmpc-pm; /tmp/drive_addins one Faily > /dev/null
@@ -883,6 +899,13 @@ sed -n "/^AFTER-GO/,/^AFTER-RESULT/p" /tmp/afterapply.out > /tmp/after-go.out; s
 grep -qF "\"queued\":1," /tmp/after-go.out && ! grep -qF "Last apply" /tmp/after-go.out || { cut -c1-300 /tmp/after-go.out | tail -n 4; echo "FAIL: an old result was taken for this apply, or the item left the queue early"; exit 1; }
 grep -qF "\"status\":\"Last apply: 1 done.\"" /tmp/after-result.out || { grep -o "\"status\":\"[^\"]*\"" /tmp/after-result.out; echo "FAIL: the server did not show the result by itself"; exit 1; }
 grep -qF "\"queued\":0," /tmp/after-result.out || { grep -o "\"queued\":[0-9]*" /tmp/after-result.out; echo "FAIL: a finished item stays queued"; exit 1; }
+echo "-- APPLY during a slow refresh (the page, then the screen): kept, and prepared when the refresh ends"
+for how in "" screen; do
+  rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+  sh tests/devices/mpc-one.sh && sh tests/addins.sh
+  PM_REFRESH_MS=3000 /tmp/drive_addins applyrefresh $how > /tmp/applyrefresh.out 2>&1 || true
+  grep -qF "APPLYREFRESH state=3" /tmp/applyrefresh.out || { tail -n 4 /tmp/applyrefresh.out | cut -c1-300; echo "FAIL: APPLY during a refresh was lost ($how)"; exit 1; }
+done
 echo "web OK"
 fi # web
 if want splash; then
