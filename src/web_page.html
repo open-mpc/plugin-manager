@@ -202,9 +202,15 @@ function more(id) { draw.modal = id; $('modal').hidden = false; draw(); }
 function shut() { draw.modal = ''; $('modal').hidden = true; }
 document.addEventListener('keydown', e => { if (e.key == 'Escape') shut(); });
 
+// The screen's status names the MPC's own address (http://<ip>:8790). Opened at another one, MPC Gateway's
+// https://<device>/openmpc/ for example, the page names the address it was opened at.
+const AT = 'On your phone or computer: ';
+function here(s) {
+  return s && s.startsWith(AT) && !location.href.startsWith(s.slice(AT.length)) ? AT + location.origin + location.pathname : s;
+}
 function draw() {
   const st = $('st');
-  st.textContent = S.problem || S.status;
+  st.textContent = S.problem || here(S.status);
   st.className = S.problem || S.status_kind == 2 ? 'e' : '';
   if (S.apply) {   // MPC is stopped and its screen is dark while apply.sh runs: say what it is doing (step, of, act, id, version)
     const [n, of, act, id, ver] = S.apply.split('\t'), p = S.plugins.find(x => x.id == id), name = p ? p.name : id;
