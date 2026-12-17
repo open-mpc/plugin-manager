@@ -245,8 +245,9 @@ static void web_unprefix(char *req, int *n) {
     char *p = strchr(req, ' ');
     size_t k = strlen(WEB_PATH);
     if (!p || strncmp(p + 1, WEB_PATH, k) || (p[1 + k] != '/' && p[1 + k] != ' ' && p[1 + k] != '?')) return;
-    if (p[1 + k] == '/') memmove(p + 1, p + 1 + k, strlen(p + 1 + k) + 1), *n -= (int)k;
-    else memmove(p + 2, p + 1 + k, strlen(p + 1 + k) + 1), *n -= (int)k - 1;   /* "/openmpc" alone is "/" */
+    size_t rest = (size_t)(req + *n - (p + 1 + k)) + 1;   /* to the end of what was read, by count: a body may hold zeros */
+    if (p[1 + k] == '/') memmove(p + 1, p + 1 + k, rest), *n -= (int)k;
+    else memmove(p + 2, p + 1 + k, rest), *n -= (int)k - 1;   /* "/openmpc" alone is "/" */
 }
 
 /* A change from this page: X-PM: 1 (a header no other site can send without asking), and an Origin, when the browser sends one,

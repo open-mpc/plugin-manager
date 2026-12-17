@@ -985,9 +985,9 @@ grep -q "href=\"https://github.com/open-mpc/plugin-manager\"" /tmp/web.out && gr
 grep -q "^screen status: On your phone or computer: http://[0-9.]*:8790$" /tmp/web.out   # the address on the screen
 grep -q "404 Not Found" /tmp/web.out
 [ "$(grep -c "403 Forbidden" /tmp/web.out)" = 3 ]                  # no X-PM header; a foreign Origin, direct and through the gateway
-grep -A1 "^GET /openmpc/api/state:" /tmp/web.out | grep -q "200 OK" && grep -A2 "^GET /openmpc/:" /tmp/web.out | grep -q "text/html"   # MPC Gateway's /openmpc/
-grep -A1 "^POST /openmpc/api/queue?id=nosuch&do=install:" /tmp/web.out | grep -q "409 Conflict"   # the gateway's HTTPS origin is this page's
-grep -q "location.origin + location.pathname" /tmp/web.out && grep -q "fetch('api/state'" /tmp/web.out && ! grep -q "fetch('/api/" /tmp/web.out                 # relative, so the page works under /openmpc/
+grep -A1 "^GET /openmpc/api/state:" /tmp/web.out | grep -q "200 OK" && grep -A2 "^GET /openmpc/:" /tmp/web.out | grep -q "text/html"   # MPC Gateway at /openmpc/
+grep -A1 "^POST /openmpc/api/queue?id=nosuch&do=install:" /tmp/web.out | grep -q "409 Conflict"   # the HTTPS origin of the gateway is trusted
+grep -q "location.origin + location.pathname" /tmp/web.out && grep -q "fetch(.api/state." /tmp/web.out && ! grep -q "fetch(./api/" /tmp/web.out                 # relative, so the page works under /openmpc/
 grep -q "\"queued\":1," /tmp/web.out && grep -q "\"id\":\"beta-addin\",[^}]*\"state\":\"q_install\"" /tmp/web.out   # the page queues like a card press
 grep -q "\"targets\":\[{\"name\":" /tmp/web.out && grep -q "^no such drive" /tmp/web.out
 grep -q "409 Conflict" /tmp/web.out && grep -q "^unknown plugin" /tmp/web.out && grep -q "^nothing queued" /tmp/web.out
@@ -1005,6 +1005,7 @@ grep -q "\"id\":\"acid\",[^}]*\"files\":0" /tmp/webfiles.out
 grep -q "\[{\"name\":\"My ROM.bin\",\"size\":4}\]" /tmp/webfiles.out
 [ "$(grep -c "this plugin has no such folder for your files" /tmp/webfiles.out)" = 2 ]   # other, acid
 grep -q "^bad folder" /tmp/webfiles.out && grep -q "^that file name cannot be used" /tmp/webfiles.out && grep -q "^refused: not from this page" /tmp/webfiles.out
+printf "ab\000cd\000\001\002ef\000\377gh\000ij" | cmp - "$P/roms/Bin.bin" && rm "$P/roms/Bin.bin"   # uploaded through /openmpc/, byte for byte
 [ ! -e "$P/x.bin" ] && [ ! -e "$P/evil.bin" ] && [ -z "$(ls -A "$P/roms")" ]   # nothing escaped, the delete removed the file
 echo "-- after an apply (the always-on server does not restart): the result clears the queue and shows by itself"
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
