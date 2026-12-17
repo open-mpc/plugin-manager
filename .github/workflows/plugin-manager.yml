@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 env:
-  TOOLS_REF: 73db367aed6ad7f8116f51f2bdaf7cdd0618aea0
+  TOOLS_REF: f7b7829c2b46be0f1db7c346cad9854821646614
 jobs:
   # A release of a commit whose push run already passed the tests reuses that result instead of testing again.
   tested:
@@ -75,17 +75,18 @@ jobs:
     if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.version.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.tested.outputs.ok == 'true')) }}
     permissions:
       contents: write
-    uses: open-mpc/mpc-vst-plugins/.github/workflows/vst-release.yml@73db367aed6ad7f8116f51f2bdaf7cdd0618aea0
+    uses: open-mpc/mpc-vst-plugins/.github/workflows/vst-release.yml@f7b7829c2b46be0f1db7c346cad9854821646614
     with:
       tag: plugin-manager-g2-v${{ inputs.version }}
       version: ${{ inputs.version }}
-      tools_ref: 73db367aed6ad7f8116f51f2bdaf7cdd0618aea0
+      tools_ref: f7b7829c2b46be0f1db7c346cad9854821646614
       vst_dir: vst
       build: vst/build_themes.sh all
       extra: vst/build/bgserver-gen1:bgserver-gen1   # Gen1: the armv7 daemon alone; the plugin writes its systemd unit (daemon/install.sh install_force)
       extra_aarch64: vst/build/bgserver-aarch64:bgserver   # the background server's daemon + signed launcher, in the Gen2 zip only (daemon/README.md)
       about: Browse the OpenMPC catalog and install, update and remove plugins on the MPC itself, with rollback; for Gen1 and Gen2.
       plugin_id: plugin-manager-g2
+      min_os: 3.10.0   # install.sh refuses MPC OS 3.9.1 and earlier, so an old Manager rolls the update back; 2.3.1 is the last one for 3.9.1
       license: MIT
       asset_name: Plugin-Manager-G2   # kept after the rename: the catalog's asset_pattern, the stick builder and installer 2.0.x match it
       retire: OpenMPC - VST - Plugin Manager G2
