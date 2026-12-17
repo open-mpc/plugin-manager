@@ -214,7 +214,7 @@ int main(int argc, char **argv) {
     http("PUT", "/api/file?id=acid&path=roms&name=x.bin", ok);                      /* a plugin without user_files */
     http_get("/api/ls?id=mpc-plaits&path=roms");
     /* through MPC Gateway: /openmpc/ on the path, a binary body with zeros in it, saved byte for byte */
-    http_body("PUT", "/openmpc/api/file?id=mpc-plaits&path=roms&name=Bin.bin", "X-PM: 1\r\n", "ab\0cd\0\1\2ef\0\377gh\0ij", 16);
+    http_body("PUT", "/openmpc/api/file?id=mpc-plaits&path=roms&name=Bin.bin", "X-PM: 1\r\n", "ab\0cd\0\1\2ef\0\377gh\0ij", 17);
     http("POST", "/api/delfile?id=mpc-plaits&path=roms&name=My%20ROM.bin", "X-PM: 1\r\n");
     http_get("/api/ls?id=mpc-plaits&path=roms");
     e->destroy(m); return 0;
