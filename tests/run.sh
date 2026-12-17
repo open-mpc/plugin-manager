@@ -984,7 +984,10 @@ grep -q "<h1>Plugin Manager</h1>" /tmp/web.out
 grep -q "href=\"https://github.com/open-mpc/plugin-manager\"" /tmp/web.out && grep -q "github.com/\${esc(c.repo)}" /tmp/web.out && grep -q "\"version\":\"" /tmp/web.out   # #13: the version, the project link, a GitHub link per plugin
 grep -q "^screen status: On your phone or computer: http://[0-9.]*:8790$" /tmp/web.out   # the address on the screen
 grep -q "404 Not Found" /tmp/web.out
-[ "$(grep -c "403 Forbidden" /tmp/web.out)" = 2 ]                  # no X-PM header; a foreign Origin
+[ "$(grep -c "403 Forbidden" /tmp/web.out)" = 3 ]                  # no X-PM header; a foreign Origin, direct and through the gateway
+grep -A1 "^GET /openmpc/api/state:" /tmp/web.out | grep -q "200 OK" && grep -A2 "^GET /openmpc/:" /tmp/web.out | grep -q "text/html"   # MPC Gateway's /openmpc/
+grep -A1 "^POST /openmpc/api/queue?id=nosuch&do=install:" /tmp/web.out | grep -q "409 Conflict"   # the gateway's HTTPS origin is this page's
+grep -q "fetch('api/state'" /tmp/web.out && ! grep -q "fetch('/api/" /tmp/web.out                 # relative, so the page works under /openmpc/
 grep -q "\"queued\":1," /tmp/web.out && grep -q "\"id\":\"beta-addin\",[^}]*\"state\":\"q_install\"" /tmp/web.out   # the page queues like a card press
 grep -q "\"targets\":\[{\"name\":" /tmp/web.out && grep -q "^no such drive" /tmp/web.out
 grep -q "409 Conflict" /tmp/web.out && grep -q "^unknown plugin" /tmp/web.out && grep -q "^nothing queued" /tmp/web.out

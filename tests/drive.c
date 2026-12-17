@@ -256,6 +256,12 @@ int main(int argc, char **argv) {
     http("POST", "/api/queue?id=beta-addin&do=install", "");                                          /* no X-PM: refused */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\nOrigin: http://evil.example\r\n");   /* another site: refused */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\nOrigin: http://127.0.0.1:8790\r\n");
+    /* through MPC Gateway: /openmpc/ kept on the path, the browser's origin is the gateway's HTTPS address */
+    http_get("/openmpc/api/state"); http_get("/openmpc/");
+    http("POST", "/openmpc/api/queue?id=nosuch&do=install",
+         "X-PM: 1\r\nOrigin: https://mpc.local:18790\r\nX-Forwarded-Proto: https\r\nX-Forwarded-Host: mpc.local:18790\r\n");   /* trusted: 409 unknown */
+    http("POST", "/openmpc/api/queue?id=nosuch&do=install",
+         "X-PM: 1\r\nOrigin: https://evil.example\r\nX-Forwarded-Proto: https\r\nX-Forwarded-Host: mpc.local:18790\r\n");   /* refused */
     http_get("/api/state");   /* the queue now holds it */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");                             /* already queued: 409 */
     http("POST", "/api/queue?id=beta-addin&do=cancel", "X-PM: 1\r\n");
