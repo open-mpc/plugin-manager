@@ -75,6 +75,9 @@ echo "-- apply.sh:"; grep -E "^(sh|echo)" /tmp/openmpc-pm/apply.sh
 grep -q "/install.sh'"'"' -y -n -t '"'"'/data/mpc-addins/beta-addin'"'"'" /tmp/openmpc-pm/apply.sh
 grep -q "/data/mpc-addins/alpha-addin/uninstall.sh'"'"' -y -n -t '"'"'/data/mpc-addins/alpha-addin'"'"'" /tmp/openmpc-pm/apply.sh
 ! grep -q gamma /tmp/openmpc-pm/apply.sh
+# a removal takes its cached zips with it; once nothing is installed, no empty state file or cache folder stays
+grep -q "rm -f .*openmpcpm-cache/alpha-addin.-????????????????\.zip" /tmp/openmpc-pm/apply.sh || { echo "FAIL: a removal keeps its cached zips"; exit 1; }
+grep -q "\[ -s .\$STATE. \] || rm -f .\$STATE." /tmp/openmpc-pm/apply.sh && grep -q "rmdir .*openmpcpm-cache/pkg" /tmp/openmpc-pm/apply.sh || { echo "FAIL: an empty state file or cache folder stays"; exit 1; }
 # a Gen2 MPC: installing an addin installs Addin Restore first (and still installs the addin when that fails)
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts /tmp/fx-restore-marker /tmp/fx-restore-fail; mkdir -p /media
 sh tests/devices/mpc-one.sh && sh tests/addins.sh && PM_ARCH=aarch64 /tmp/drive_addins addins > /tmp/addins-a64.out
