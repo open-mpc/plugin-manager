@@ -63,7 +63,7 @@ EOF
 }
 case "${OMM_SLOT:-}" in
 installed) each_documents drop_tile ;;
-refused)   has_launchers && launcher ;;
+refused)   ( has_launchers && launcher ) & ;;   # in the background, as reading MPC's program takes a minute once per build and the daemon can start meanwhile
 *)         each_documents find_tile ;;
 esac
 
