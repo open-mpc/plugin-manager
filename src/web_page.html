@@ -125,7 +125,7 @@ async function sync() {
   const b = $('sync'); b.disabled = true; b.textContent = 'Syncing…';
   try {
     await loadCat();                                              // browser copy: new entries, pictures, notes
-    await fetch('/api/refresh', {method: 'POST', headers: H});    // device re-fetches catalog.json; the poll loop shows the result
+    await fetch('api/refresh', {method: 'POST', headers: H});    // device re-fetches catalog.json; the poll loop shows the result
     load.last = ''; await load();
   } catch (e) {}
   b.disabled = false; b.textContent = 'Sync';
@@ -138,7 +138,7 @@ async function api(p) {
 }
 async function load() {
   try {
-    const t = await (await fetch('/api/state', {cache: 'no-store'})).text();
+    const t = await (await fetch('api/state', {cache: 'no-store'})).text();
     if (t == load.last) return;   // unchanged: keep the page as it is (an open file picker, a half-typed search)
     load.last = t; S = JSON.parse(t); { const a = document.querySelector('#pmver a'); if (a && S.version) a.textContent = 'v' + S.version + ' · GitHub'; } if (!S.busy && !S.queued) load.restart = false; draw();
   }
@@ -157,7 +157,7 @@ const L = {install: ['Install', 'p', 'install'], update: ['Update', 'p', 'instal
 const CLOSED_WARNING = 'Closed-source plugins\n\nThe code of these plugins is private: nobody outside the developer can read or rebuild it. ' +
   'OpenMPC checks the file\'s checksum, what it asks the system for and its branding, but not what it does. A plugin runs inside MPC with full ' +
   'access to the device and your projects. Only install plugins from developers you trust.\n\nInstall it?';
-function installClosed(id) { if (confirm(CLOSED_WARNING)) api('/api/queue?id=' + id + '&do=install&accept=closed'); }
+function installClosed(id) { if (confirm(CLOSED_WARNING)) api('api/queue?id=' + id + '&do=install&accept=closed'); }
 const SRCS = {all: 'All', open: 'Open', closed: 'Closed'};
 const srcOk = (p, k) => k == 'all' || (k == 'closed') == !!p.closed;
 const KN = {all: 'All', instrument: 'Instruments', midi: 'MIDI', effect: 'Effects', addin: 'Addins'};
@@ -177,8 +177,8 @@ function badges(p, c) {   // the catalog site's: Verified Gen1/Gen2 (tier verifi
 }
 function card(p, big) {
   const c = CAT[p.id] || {}, v = stable(c), a = L[p.state], dis = S.busy == 2 || S.busy == 3 ? 'disabled' : '';
-  let b = a ? `<button class="${a[1]}" ${dis} onclick="${p.closed && p.state == 'install' ? `installClosed('${p.id}')` : `api('/api/queue?id=${p.id}&do=${a[2]}')`}">${a[0]}</button>` : '';
-  if (p.state == 'installed' || p.state == 'update') b += `<button ${dis} onclick="api('/api/queue?id=${p.id}&do=remove')">Remove</button>`;
+  let b = a ? `<button class="${a[1]}" ${dis} onclick="${p.closed && p.state == 'install' ? `installClosed('${p.id}')` : `api('api/queue?id=${p.id}&do=${a[2]}')`}">${a[0]}</button>` : '';
+  if (p.state == 'installed' || p.state == 'update') b += `<button ${dis} onclick="api('api/queue?id=${p.id}&do=remove')">Remove</button>`;
   if (p.files) b += `<button onclick="files('${p.id}')">${open[p.id] ? 'Hide files' : 'Your files'}</button>`;
   if (p.installed && CAT[p.id]) b += `<a class="linkbtn" href="${esc(worksLink(p))}" target="_blank" rel="noopener" title="Opens the catalog site with this plugin, its version and this MPC filled in">Works for me</a>`;
   if (!big) b += `<button class="linkbtn" onclick="more('${p.id}')">Details</button>`;
@@ -202,9 +202,15 @@ function more(id) { draw.modal = id; $('modal').hidden = false; draw(); }
 function shut() { draw.modal = ''; $('modal').hidden = true; }
 document.addEventListener('keydown', e => { if (e.key == 'Escape') shut(); });
 
+// The screen's status names the MPC's own address (http://<ip>:8790). Opened at another one, MPC Gateway's
+// https://<device>/openmpc/ for example, the page names the address it was opened at.
+const AT = 'On your phone or computer: ';
+function here(s) {
+  return s && s.startsWith(AT) && !location.href.startsWith(s.slice(AT.length)) ? AT + location.origin + location.pathname : s;
+}
 function draw() {
   const st = $('st');
-  st.textContent = S.problem || S.status;
+  st.textContent = S.problem || here(S.status);
   st.className = S.problem || S.status_kind == 2 ? 'e' : '';
   if (S.apply) {   // MPC is stopped and its screen is dark while apply.sh runs: say what it is doing (step, of, act, id, version)
     const [n, of, act, id, ver] = S.apply.split('\t'), p = S.plugins.find(x => x.id == id), name = p ? p.name : id;
@@ -214,14 +220,14 @@ function draw() {
     st.className = '';
   }
   $('mv').innerHTML = S.enhoff ? `<div class="mv r"><span class="t"><b>External Plugin Support is off</b>, so MPC lists no plugins.
-    This turns it back on (and the Enhancements switch it needs); MPC restarts.</span><button class="${S.reenable ? 'q' : 'p'}" ${S.busy == 2 || S.busy == 3 ? 'disabled' : ''} onclick="api('/api/enhancements?on=${S.reenable ? 0 : 1}')">${S.reenable ? 'Queued: cancel' : 'Turn on'}</button></div>` : '';
+    This turns it back on (and the Enhancements switch it needs); MPC restarts.</span><button class="${S.reenable ? 'q' : 'p'}" ${S.busy == 2 || S.busy == 3 ? 'disabled' : ''} onclick="api('api/enhancements?on=${S.reenable ? 0 : 1}')">${S.reenable ? 'Queued: cancel' : 'Turn on'}</button></div>` : '';
   $('mv').innerHTML += S.move ? `<div class="mv r"><span class="t"><b>${S.move} plugins need moving</b> so MPC OS 3.10.1 lists them.
-    Your projects and ROMs are kept.</span><button class="${S.migrate ? 'q' : 'p'}" onclick="api('/api/migrate?on=${S.migrate ? 0 : 1}')">${S.migrate ? 'Queued: cancel' : 'Move'}</button></div>` : '';
+    Your projects and ROMs are kept.</span><button class="${S.migrate ? 'q' : 'p'}" onclick="api('api/migrate?on=${S.migrate ? 0 : 1}')">${S.migrate ? 'Queued: cancel' : 'Move'}</button></div>` : '';
   const th = S.thumbs || {};   // the thumbnail pack for the MPC's own screen (DESIGN 6c); this page already shows the catalog's live pictures
   if (th.offer) $('mv').innerHTML += `<div class="mv"><span class="t"><b>${th.new ? th.new + ' new thumbnails' : 'Updated thumbnails'}</b> for the plugin list on the MPC's screen.
-    They show after APPLY restarts MPC.</span><button class="${th.queued ? 'q' : 'p'}" ${S.busy == 2 || S.busy == 3 ? 'disabled' : ''} onclick="api('/api/thumbs?on=${th.queued ? 0 : 1}')">${th.queued ? 'Queued: cancel' : 'Get'}</button></div>`;
+    They show after APPLY restarts MPC.</span><button class="${th.queued ? 'q' : 'p'}" ${S.busy == 2 || S.busy == 3 ? 'disabled' : ''} onclick="api('api/thumbs?on=${th.queued ? 0 : 1}')">${th.queued ? 'Queued: cancel' : 'Get'}</button></div>`;
   $('pg').innerHTML = S.downloading ? `<div class="pg"><i style="width:${Math.round(S.progress * 100)}%"></i></div>` : '';
-  $('to').innerHTML = S.targets.length > 1 ? `Install new plugins to <select onchange="api('/api/target?k=' + this.value)" ${S.busy == 2 || S.busy == 3 ? 'disabled' : ''}>` +
+  $('to').innerHTML = S.targets.length > 1 ? `Install new plugins to <select onchange="api('api/target?k=' + this.value)" ${S.busy == 2 || S.busy == 3 ? 'disabled' : ''}>` +
     S.targets.map((t, k) => `<option value="${k}" ${k == S.tsel ? 'selected' : ''}>${esc(t.name)}</option>`).join('') + `</select> <span class="d" style="display:inline">${esc(S.disk)}</span>`
     : S.disk ? `<span class="d">${esc(S.disk)}</span>` : '';
   const q = $('q').value.toLowerCase(), busy = S.busy == 2 || S.busy == 3, dis = busy ? 'disabled' : '';
@@ -262,17 +268,17 @@ const G = {};   // id -> its user_files groups
 function locHtml(busy) {
   const rows = S.locations.map(r => `<div class="card"><header><div><h2>${esc(r.name)}</h2><div class="by">${esc(r.info)}</div></div>
     <span class="tag ${r.usable ? 'inst' : 'v'}">${r.usable ? 'Usable' : r.candidate ? 'Not listed' : 'Not usable'}</span></header><p class="d">${esc(r.state)}</p><div class="acts">${
-    r.default ? '<span class="tag g">Default</span>' : r.k >= 0 ? `<button ${busy ? 'disabled' : ''} onclick="api('/api/default?k=${r.k}')">Make default</button>` : ''}${
-    r.candidate || r.queued ? `<button class="${r.queued ? 'q' : ''}" ${busy ? 'disabled' : ''} onclick="api('/api/register?path=' + encodeURIComponent(${JSON.stringify(r.path).replace(/"/g, '&quot;')}))">${r.queued ? 'Queued: cancel' : 'Register'}</button>` : ''}</div></div>`);
+    r.default ? '<span class="tag g">Default</span>' : r.k >= 0 ? `<button ${busy ? 'disabled' : ''} onclick="api('api/default?k=${r.k}')">Make default</button>` : ''}${
+    r.candidate || r.queued ? `<button class="${r.queued ? 'q' : ''}" ${busy ? 'disabled' : ''} onclick="api('api/register?path=' + encodeURIComponent(${JSON.stringify(r.path).replace(/"/g, '&quot;')}))">${r.queued ? 'Queued: cancel' : 'Register'}</button>` : ''}</div></div>`);
   return (rows.join('') || '<p class="d">MPC lists no Synths folder.</p>') + (S.regok ? '' : '<p class="d">This MPC has no location list to register in.</p>');
 }
 // PATCHES: CHECK runs the patch's status (changes nothing). APPLY / UNDO only ask: the MPC screen shows the request and its own tap confirms it.
 function patHtml() {
   return S.patches.map(p => `<div class="card"><header><div><h2>${esc(p.title)}</h2></div><span class="tag ${p.state == 'stock' || p.state == 'patched' ? 'inst' : p.state == 'unchecked' ? '' : 'v'}">${esc(p.archok ? p.state : 'other device')}</span></header>
     <p>${esc(p.summary)}</p>${p.reason ? `<p class="d">${esc(p.reason)}</p>` : ''}<div class="acts">${
-    p.archok ? `<button onclick="api('/api/patch?id=${encodeURIComponent(p.id)}&do=check')">${p.state == 'unchecked' ? 'Check' : 'Check again'}</button>` : ''}${
-    p.pending ? `<span class="tag x">Waiting for a tap on the MPC screen</span><button class="q" onclick="api('/api/patch?id=${encodeURIComponent(p.id)}&do=cancel')">Cancel</button>`
-    : p.offer ? `<button class="p" onclick="api('/api/patch?id=${encodeURIComponent(p.id)}&do=${p.offer == 2 ? 'undo' : 'apply'}')">${p.offer == 2 ? 'Ask to undo' : 'Ask to apply'}</button>` : ''}${
+    p.archok ? `<button onclick="api('api/patch?id=${encodeURIComponent(p.id)}&do=check')">${p.state == 'unchecked' ? 'Check' : 'Check again'}</button>` : ''}${
+    p.pending ? `<span class="tag x">Waiting for a tap on the MPC screen</span><button class="q" onclick="api('api/patch?id=${encodeURIComponent(p.id)}&do=cancel')">Cancel</button>`
+    : p.offer ? `<button class="p" onclick="api('api/patch?id=${encodeURIComponent(p.id)}&do=${p.offer == 2 ? 'undo' : 'apply'}')">${p.offer == 2 ? 'Ask to undo' : 'Ask to apply'}</button>` : ''}${
     p.restarts ? '<span class="d">Restarts MPC: save your project first. This page reconnects when MPC is back.</span>' : ''}${
     p.also ? `<span class="d">Apply also installs ${esc(p.also)}, so it stays after a reboot.</span>` : ''}</div></div>`).join('') || '<p class="d">No patch list yet (needs the network).</p>'
     + '<p class="d">Apply and Undo are confirmed with a tap on the MPC screen (PATCHES page), so nothing on the network can change the MPC by itself.</p>';
@@ -338,13 +344,13 @@ const okName = n => /^[A-Za-z0-9][A-Za-z0-9 ._()+,'&-]{0,150}$/.test(n);
 async function files(id, keep) {
   if (open[id] && !keep) { delete open[id]; draw(); return; }
   if (!G[id]) {
-    const r = await fetch('/api/manifest?id=' + encodeURIComponent(id));
+    const r = await fetch('api/manifest?id=' + encodeURIComponent(id));
     if (!r.ok) { alert(await r.text()); return; }
     G[id] = (await r.json()).user_files || [];
   }
   let h = '<div class="files">';
   for (const [k, g] of G[id].entries()) {
-    const r = await fetch(`/api/ls?id=${encodeURIComponent(id)}&path=${encodeURIComponent(g.path)}`);
+    const r = await fetch(`api/ls?id=${encodeURIComponent(id)}&path=${encodeURIComponent(g.path)}`);
     const have = r.ok ? await r.json() : [];
     h += `<h3>${esc(g.label || g.path)}</h3>${g.description ? `<span class="d">${esc(g.description)}</span>` : ''}<ul>` +
       (have.map(f => `<li><span>${esc(f.name)} <span class="d" style="display:inline">${f.size} bytes</span>${storedNote(g, f)}</span>` +
@@ -362,7 +368,7 @@ async function add(id, k, input) {
     const v = okName(f.name) ? validate(g, f.name, d) : {status: 'bad', message: 'rename the file: only letters, digits, spaces and ._()+,\'&- can be used'};
     if (v.status == 'ok' || v.status == 'maybe') {
       const as = v.saveAs || f.name;   // the plugin loads it by its save_as name, whatever it is called here
-      const r = await fetch(`/api/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(g.path)}&name=${encodeURIComponent(as)}`, {method: 'PUT', headers: H, body: d});
+      const r = await fetch(`api/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(g.path)}&name=${encodeURIComponent(as)}`, {method: 'PUT', headers: H, body: d});
       if (!r.ok) { v.status = 'bad'; v.message = 'not copied: ' + (await r.text()); }
       else if (as != f.name) v.label = (v.label || '') + ', saved as ' + as;
     }
@@ -377,7 +383,7 @@ async function add(id, k, input) {
 
 async function del(id, k, name) {
   if (!confirm('Delete ' + decodeURIComponent(name) + ' from the MPC?')) return;
-  const r = await fetch(`/api/delfile?id=${encodeURIComponent(id)}&path=${encodeURIComponent(G[id][k].path)}&name=${name}`, {method: 'POST', headers: H});
+  const r = await fetch(`api/delfile?id=${encodeURIComponent(id)}&path=${encodeURIComponent(G[id][k].path)}&name=${name}`, {method: 'POST', headers: H});
   if (!r.ok) alert(await r.text());
   files(id, true);
 }
@@ -385,7 +391,7 @@ async function del(id, k, name) {
 $('ap').onclick = () => {
   if (S.ready && !confirm('MPC will stop, apply the changes and start again. Save your project first. Continue?')) return;
   load.restart = S.ready;
-  api('/api/apply');
+  api('api/apply');
 };
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   tab = +b.dataset.t;

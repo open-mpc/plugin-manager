@@ -109,6 +109,19 @@ static void http(const char *method, const char *path, const char *hdrs) {
   printf("%s %s:\n%s\n", method, path, b);
 }
 static void http_get(const char *path) { http("GET", path, ""); }
+/* A request with a binary body (zeros and all), sent in one write so the server reads it with the headers. */
+static void http_body(const char *method, const char *path, const char *hdrs, const char *body, int len) {
+  int s = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(8790)};
+  inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+  if (connect(s, (struct sockaddr *)&a, sizeof a)) { printf("%s %s: no answer\n", method, path); close(s); return; }
+  static char b[65536]; int n = snprintf(b, sizeof b, "%s %s HTTP/1.0\r\nHost: 127.0.0.1:8790\r\n%sContent-Length: %d\r\n\r\n", method, path, hdrs, len), k, t = 0;
+  memcpy(b + n, body, len); n += len;
+  if (write(s, b, n) != n) { close(s); return; }
+  while (t < (int)sizeof b - 1 && (k = read(s, b + t, sizeof b - 1 - t)) > 0) t += k;
+  b[t] = 0; close(s);
+  printf("%s %s:\n%s\n", method, path, b);
+}
 
 int main(int argc, char **argv) {
   e = mpc_engine(); m = e->create(NULL);
@@ -200,6 +213,8 @@ int main(int argc, char **argv) {
     http("PUT", "/api/file?id=mpc-plaits&path=roms&name=x.bin", "Content-Length: 4\r\n\r\nabcd");   /* no X-PM */
     http("PUT", "/api/file?id=acid&path=roms&name=x.bin", ok);                      /* a plugin without user_files */
     http_get("/api/ls?id=mpc-plaits&path=roms");
+    /* through MPC Gateway: /openmpc/ on the path, a binary body with zeros in it, saved byte for byte */
+    http_body("PUT", "/openmpc/api/file?id=mpc-plaits&path=roms&name=Bin.bin", "X-PM: 1\r\n", "ab\0cd\0\1\2ef\0\377gh\0ij", 17);
     http("POST", "/api/delfile?id=mpc-plaits&path=roms&name=My%20ROM.bin", "X-PM: 1\r\n");
     http_get("/api/ls?id=mpc-plaits&path=roms");
     e->destroy(m); return 0;
@@ -256,6 +271,12 @@ int main(int argc, char **argv) {
     http("POST", "/api/queue?id=beta-addin&do=install", "");                                          /* no X-PM: refused */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\nOrigin: http://evil.example\r\n");   /* another site: refused */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\nOrigin: http://127.0.0.1:8790\r\n");
+    /* through MPC Gateway: /openmpc/ kept on the path, the browser's origin is the gateway's HTTPS address */
+    http_get("/openmpc/api/state"); http_get("/openmpc/");
+    http("POST", "/openmpc/api/queue?id=nosuch&do=install",
+         "X-PM: 1\r\nOrigin: https://mpc.local:18790\r\nX-Forwarded-Proto: https\r\nX-Forwarded-Host: mpc.local:18790\r\n");   /* trusted: 409 unknown */
+    http("POST", "/openmpc/api/queue?id=nosuch&do=install",
+         "X-PM: 1\r\nOrigin: https://evil.example\r\nX-Forwarded-Proto: https\r\nX-Forwarded-Host: mpc.local:18790\r\n");   /* refused */
     http_get("/api/state");   /* the queue now holds it */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");                             /* already queued: 409 */
     http("POST", "/api/queue?id=beta-addin&do=cancel", "X-PM: 1\r\n");

@@ -103,7 +103,7 @@ the project's development**: the catalog, its release rules and the official way
   (the only folder 3.10.1 lists), the drive menu offers every writable drive (internal, SD card, USB), and plugins installed before
   are offered as one **Move N plugins to VST2 Plugins** item on APPLY (their folders and your files are copied; nothing is deleted).
   With External Plugin Support off it tells you to turn it on. On older firmware nothing changes.
-- **Web page (1.0):** while it is on a track, the manager serves `http://<mpc address>:8790/` on the local network (the status
+- **Web page (1.0):** while it is on a track, the manager serves `http://<mpc address>:8790/` on the local network (with MPC Gateway, also at `https://<device>/openmpc/`) (the status
   line shows the address when nothing is queued). The page is the catalog as cards (screenshot, badges, downloads, details; read
   by the browser from the catalog site) with Discover / Installed / Updates, type sections, style filter, sort and search, and
   drives the same queue as the screen: Install, Update, Remove, Move, the INSTALL TO drive, download progress and APPLY. A **Sync**

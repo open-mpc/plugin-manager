@@ -236,6 +236,35 @@ static const char *web_post(mgr_t *m, const char *path) {   /* "" done, else why
 
 #include "web_page.h"
 
+static int web_header(const char *req, const char *name, char *b, int n);
+
+/* MPC Gateway (an HTTPS reverse proxy on this MPC) mounts this page at /openmpc/ (ADDIN_WEB_PATH in the app's addin.manifest) and
+   passes the path on as it is: /openmpc/api/state reaches us as that. Drop the prefix so both addresses answer alike. */
+#define WEB_PATH "/openmpc"
+static void web_unprefix(char *req, int *n) {
+    char *p = strchr(req, ' ');
+    size_t k = strlen(WEB_PATH);
+    if (!p || strncmp(p + 1, WEB_PATH, k) || (p[1 + k] != '/' && p[1 + k] != ' ' && p[1 + k] != '?')) return;
+    size_t rest = (size_t)(req + *n - (p + 1 + k)) + 1;   /* to the end of what was read, by count: a body may hold zeros */
+    if (p[1 + k] == '/') memmove(p + 1, p + 1 + k, rest), *n -= (int)k;
+    else memmove(p + 2, p + 1 + k, rest), *n -= (int)k - 1;   /* "/openmpc" alone is "/" */
+}
+
+/* A change from this page: X-PM: 1 (a header no other site can send without asking), and an Origin, when the browser sends one,
+   that is this page's own: http://<Host>, or through MPC Gateway (a connection from this MPC) <X-Forwarded-Proto>://<X-Forwarded-Host>. */
+static int web_trusted(int c, const char *req) {
+    char x[8], origin[200], host[200], proto[8], fwd[200], want[220];
+    if (!web_header(req, "X-PM", x, sizeof x) || strcmp(x, "1")) return 0;
+    if (!web_header(req, "Origin", origin, sizeof origin)) return 1;
+    if (web_header(req, "Host", host, sizeof host) && !strncmp(origin, "http://", 7) && !strcmp(origin + 7, host)) return 1;
+    struct sockaddr_in a;
+    socklen_t al = sizeof a;
+    if (getpeername(c, (struct sockaddr *)&a, &al) || a.sin_family != AF_INET || (ntohl(a.sin_addr.s_addr) >> 24) != 127) return 0;
+    if (!web_header(req, "X-Forwarded-Proto", proto, sizeof proto) || !web_header(req, "X-Forwarded-Host", fwd, sizeof fwd)) return 0;
+    snprintf(want, sizeof want, "%s://%s", proto, fwd);
+    return !strcmp(origin, want);
+}
+
 static int web_header(const char *req, const char *name, char *b, int n) {   /* a request header's value, case-insensitive name */
     size_t nl = strlen(name);
     for (const char *p = strstr(req, "\r\n"); p && p[2]; p = strstr(p + 2, "\r\n"))
@@ -358,13 +387,11 @@ static void web_reply(int c, mgr_t *m) {
         if (strstr(req, "\r\n\r\n")) break;
     }
     req[n] = 0;
+    web_unprefix(req, &n);
     wbuf_t w = {0};
     const char *type = "text/html; charset=utf-8", *code = "200 OK";
     int hl = strstr(req, "\r\n\r\n") ? (int)(strstr(req, "\r\n\r\n") - req) + 4 : n;
-    char x[8], origin[200], host[200];
-    int trusted = web_header(req, "X-PM", x, sizeof x) && !strcmp(x, "1") &&
-                  !(web_header(req, "Origin", origin, sizeof origin) && (!web_header(req, "Host", host, sizeof host) ||
-                    strncmp(origin, "http://", 7) || strcmp(origin + 7, host)));
+    int trusted = web_trusted(c, req);
     char folder[256], grp[120], name[160], dir[400];
     const char *why;
     if (!strncmp(req, "GET /api/state ", 15)) web_state(m, &w), type = "application/json";
