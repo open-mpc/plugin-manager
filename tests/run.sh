@@ -65,6 +65,10 @@ fi # addins-head
 gcc $SAN -DFS_ANY=1 -DCATALOG_URL=\"file:///p/vst/build/tests/catalog.json\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches.json\" -DTHUMBS_URL=\"file:///p/vst/build/tests/thumbs-pack.json\" -DTHUMBS_ZIP_URL=\"file:///p/vst/build/tests/thumbs-pack.zip\" -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive_addins
 if want addins; then
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+rm -rf /tmp/openmpc-pm; sh tests/devices/mpc-one.sh && sh tests/addins.sh && /tmp/drive_addins addinroom > /tmp/addinroom.out 2>&1 || true   # #99: no room on /data
+grep -q "^ADDINROOM-TAP status=\[Not enough room on /data: needs 2 MB, 1 MB free\] apply_state=0" /tmp/addinroom.out
+grep -q "^ADDINROOM-FITS apply_state=1" /tmp/addinroom.out
+grep -q "^ADDINROOM-RESULT status=\[Beta addin: not enough room, needs 40 MB, 24 MB free\]" /tmp/addinroom.out
 sh tests/devices/mpc-one.sh && sh tests/addins.sh && /tmp/drive_addins addins
 grep -E "^addin" /tmp/openmpc-pm/device.txt
 echo "-- apply.sh:"; grep -E "^(sh|echo)" /tmp/openmpc-pm/apply.sh

@@ -2847,7 +2847,7 @@ static void show_result(mgr_t *m, pkg_t *pkg, int n) {
     char *s = slurp(mine, 8192);
     if (!s) { unlink(mine); return; }
     int ok = 0, bad = 0, lost = 0, cut = 0;
-    char first[300] = "";
+    char first[300] = ""; int room = 0;
     char *sv = NULL;
     for (char *l = strtok_r(s, "\n", &sv); l; l = strtok_r(NULL, "\n", &sv)) {
         char *a = strchr(l, '|'), *b = a ? strchr(a + 1, '|') : NULL;
@@ -2865,6 +2865,12 @@ static void show_result(mgr_t *m, pkg_t *pkg, int n) {
             if (!bad++) {
                 const char *name = l;
                 for (int i = 0; i < n; i++) if (!strcmp(pkg[i].id, l)) name = pkg[i].name;
+                int need_mb, free_mb;
+                const char *nr = strstr(b + 1, "not enough free space on the drive of ");
+                if (nr && (nr = strstr(nr, "needs about ")) && sscanf(nr, "needs about %d MB, %d MB free", &need_mb, &free_mb) == 2) {
+                    room = 1;   /* the one-line status shows about 75 characters: say only this */
+                    snprintf(first, sizeof first, "%s: not enough room, needs %d MB, %d MB free", name, need_mb, free_mb);
+                } else
                 snprintf(first, sizeof first, "%s: %s", name, b[1] ? b + 1 : "failed");
             }
         }
@@ -2874,6 +2880,7 @@ static void show_result(mgr_t *m, pkg_t *pkg, int n) {
     if (!ok && !bad) return;
     if (ok) prune_backups(m->dev);
     if (cut) say_locked(m, ERR, "The last update did not finish. %s", first);
+    else if (bad && room && bad == 1 && !lost) say_locked(m, ERR, "%s", first);
     else if (bad) say_locked(m, ERR, "Last apply: %d done, %d failed%s. %s", ok, bad, lost ? "" : " and put back as they were", first);
     else say_locked(m, OK, "Last apply: %d done.", ok);
 }
@@ -4194,15 +4201,34 @@ static void requeue(mgr_t *m, pkg_t *p, int q) {   /* any change to the queue dr
     m->menu = -1;
 }
 
+/* A new addin goes into ADDINS_DIR on the unit's own drive (/data), which on a One G2 or Key G2 can be full: its user-storage image takes
+ * nearly all of it (#99: 24 MB free, the app is 36 MB). The addin's installer refuses then, but only after the queue and APPLY, with a message
+ * the one-line status cuts off. Asked at the tap instead. Returns 1 when it fits (or the size or the drive is unknown); else 0 and the MB
+ * it needs and the drive has. Tests set PM_ADDINS_FREE_MB. */
+static int addin_room(const pkg_t *p, long long *need_mb, long long *free_mb) {
+    struct statvfs sv;
+    *need_mb = (p->size + (1 << 20) - 1) / (1 << 20) + 1;   /* the zip's size, rounded up, and the installer's own 1 MB */
+    if (p->size <= 0) return 1;
+#ifdef FS_ANY
+    if (getenv("PM_ADDINS_FREE_MB")) { *free_mb = atoll(getenv("PM_ADDINS_FREE_MB")); return *free_mb >= *need_mb; }
+#endif
+    if (statvfs(is_dir(ADDINS_DIR) ? ADDINS_DIR : "/data", &sv) || !sv.f_blocks) return 1;
+    *free_mb = (long long)((unsigned long long)sv.f_bavail * sv.f_frsize >> 20);
+    return *free_mb >= *need_mb;
+}
+
 static void act(mgr_t *m, int i, const char *f) {   /* act, reinstall or remove on pkg i (mu held, not busy) */
     /* A new install of a closed-source plugin asks first, every time (an update, a reinstall or a removal of an installed one does not) */
     pkg_t *p = &m->pkg[i];
     int st = pkg_state(m, i);
+    long long need = 0, have = 0;
     m->sel = i;
     if (!strcmp(f, "act")) {
         if (st == S_REGISTER) requeue(m, p, Q_REGISTER);
         else if (st == S_Q_REGISTER) requeue(m, p, 0);
         else if (st == S_INSTALL && p->closed) { snprintf(m->cwarn, sizeof m->cwarn, "%s", p->id); m->menu_open = 0; m->menu = -1; }
+        else if (st == S_INSTALL && is_addin(p) && !installed(p) && !addin_room(p, &need, &have))
+            say_locked(m, WARN, "Not enough room on /data: needs %lld MB, %lld MB free", need, have);
         else if (st == S_INSTALL || st == S_UPDATE) requeue(m, p, Q_INSTALL);
         else if (st == S_Q_INSTALL || st == S_Q_UPDATE || st == S_Q_REMOVE) requeue(m, p, 0);
         else if (st == S_DISABLED) say_locked(m, ERR, "Installing is turned off on this MPC (%s)", m->dev->problem);

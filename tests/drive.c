@@ -236,6 +236,24 @@ int main(int argc, char **argv) {
     printf("APPLYREFRESH state=%s\n", get("apply_state"));
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "addinroom")) {   /* #99: a new addin that does not fit on /data is refused at the tap, and an installer's refusal is shown in one short line */
+    setenv("PM_ADDINS_FREE_MB", "1", 1);
+    set("kind", "3"); press("r1_act");
+    printf("ADDINROOM-TAP status=[%s] apply_state=%s\n", get("status"), get("apply_state"));
+    setenv("PM_ADDINS_FREE_MB", "500", 1);
+    press("r1_act");
+    printf("ADDINROOM-FITS apply_state=%s\n", get("apply_state"));
+    http("POST", "/api/apply", "X-PM: 1\r\n");                       /* prepare */
+    wait_for("apply_state", "3");
+    mkdir("/tmp/openmpc-pm", 0755);
+    http("POST", "/api/apply", "X-PM: 1\r\n");                       /* GO: a host build only writes apply.sh and watches for the result */
+    sleep(3);
+    FILE *f = fopen("/tmp/openmpc-pm/result", "w");
+    if (f) { fputs("beta-addin|fail|not enough free space on the drive of /data/mpc-addins/beta: this needs about 40 MB, 24 MB free. Nothing was changed.\n", f); fclose(f); }
+    sleep(5);                                                        /* the watcher looks once a second */
+    printf("ADDINROOM-RESULT status=[%s]\n", get("status"));
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "afterapply")) {   /* the always-on server outlives an apply: when the apply has left its result, it shows it and drops what is done from the queue by itself */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");
     http("POST", "/api/apply", "X-PM: 1\r\n");                       /* prepare */
