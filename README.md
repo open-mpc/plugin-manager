@@ -13,6 +13,9 @@ models, MPC OS 3.x), with a safety net: if an install fails, the plugin folder a
 
 ![The manager's Discover tab on a Live III, light theme](docs/screenshots/manager-discover-light.png)
 
+> 💬 **Help and questions:** the [**Open MPC** Facebook group](https://www.facebook.com/groups/openmpc) for help and sharing, and
+> [**Open MPC** on Discord](https://discord.gg/sRRysZSgu3) for testing and release news. Bugs: [GitHub issues](https://github.com/open-mpc/plugin-manager/issues).
+
 > **Any plugin, however it was built.** The Plugin Manager is part of Open MPC, the delivery side: it installs, updates and removes catalog plugins on MPC OS 3.10.1+ (and on 3.9.1 up to Manager 2.3.1: later versions refuse to install there), including plugins built with Akai's MPC Plugin SDK. Building a plugin is the SDK's job (or the mpc-vst-plugins wrapper's).
 
 ## New in 2.4
