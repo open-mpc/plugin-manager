@@ -30,7 +30,7 @@ trap 'rm -rf "$STAGE"' EXIT
 cp "$SO" "$STAGE/modeslot.so"
 cp "$DAEMON" "$STAGE/openmpc-pm-daemon"
 cp "$SPLASH" "$STAGE/openmpc-pm-splash"
-cp app/pm-app-start.sh app/pm-screen.sh ../vst/TitilliumWeb-SemiBold.ttf ../vst/TitilliumWeb-Bold.ttf \
+cp app/pm-app-start.sh app/pm-screen.sh app/pm-app-remove.sh ../vst/TitilliumWeb-SemiBold.ttf ../vst/TitilliumWeb-Bold.ttf \
    ../vst/OFL-TitilliumWeb.txt "$STAGE/"
 [ -d "$SKIN.dark" ] || { echo "no dark skin beside $SKIN: build with vst/build_themes.sh" >&2; exit 1; }
 tar cf "$STAGE/pm-skin.tar" -C "$(dirname "$SKIN")" "Plugin Skins" "Plugin Skins.dark"

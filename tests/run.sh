@@ -75,6 +75,9 @@ echo "-- apply.sh:"; grep -E "^(sh|echo)" /tmp/openmpc-pm/apply.sh
 grep -q "/install.sh'"'"' -y -n -t '"'"'/data/mpc-addins/beta-addin'"'"'" /tmp/openmpc-pm/apply.sh
 grep -q "/data/mpc-addins/alpha-addin/uninstall.sh'"'"' -y -n -t '"'"'/data/mpc-addins/alpha-addin'"'"'" /tmp/openmpc-pm/apply.sh
 ! grep -q gamma /tmp/openmpc-pm/apply.sh
+# a removal takes its cached zips with it; once nothing is installed, no empty state file or cache folder stays
+grep -q "rm -f .*openmpcpm-cache/alpha-addin.-????????????????\.zip" /tmp/openmpc-pm/apply.sh || { echo "FAIL: a removal keeps its cached zips"; exit 1; }
+grep -q "\[ -s .\$STATE. \] || rm -f .\$STATE." /tmp/openmpc-pm/apply.sh && grep -q "rmdir .*openmpcpm-cache/pkg" /tmp/openmpc-pm/apply.sh || { echo "FAIL: an empty state file or cache folder stays"; exit 1; }
 # a Gen2 MPC: installing an addin installs Addin Restore first (and still installs the addin when that fails)
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts /tmp/fx-restore-marker /tmp/fx-restore-fail; mkdir -p /media
 sh tests/devices/mpc-one.sh && sh tests/addins.sh && PM_ARCH=aarch64 /tmp/drive_addins addins > /tmp/addins-a64.out
@@ -652,12 +655,13 @@ LA="/nvme/MPC Documents/Launchers/OpenMPC Plugin Manager"; LB="/media/acvs-conte
 mkdir -p "/nvme/MPC Documents/Launchers/Other" "$LB"; echo icon > "$A/icon.png"; echo old > "$LB/launcher.json"
 [ ! -e /usr/bin/MPC ] || { echo "FAIL: the container has an MPC"; exit 1; }
 printf "ELF\0no such feature\0" > /usr/bin/MPC
-OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l1.out
+lwait() { i=0; while [ -e /run/openmpc-pm-app/launcher.busy ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; }   # the launcher is added in the background
+OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l1.out; lwait
 [ ! -e "$LA" ] || { echo "FAIL: a launcher on an MPC without launchers"; exit 1; }
 printf "ELF\0Enhancements.Launchers\0more" > /usr/bin/MPC
 sh "$A/pm-app-start.sh" 2> /tmp/app-l2.out
 [ ! -e "$LA" ] || { echo "FAIL: a launcher although modeslot.so did not say refused"; exit 1; }
-OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l3.out
+OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l3.out; lwait
 [ -f "$LA/launcher.json" ] && [ -f "$LA/launch.sh" ] && cmp -s "$A/icon.png" "$LA/button.png" || { cat /tmp/app-l3.out; ls -laR /nvme; echo "FAIL: no launcher where the slot is refused"; exit 1; }
 sh "$A/pm-app-start.sh" 2> /tmp/app-l4.out
 [ -f "$LA/launcher.json" ] || { echo "FAIL: pressing the launcher removed it"; exit 1; }
@@ -921,10 +925,12 @@ SD=$(dirname "$(find /media /data -name MPC.settings 2>/dev/null | head -n 1)")
 for k in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do echo b > "$SD/MPC.settings.bak-t$k"; touch -d "2026-01-$k 10:00" "$SD/MPC.settings.bak-t$k"; done
 echo keep > "$SD/MPC.settings.keep"
 # a success writes the history: Armonly (its install.sh exits 0); the apply also empties MPC image cache (MPC is stopped, nothing has it open)
-mkdir -p /var/volatile/tmp/filmstrips; : > /var/volatile/tmp/filmstrips/temp_1.img; : > /var/volatile/tmp/filmstrips/keep.txt
+for c in /var/volatile/tmp/filmstrips /var/tmp/filmstrips; do mkdir -p $c; : > $c/temp_1.img; : > $c/keep.txt; done
 rm -rf /tmp/openmpc-pm; /tmp/drive_addins one Armonly > /dev/null
 sh /tmp/openmpc-pm/apply.sh
-[ ! -e /var/volatile/tmp/filmstrips/temp_1.img ] && [ -e /var/volatile/tmp/filmstrips/keep.txt ] || { echo "FAIL: the image cache was not emptied, or too much was"; ls /var/volatile/tmp/filmstrips; exit 1; }
+for c in /var/volatile/tmp/filmstrips /var/tmp/filmstrips; do
+    [ ! -e $c/temp_1.img ] && [ -e $c/keep.txt ] || { echo "FAIL: the image cache in $c was not emptied, or too much was"; ls $c; exit 1; }
+done
 grep -q "image cache emptied" /tmp/openmpc-pm/apply.log
 grep -q "^armonly|ok|install 1.0.0" /tmp/openmpc-pm/result
 /tmp/drive_addins status > /dev/null

@@ -3548,6 +3548,8 @@ static void prepare(mgr_t *m, pkg_t *q) {
                 for (int k = 1; fb && k < m->dev->nvdrv; k++)   /* and on any other drive */
                     if (strcmp(synths, m->dev->vdrv[k]) && safe(m->dev->vdrv[k])) fprintf(f, "rm -rf '%s%s'\n", m->dev->vdrv[k], fb);
             }
+            if (p->queued == Q_REMOVE && safe(p->id) && safe(m->dev->base))   /* its zips in the cache go with it, since cache_prune only runs on an install */
+                fprintf(f, "rm -f '%s/.openmpcpm-cache/%s'-????????????????.zip\n", m->dev->base, p->id);
         }
         if (tpq) fprintf(f, "X='" WORK "/thumbs'; R=%lld; echo '-- thumbnails'; progress thumbs '' ''; ok=1\n", tprev);
         if (tpq && m->tp_plug && safe(m->own)) {
@@ -3597,9 +3599,13 @@ static void prepare(mgr_t *m, pkg_t *q) {
                        "  jot \"end${TAB}theme\"\n"
                        "fi\n", m->own, w);
         }
-        /* MPC's skin image cache (a RAM disk only a reboot empties) grows ~400 MB per MPC start and, full, makes skins draw black (Live III, 2026-10-28).
-         * MPC is stopped here, so nothing has the files open: empty it before MPC starts again, so the manager's own restarts do not fill it. */
-        fprintf(f, "if ! pidof MPC >/dev/null; then rm -f /var/volatile/tmp/filmstrips/temp_*.img 2>/dev/null; echo '-- image cache emptied'; fi\n"
+        /* once the last package is gone, an empty state file and an empty cache folder go too */
+        fprintf(f, "[ -s \"$STATE\" ] || rm -f \"$STATE\"\n");
+        if (safe(m->dev->base)) fprintf(f, "rmdir '%s/.openmpcpm-cache/pkg' '%s/.openmpcpm-cache' 2>/dev/null\n", m->dev->base, m->dev->base);
+        /* MPC's skin image cache grows ~400 MB per MPC start and, full, makes skins draw black (Live III, 2026-10-28). On some units it is a RAM disk
+         * (/var/volatile/tmp), on others /var/tmp, an overlay on /data that outlives a reboot (Key 37 on 3.11, 1.5 GB). MPC is stopped here, so nothing
+         * has the files open: empty it before MPC starts again, so the manager's own restarts do not fill it. */
+        fprintf(f, "if ! pidof MPC >/dev/null; then rm -f /var/volatile/tmp/filmstrips/temp_*.img /var/tmp/filmstrips/temp_*.img 2>/dev/null; echo '-- image cache emptied'; fi\n"
                    "progress start '' ''; rm -f \"$J\"; sync\n"
                    "[ -n \"$SPL\" ] && sleep 1; splash_stop   # \"Starting MPC\" stays on the screen until MPC draws its own\n"
                    "pidof MPC >/dev/null || systemctl start acvs\nrm -f \"$0\"\necho \"== done $(date)\"\n");
