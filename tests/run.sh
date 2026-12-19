@@ -655,12 +655,13 @@ LA="/nvme/MPC Documents/Launchers/OpenMPC Plugin Manager"; LB="/media/acvs-conte
 mkdir -p "/nvme/MPC Documents/Launchers/Other" "$LB"; echo icon > "$A/icon.png"; echo old > "$LB/launcher.json"
 [ ! -e /usr/bin/MPC ] || { echo "FAIL: the container has an MPC"; exit 1; }
 printf "ELF\0no such feature\0" > /usr/bin/MPC
-OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l1.out
+lwait() { i=0; while [ -e /run/openmpc-pm-app/launcher.busy ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; }   # the launcher is added in the background
+OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l1.out; lwait
 [ ! -e "$LA" ] || { echo "FAIL: a launcher on an MPC without launchers"; exit 1; }
 printf "ELF\0Enhancements.Launchers\0more" > /usr/bin/MPC
 sh "$A/pm-app-start.sh" 2> /tmp/app-l2.out
 [ ! -e "$LA" ] || { echo "FAIL: a launcher although modeslot.so did not say refused"; exit 1; }
-OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l3.out
+OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l3.out; lwait
 [ -f "$LA/launcher.json" ] && [ -f "$LA/launch.sh" ] && cmp -s "$A/icon.png" "$LA/button.png" || { cat /tmp/app-l3.out; ls -laR /nvme; echo "FAIL: no launcher where the slot is refused"; exit 1; }
 sh "$A/pm-app-start.sh" 2> /tmp/app-l4.out
 [ -f "$LA/launcher.json" ] || { echo "FAIL: pressing the launcher removed it"; exit 1; }

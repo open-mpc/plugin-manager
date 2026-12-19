@@ -63,7 +63,9 @@ EOF
 }
 case "${OMM_SLOT:-}" in
 installed) each_documents drop_tile ;;
-refused)   ( has_launchers && launcher ) & ;;   # in the background, as reading MPC's program takes a minute once per build and the daemon can start meanwhile
+refused)   # in the background, as reading MPC's program takes a minute once per build and the daemon can start meanwhile.
+           # launcher.busy is there until it is done
+           : > "$R/launcher.busy"; ( has_launchers && launcher; rm -f "$R/launcher.busy" ) & ;;
 *)         each_documents find_tile ;;
 esac
 
