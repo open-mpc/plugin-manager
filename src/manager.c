@@ -2357,7 +2357,9 @@ static void probe_device(device_t *d) {
         DIR *vd = opendir(vdir);
         struct dirent *ve;
         while (vd && d->nent < (int)(sizeof d->ent / sizeof d->ent[0]) && (ve = readdir(vd))) {
-            if (ve->d_name[0] == '.' || !strstr(ve->d_name, " - VST - ")) continue;
+            /* any folder name: MPC loads a folder copied by hand under a name of its own ("Emu Probe"), so it is an install too. Without
+             * this it stayed under Available and INSTALL made a second copy beside it (#104) */
+            if (ve->d_name[0] == '.') continue;
             char pj[540], name[64] = "", uid[24] = "", bin[160] = "", file[256];
             if (d->vst2 != 2) {
                 snprintf(pj, sizeof pj, "%s/%s/mpc-plugin.json", vdir, ve->d_name);
@@ -2767,6 +2769,8 @@ static void scan_installed(const device_t *d, pkg_t *pkg, int n) {
             if (!strcmp(mf.source, "closed")) p->closed = 1;
             const char *base = strrchr(folder, '/');
             if (base && strstr(base, " - VST - ")) snprintf(p->synths, sizeof p->synths, "%.*s", (int)(base - folder), folder);
+            else if (base && base - folder >= 13 && !strncmp(base - 13, "/VST2 Plugins", 13))   /* a folder of its own name in VST2 Plugins (#104) */
+                snprintf(p->synths, sizeof p->synths, "%.*s", (int)(base - folder), folder);
             else p->legacy = 1;
         }
     }
@@ -3524,6 +3528,16 @@ static void prepare(mgr_t *m, pkg_t *q) {
                 snprintf(dirp, sizeof dirp, "%s/%s", target, strrchr(fo, '/') ? strrchr(fo, '/') + 1 : fo);   /* quoted below (shq): L'Cronx - VST - ... */
             char dq[1200];
             shq(dirp, dq, sizeof dq);
+            /* installed in a folder of another name (copied by hand, #104): it gets the package's folder name first, so the installer
+             * updates or removes it in place (with the user's files) instead of leaving it beside a second copy */
+            if (!is_addin(p) && p->folder[0] && dirp[0] && strcmp(p->folder, dirp) && safe(p->folder)) {
+                const char *ob = strrchr(p->folder, '/'), *nb = strrchr(dirp, '/');
+                if (ob && nb && ob - p->folder == nb - dirp && !strncmp(p->folder, dirp, ob - p->folder)) {
+                    char oq[700];
+                    shq(p->folder, oq, sizeof oq);
+                    fprintf(f, "[ -e '%s' ] || { mv '%s' '%s' && echo 'renamed %s to %s'; }\n", dq, oq, dq, oq, dq);
+                }
+            }
             if (is_addin(p) && !m->dev->addins[0]) { err = "cannot be installed: this MPC has no writable " ADDINS_DIR " for addins"; break; }
             if (!synths[0] || !safe(synths)) { err = "has no install location"; break; }
             if (is_addin(p) && p->queued == Q_INSTALL)

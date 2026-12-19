@@ -250,6 +250,19 @@ ARCH=aarch64 sh /tmp/openmpc-pm/apply.sh
 grep -q "^faily|fail|" /tmp/openmpc-pm/result
 [ "$(cat "$F/plugin.json")" = "{\"mine\": 1}" ] || { cat "$F/plugin.json"; echo "FAIL: plugin.json was rewritten after the item failed"; exit 1; }
 rm -rf "$F"
+# #104: copied by hand into a folder of its own name: it is installed (not left under Available), and an update first gives the folder
+# the name of the package folder, so the installer updates it in place instead of making a second copy beside it
+rm -rf /tmp/openmpc-pm
+R="/nvme/VST2 Plugins/Faily renamed"; mkdir -p "$R"; echo so > "$R/faily.so"; echo rom > "$R/user.bin"
+echo "{\"name\": \"Faily\", \"uid\": \"0x4661696c\", \"file32\": \"faily.so\", \"file64\": \"faily.so\"}" > "$R/plugin.json"
+echo "{\"schema\": 1, \"id\": \"faily\", \"version\": \"0.9.0\", \"folder\": \"portable/Faily dir\"}" > "$R/mpc-plugin.json"
+/tmp/drive_addins one Faily 2 2 > /tmp/vst2-renamed.out   # an update: on the UPDATES tab
+grep -qF "plugin: Faily uid=4661696c file=$R/faily.so" /tmp/openmpc-pm/device.txt || { grep "^plugin:" /tmp/openmpc-pm/device.txt; echo "FAIL #104: a folder of its own name in VST2 Plugins is not counted"; exit 1; }
+grep -qF "mv '"'"'$R'"'"' '"'"'/nvme/VST2 Plugins/Faily dir'"'"'" /tmp/openmpc-pm/apply.sh || { grep -n "Faily" /tmp/openmpc-pm/apply.sh; echo "FAIL #104: the update does not take over the renamed folder"; exit 1; }
+[ "$(grep -n "renamed .*Faily renamed" /tmp/openmpc-pm/apply.sh | cut -d: -f1)" -lt "$(grep -n "^if item .faily" /tmp/openmpc-pm/apply.sh | cut -d: -f1)" ]   # before the install
+ARCH=aarch64 sh /tmp/openmpc-pm/apply.sh > /dev/null 2>&1
+[ ! -e "$R" ] && test -f "/nvme/VST2 Plugins/Faily dir/user.bin" || { ls "/nvme/VST2 Plugins"; echo "FAIL #104: the renamed folder was not taken over with its files"; exit 1; }
+rm -rf "/nvme/VST2 Plugins/Faily dir"
 # the drive menu: two drives (internal + the stick; the Akai mounts are not offered), a pick is the target and is remembered
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
 sh tests/devices/gen2-3101-vst2.sh
