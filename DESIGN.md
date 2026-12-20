@@ -475,7 +475,7 @@ The whole Manager without the plugin, for people who want it as a MENU mode rath
   Force); the daemon exits by itself when its binary is removed (the uninstaller) or replaced (an update). Tested under qemu and in
   the compat emulator; not on a device yet.
 
-## The web page as the catalog site's device mode (2026-12-20; phases 1 and 2 built offline, not on a device)
+## The web page as the catalog site's device mode (2026-12-20; phases 1 to 3 built offline, not on a device)
 
 **Goal.** One front end. The catalog site (open-mpc/mpc-vst-plugins, `tools/catalog_proto/`, the main site from #1856) and this Manager's web page (`src/web_page.html`, served by `src/web.c` on :8790 and at `/openmpc/` through MPC Gateway) share one app, so a shelf, a filter, a card and a plugin page look and behave the same, and a change to the site reaches the MPC's page without a Manager release. "Device mode" is that app with the Manager's API behind its buttons: Install, Update and Remove queue changes, APPLY restarts MPC, and Installed and Updates pages show this MPC.
 
@@ -522,6 +522,10 @@ Offline first: the web tests (`ONLY=web`), the fake-Manager browser test, a scre
 ### Phase 2 (2026-12-20, offline)
 
 `GET /` is now the shell (`/next` still answers the same); `/classic` is the built-in page. In device mode the plugin page offers Install, Update, Remove and "Queued: cancel" (POST `api/queue` with `X-PM: 1`, same-origin, so it also works through MPC Gateway at `/openmpc/`); a closed-source install shows the same warning first and sends `accept=closed`, and declining queues nothing. A bar at the bottom shows "N changes queued" with Apply, then "Ready. MPC will restart to apply." with "Restart MPC and apply" (confirm: save your project), then the step while apply.sh runs (from `state.apply`), and the "MPC is restarting" or "not answering" text while the page cannot reach the MPC; it keeps polling and reconnects by itself. The device API number stays 1 (no verb changed). Checked with `device_browser_test.py` against a fake Manager (install, cancel, apply twice, the step, closed source) and the `web` section of `tests/run.sh`. Not checked: a real apply on a Live III and a Force with the page open, the page after the restart, and through the gateway. Still on the built-in page: Installed, Updates, Locations, Patches, Settings and the ROM / user-files panel (phase 3).
+
+### Phase 3 (2026-12-20, offline)
+
+A "This MPC" group at the top of the site's sidebar: Installed, Updates (with Update all), Locations (Make default, Register), Patches (Check, Ask to apply or undo; the tap on the MPC screen still confirms, and the restart warning shows), Settings (drive, Enhancements, the move to VST2 Plugins, thumbnails, Sync). A plugin page with `files` in `/api/state` gets "Your files": the rules come from `api/manifest`, a file is checked in the browser (size, header, name, signature, version) and only a file that passes is sent (`PUT api/file`, `X-PM`), deletes ask first; this is the built-in page's code, ported. The sign-in button is replaced by a Works for me link to the site with the plugin, version and device filled in (the service takes reports only from the site's own pages). Checked with the fake-Manager browser test (every page, the posts each button sends, a refused and an accepted file) and screenshots at 1280 px. Not checked: any of it on a device; 390 px; the background-server and catalog-mirror settings are not in `/api/state`, so they stay on the MPC's own SETTINGS and `/classic` has no row for them either.
 
 ### Decisions for the owner
 
