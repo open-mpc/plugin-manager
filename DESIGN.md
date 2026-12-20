@@ -592,6 +592,8 @@ Device checks:
 7. **Passed.** With the site blocked, `/` went to `/classic`; `/classic` loads with all its content.
 8. **Passed.** A plugin page left open across the restart reconnected by itself and showed Installed 1.3.2, Updates 34 (was 35) and Installed 80 (was 79) with no reload. The server that answered after the restart was pm-app's daemon (2.5.1), not the plugin's page, so this shows the page's reconnect and refresh, not the new Manager's own page after a restart.
 
+Force (2026-12-20, MPC OS 3.10.1, armv7, the 3.0.0 daemon run from `/tmp` in place of pm-app's, MPC not restarted): device mode loaded with its Manage group (Installed 64, Updates 36), a plugin was queued and cancelled, and `/classic` loaded. The site files were a local copy answered by the test browser, as the merged site had not deployed yet. Apply was not pressed.
+
 MANAGE tab spike (test build only, reverted): `[tab MANAGE]` was added after `[tab PLUGINS]` with the whole PLUGINS body copied unchanged (same keys, `qlinks "MANAGE" = wsel,qpage,qpage,wsel`); no engine change, no new parameters. The skin built (TUI.json 24.8 MB against 19.2 MB), and the build took far longer (about 15 minutes).
 - **The skin loads** and MPC lists six tabs: PLUGINS, MANAGE, LOCATIONS, SETTINGS, PATCHES, ABOUT.
 - **Two tabs may bind the same keys.** Rows draw in both tabs and respond in both: Install and Update queued from either tab, the DISCOVER / INSTALLED switch, and the page arrows work in both.
