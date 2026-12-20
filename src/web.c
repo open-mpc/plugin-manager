@@ -429,8 +429,8 @@ static void web_reply(int c, mgr_t *m) {
             else wput(&w, "ok\n");
         }
     }
-    else if (!strncmp(req, "GET / ", 6) || !strncmp(req, "GET /classic ", 13) || !strncmp(req, "GET /classic#", 13)) wput(&w, "%s", WEB_PAGE);   /* the built-in page; /classic stays after the shell becomes the default */
-    else if (!strncmp(req, "GET /next ", 10)) wput(&w, "%s", WEB_SHELL);   /* the catalog site's layout (device mode, phase 1: read only), else the built-in page */
+    else if (!strncmp(req, "GET /classic ", 13)) wput(&w, "%s", WEB_PAGE);   /* the built-in page: what the shell falls back to, and always reachable */
+    else if (!strncmp(req, "GET / ", 6) || !strncmp(req, "GET /next ", 10)) wput(&w, "%s", WEB_SHELL);   /* the catalog site's layout (device mode), else the built-in page; /next is the phase 1 address, kept */
     else if (!strncmp(req, "POST /api/", 10) || !strncmp(req, "PUT /api/", 9)) {
         type = "text/plain";
         if (!trusted) code = "403 Forbidden", wput(&w, "refused: not from this page\n");
