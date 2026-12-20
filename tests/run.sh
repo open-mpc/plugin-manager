@@ -1022,7 +1022,7 @@ grep -q "409 Conflict" /tmp/web.out && grep -q "^unknown plugin" /tmp/web.out &&
 grep -q "async function load" /tmp/web.out
 # device mode, phase 1 (DESIGN.md "device mode"): the state carries the contract number and the CPU; / and /next are the shell (site layout, else /classic), /classic the built-in page
 grep -qF "\"device_api\":1,\"arch\":\"" /tmp/web.out || { echo "FAIL: /api/state names device_api and arch"; exit 1; }
-grep -A3 "^GET /next:" /tmp/web.out | grep -q "200 OK" && grep -q "device/device.json" /tmp/web.out && grep -q "device/page.html" /tmp/web.out && grep -q "location.replace('classic'" /tmp/web.out || { echo "FAIL: /next serves the shell, which falls back to classic"; exit 1; }
+grep -A3 "^GET /next:" /tmp/web.out | grep -q "200 OK" && grep -q "device/device.json" /tmp/web.out && grep -q "device/page.html" /tmp/web.out && grep -q "location.replace(.classic." /tmp/web.out || { echo "FAIL: /next serves the shell, which falls back to classic"; exit 1; }
 grep -A3 "^GET /classic:" /tmp/web.out | grep -q "200 OK" && grep -A3 "^GET /openmpc/next:" /tmp/web.out | grep -q "200 OK" || { echo "FAIL: /classic and /openmpc/next"; exit 1; }
 [ "$(grep -c "<h1>Plugin Manager</h1>" /tmp/web.out)" = 1 ] || { echo "FAIL: only /classic is the built-in page (the shell has no heading)"; exit 1; }
 grep -A3 "^GET /:" /tmp/web.out | grep -q "200 OK" && [ "$(grep -c "device/device.json" /tmp/web.out)" -ge 3 ] || { echo "FAIL: / serves the shell (phase 2)"; exit 1; }
