@@ -1,4 +1,4 @@
-/* src/web_page.html, served by src/web.c; regenerate with vst/gen_web.py */
+/* src/web_page.html and src/web_shell.html, served by src/web.c; regenerate with vst/gen_web.py */
 static const char WEB_PAGE[] =
     "<!doctype html>\n"
     "<!-- The Plugin Manager's web page (src/web.c serves it; regenerate src/web_page.h with vst/gen_web.py after editing). -->\n"
@@ -403,5 +403,30 @@ static const char WEB_PAGE[] =
     "$('q').oninput = $('style').onchange = $('sort').onchange = () => S && draw();\n"
     "load();\n"
     "setInterval(load, 2000);\n"
+    "</script>\n"
+    ;
+static const char WEB_SHELL[] =
+    "<!doctype html>\n"
+    "<!-- The Plugin Manager's web page as the catalog site's device mode (DESIGN.md, \"The web page as the catalog site's device mode\"; regenerate src/web_page.h with vst/gen_web.py). -->\n"
+    "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Plugin Manager</title>\n"
+    "<body style=\"font:16px system-ui,sans-serif;margin:24px\">Loading the catalog site's layout…\n"
+    "<script>\n"
+    "// Asks the site for device/device.json; the site's \"api\" must be the number this Manager speaks (device_api in /api/state), else the built-in page\n"
+    "// (classic) is shown. Any failure (no internet in this browser, the site down, an older Manager) ends there too. The site's page is written over this one.\n"
+    "(async () => {\n"
+    "  const classic = () => location.replace('classic' + location.hash);\n"
+    "  const get = (u, t) => fetch(u, {cache: 'no-store', signal: AbortSignal.timeout(t || 8000)});\n"
+    "  try {\n"
+    "    const st = await (await get('api/state')).json();\n"
+    "    let site = '', man = null;\n"
+    "    for (const s of ['https://open-mpc.github.io/']) {\n"
+    "      try { man = await (await get(s + 'device/device.json')).json(); site = s; break; } catch (e) { /* try the next */ }\n"
+    "    }\n"
+    "    if (!man || !st.device_api || man.api !== st.device_api) return classic();\n"
+    "    const html = await (await get(site + 'device/page.html', 20000)).text();\n"
+    "    window.PM_DEVICE = {api: '', site, model: st.model, arch: st.arch, version: st.version, app: man.app};\n"
+    "    document.open(); document.write(html); document.close();\n"
+    "  } catch (e) { classic(); }\n"
+    "})();\n"
     "</script>\n"
     ;

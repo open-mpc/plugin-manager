@@ -474,3 +474,131 @@ The whole Manager without the plugin, for people who want it as a MENU mode rath
   app runs in its own unit (`openmpc-pm-app`) and stops the plugin's server (`openmpc-pm-daemon`, a persistent unit on Gen1 and
   Force); the daemon exits by itself when its binary is removed (the uninstaller) or replaced (an update). Tested under qemu and in
   the compat emulator; not on a device yet.
+
+## The web page as the catalog site's device mode (2026-12-20; phases 1 to 3 built offline, not on a device)
+
+**Goal.** One front end. The catalog site (open-mpc/mpc-vst-plugins, `tools/catalog_proto/`, the main site from #1856) and this Manager's web page (`src/web_page.html`, served by `src/web.c` on :8790 and at `/openmpc/` through MPC Gateway) share one app, so a shelf, a filter, a card and a plugin page look and behave the same, and a change to the site reaches the MPC's page without a Manager release. "Device mode" is that app with the Manager's API behind its buttons: Install, Update and Remove queue changes, APPLY restarts MPC, and Installed and Updates pages show this MPC.
+
+**What the page does today (to keep).** It is one 34 KB file embedded in the binary (`web_page.h`, built from `web_page.html`). The browser, not the MPC, reads the catalog: it fetches `catalog.json` and `catalog-closed.json` from the site (CORS works, the site is static), the community counts from the signals service, and the pictures; the MPC serves `api/state` and takes `POST api/…` (queue, apply, refresh, target, thumbs, enhancements, migrate, register, default, patch) with the `X-PM: 1` header. Works for me is a link out to the site with the plugin, version and device filled in, because the service takes reports only from the site's own pages. Also on the page: the ROM / user-files upload (`api/manifest`, `ls`, `file`, `delfile`), the closed-source warning, Locations, Patches (APPLY asks, one tap on the MPC's screen confirms), progress of an apply (`apply` in `/api/state`), light and dark.
+
+### How the front end reaches the MPC's page
+
+The device cannot be reached from an https page (an https page may not call `http://<mpc>:8790`), so the page must be served by the device itself and load the shared app from the site, not the other way round.
+
+1. **Shell (in the Manager).** `GET /` (and `GET /next`) serves a small page (about 2 KB) that sets `window.PM_DEVICE = {api: <this page's own path>, model, version}` and loads `https://open-mpc.github.io/device/app.js`, `app.css` and `device.js` as ordinary cross-origin scripts and styles (no CORS needed for those), with `defer`. App code fetches its data (`browse.json`, `sheets/`, `img/`) from the same site base: `app.js` gets one constant, `BASE` (empty on the site, the site's address in device mode), in front of every relative fetch and image. No `<base href>` (it would break the `#` routes).
+2. **A contract, not a copy.** The site publishes `device/device.json` = `{"api": 1, "app": "<build id>"}`. The shell asks it first; `api` is the number of the device API this Manager speaks (`/api/state` shape and the POST verbs below). Same number: load the live files. Different or unreachable: show the **built-in page**, which is today's `web_page.html` kept as is. So a Manager older than the site, no internet in the browser, or a broken site build all leave a working page, and the site can change freely as long as it keeps `api` honest. Bump `api` only when `/api/state` or a POST verb changes incompatibly; the site must keep supporting the previous number for one release of the Manager.
+3. **Trust.** The loaded script can drive the MPC (queue installs, APPLY, patches, file writes), so the site becomes part of the Manager's trust base. It already is for what is installed: the catalog names every download and its sha256, and addins and patches run as root. Writes still need the `X-PM: 1` header and no foreign origin, which a third-party site cannot send; patches that restart MPC still need the tap on the MPC's screen; closed-source installs keep the warning. Not adding a pin of the app files: that would defeat "no release needed", and the review bar for `catalog_proto/` is the catalog's. Decision for the owner below.
+4. **Not in device mode.** Sign-in, likes, Works for me, follows and the feed. The service accepts them only from the site's own pages, so on the MPC's page these controls are replaced by one link, "Open on the catalog site" (Works for me keeps its prefilled link, as today). Bookmarks and developer follows are browser-only on the site and, being per origin, would be a separate set on the device's address: hidden in device mode until a shared account store exists.
+
+### What device mode adds to the app (`device.js`, loaded only when `PM_DEVICE` is set)
+
+- **A device adapter.** Polls `api/state` (2 s while busy or applying, 15 s otherwise, as the page does) and joins it to the browse index by plugin id (`state.plugins[].id` is the catalog id). Cards and plugin pages get the Manager's state: Install, Update (installed to latest), Remove, Queued with Cancel, Installed version, "no download for this MPC" (not listed, as on the screen).
+- **Replaces the download menu** (the Gen1 / Gen2 / MPC Sample picker) with Install, since the Manager knows its own device; the device toggles in the top bar are preset from `model` and locked. Closed-source entries show the warning before the first install press (the screen's flow: `cwarn`).
+- **A "This MPC" group in the sidebar:** Installed, Updates (count badge, first when anything waits), Queue and APPLY (a bar that stays visible while anything is queued; second call restarts MPC as today, then the apply progress from `state.apply`), Locations, Patches, Settings (theme, thumbnails, Enhancements, background server). The last three are ports of the existing pages; the ROM / user-files panel moves into the plugin page of a plugin that has `user_files`.
+- **Offline.** If the browser has no internet the shell cannot load the site and the built-in page runs on the catalog the Manager cached (`api/state` already lists every plugin the MPC can use), as now.
+
+### What changes in the Manager
+
+- `src/web.c`: `GET /` serves the shell; `GET /classic` serves the built-in page; everything else stays. `api` version in `/api/state` (`"device_api": 1`).
+- A new web test: the shell, the fallback when `device.json` is unreachable or has another `api`.
+- Docs: README (Web page section), HANDOFF.
+
+### What changes on the site (mpc-vst-plugins)
+
+- `catalog_browse.py` also writes `device/` (the app, css, `device.js`, `device.json`) from the same sources, so there is one copy of `app.js`; `BASE` for the data URLs.
+- `tools/catalog_proto/device_browser_test.py`: Playwright against a fake Manager (a few lines of Python serving `api/state` and the POST verbs from recorded fixtures) for every state: not installed, installed, update available, queued, applying, failed, no download for this MPC, closed source, offline.
+
+### Phases (each ships alone)
+
+1. **Contract and shell**: `device.json`, the shell, the fallback; the loaded app shows the catalog read-only with installed marks from `api/state`. Nothing can be changed from it yet.
+2. **Install, Update, Remove, queue and APPLY** with the apply progress and the closed-source warning. After this the built-in page is no longer the default.
+3. **Installed, Updates, Locations, Patches, Settings** and the user-files panel.
+4. **MPC screen**: shelf home, collections as folders, developer filter and Recommended sort (the next bullets of the plan; they read the same browse index).
+
+### Tests and what is not yet verified
+
+Offline first: the web tests (`ONLY=web`), the fake-Manager browser test, a screenshot per state at 1280 and 390 px. Device: the Live III and a Force, MPC OS 3.10.1 and 3.11, with the Manager on a track and as the background server; check APPLY with the page open, the page after a restart, the fallback with Wi-Fi off in the browser, and the page through MPC Gateway at `/openmpc/` (relative `api/` paths must keep working there). Phase 1 (2026-12-20, offline): `/next` shell, `/classic`, `device_api` and `arch` in `/api/state` (`tests/run.sh` section `web`, run natively because the container has no Docker daemon), and the site side with a fake-Manager browser test (`tools/catalog_proto/device_browser_test.py` in mpc-vst-plugins: layout loads, installed and update marks, locked devices, the three fallbacks). Nothing has run on a device.
+
+### Phase 2 (2026-12-20, offline)
+
+`GET /` is now the shell (`/next` still answers the same); `/classic` is the built-in page. In device mode the plugin page offers Install, Update, Remove and "Queued: cancel" (POST `api/queue` with `X-PM: 1`, same-origin, so it also works through MPC Gateway at `/openmpc/`); a closed-source install shows the same warning first and sends `accept=closed`, and declining queues nothing. A bar at the bottom shows "N changes queued" with Apply, then "Ready. MPC will restart to apply." with "Restart MPC and apply" (confirm: save your project), then the step while apply.sh runs (from `state.apply`), and the "MPC is restarting" or "not answering" text while the page cannot reach the MPC; it keeps polling and reconnects by itself. The device API number stays 1 (no verb changed). Checked with `device_browser_test.py` against a fake Manager (install, cancel, apply twice, the step, closed source) and the `web` section of `tests/run.sh`. Not checked: a real apply on a Live III and a Force with the page open, the page after the restart, and through the gateway. Still on the built-in page: Installed, Updates, Locations, Patches, Settings and the ROM / user-files panel (phase 3).
+
+### Phase 3 (2026-12-20, offline)
+
+A "This MPC" group at the top of the site's sidebar: Installed, Updates (with Update all), Locations (Make default, Register), Patches (Check, Ask to apply or undo; the tap on the MPC screen still confirms, and the restart warning shows), Settings (drive, Enhancements, the move to VST2 Plugins, thumbnails, Sync). A plugin page with `files` in `/api/state` gets "Your files": the rules come from `api/manifest`, a file is checked in the browser (size, header, name, signature, version) and only a file that passes is sent (`PUT api/file`, `X-PM`), deletes ask first; this is the built-in page's code, ported. The sign-in button is replaced by a Works for me link to the site with the plugin, version and device filled in (the service takes reports only from the site's own pages). Checked with the fake-Manager browser test (every page, the posts each button sends, a refused and an accepted file) and screenshots at 1280 px. Not checked: any of it on a device; 390 px; the background-server and catalog-mirror settings are not in `/api/state`, so they stay on the MPC's own SETTINGS and `/classic` has no row for them either.
+
+### Decisions for the owner
+
+1. **Live site files or a snapshot in the release?** Recommended: live with the built-in page as the fallback (above). The alternative, shipping a snapshot of the app in each Manager release, gives a pinned and reviewable page but means the MPC's page lags the site until people update the Manager.
+2. **Hide per-browser features (bookmarks, developer follows) in device mode?** Recommended: yes for now.
+3. **Keep `/classic` (the built-in page) permanently** as the fallback, even after phase 3? Recommended: yes; it is small and it is the page that works with no internet.
+
+## Manage and Discover tabs, and where sound packs and controller scripts go (proposal, 2026-12-20; nothing built on the MPC screen)
+
+**Split BROWSE into two tabs.** Today BROWSE holds Discover, Installed and Updates behind one filter row. The tabs become **DISCOVER** (the catalog: shelves, styles, collections, search, filters, sorts) and **MANAGE** (what is on this MPC: Updates first, then Installed, and the queue and APPLY), beside LOCATIONS, PATCHES, SETTINGS and ABOUT. The web page already has this split (sidebar groups "Manage" and "Discover", 2026-12-20, offline, `device_browser_test.py`); the screen follows it so both say the same words.
+- MANAGE opens on Updates when anything waits, else Installed. Its tab shows a count (the number of updates), and the APPLY bar and the queue count stay visible on both tabs, so pending work is never hidden by being on the other side.
+- DISCOVER keeps the status line and the drive readout; the shelf home (Picks, New this week, kinds) is its first screen.
+- Cost: one more `[tab]` in `vst/layout.conf` (screen cost, bench on the Live III first, section 11 "Build notes"), and the BROWSE page's filter row loses the Installed / Updates choices.
+
+**Sound packs and controller scripts: not in PATCHES.** PATCHES is for changes to MPC itself (scripts that rewrite or replace system files, each confirmed by a tap on the screen). Sound packs and controller scripts are catalog content that people browse, compare and update like plugins, so they belong in the same two places as plugins:
+- **DISCOVER**: Sounds and Controllers shelves (the site's planned shelves; content plan). Filters are the shelf's own: Sounds by Drum kits / Loops / Patterns / Arps / Chords / Plugin presets, Controllers by maker. Entries "need" things, as the plan says: a preset pack for a plugin shows "needs <plugin>" with one tap to add it.
+- **MANAGE**: Installed gets a kind filter (All, Instruments, Effects, MIDI, Addins, Sounds, Controllers), already in the web page's Installed page with the kinds that exist today; Updates covers every kind.
+- **PATCHES keeps what it has.** What it does contribute is machinery to reuse: the on-screen tap confirmation and the restart warning. A kind that can run code (controller scripts, trust tier "code") or restart MPC (arps and progressions need a restart) uses the same confirmation step and the same trust-tier text before the install queues; content-only kinds (drum kits, loops) do not. Launchers and device patches stay "root".
+
+**What the Manager has to learn, per kind** (so the UI above has something to call): where it installs (an expansion folder, the controller-scripts folder), whether it needs a setting on (Unverified Controller Scripts), whether it needs a restart, how it is removed without touching the user's own files, and the trust tier shown before install. Each is one entry in a kind table in the engine, beside the plugin and addin rules, and `/api/state` carries the kind, tier and needs per row (additive; the device API number stays 1 until a verb changes). Nothing is built; the content-types plan owns the formats and the decisions on them.
+
+**Open questions:** whether the Manage tab on the screen should also hold Locations (drives) since both are "this MPC"; whether controller scripts want their own screen tab when they have more than a handful of entries.
+
+### The MANAGE tab on the MPC screen: what the code allows, and the plan (2026-12-20; read from `vst/layout.conf`, `vst/make_rows.py`, `vst/params.json`; not built, not tried on a device)
+
+**What is there.** The PLUGINS tab has a three-way switch, param `tab` = DISCOVER / INSTALLED / UPDATES (update count badge on the third), the filters (kind, sort, source) and five generated rows (`make_rows.py`: `card1..5` lists and about 20 `r<N>_*` params each). The engine filters one list by `m->tab` (`manager.c` near line 3892). LOCATIONS, SETTINGS, PATCHES and ABOUT are separate `[tab X]` pages with their own widgets.
+
+**Constraints that shape the plan.**
+- Saved projects and skins bind parameters by index (`params.lock`; `vst/shots.py` only renames options in place). So the `tab` options cannot be removed, reordered or merged. New parameters go at the end.
+- A `[tab X]` page is a separate set of widgets. Whether two tabs may bind the same keys (`card1`, `r1_*`) is not known from the code and is the first thing to find out on a device; if they may not, a MANAGE tab needs its own copy of the five rows and their params (about 100 new parameters, appended), which is the expensive version.
+- Every tab's widgets cost screen time (section 11, Build notes): bench the Live III before a release.
+
+**Plan, in order.**
+1. **Spike (a test build, not a release).** Add `[tab MANAGE]` that reuses the PLUGINS rows' keys and shows only installed plugins (the `tab` param forced to INSTALLED/UPDATES by the engine while that tab is up). Build it as a separate test zip. Question for the device: does the skin load, do the rows draw and respond in both tabs, does switching tabs keep the queue and the scroll position. If yes, MANAGE is cheap. If no, step 2 is the copied rows.
+2. **MANAGE content.** Updates first (with an Update all button on the page), then Installed, with the kind filter; the queue count and APPLY stay on both tabs. DISCOVER (the old PLUGINS, renamed in place) loses the INSTALLED / UPDATES choices from its switch; the engine keeps the three `tab` values so old projects still load (INSTALLED and UPDATES open the MANAGE tab). The bottom tab shows the update count.
+3. **Tests offline:** `tests/screen_test.c` and `page_test.c` for the engine side (which rows MANAGE lists, the badge, Update all queueing every update, the old `tab` values), then `ONLY=pick` / `ONLY=theme`.
+4. **Bench and device:** the checks below.
+
+### Device checks (nothing below has been run; this session has no MPC attached)
+
+Device mode (the web page), on a Live III and a Force, MPC OS 3.10.1 and 3.11, Manager on a track and as the background server:
+1. Open `http://<mpc>:8790/` from a phone and a computer: the site's layout loads (needs the site's `device/` live), "Manage" group shows the right update count.
+2. Install, update and remove one plugin; Apply twice (prepare, then restart); the step text shows while MPC is stopped; the page reconnects.
+3. A closed-source install: the warning, decline queues nothing, accept installs.
+4. Upload a ROM to a plugin that has user files, a wrong one is refused in the browser.
+5. Locations: Make default and Register; Patches: Check, Ask to apply (the tap on the screen confirms).
+6. The same page through MPC Gateway at `/openmpc/`.
+7. Browser with no internet (Wi-Fi without a route out): `/` falls back to the built-in page; `/classic` always works.
+8. After an apply, the page shows the new installed versions without a reload.
+For the screen: the spike above (step 1 of the plan) first.
+
+
+### Device results (2026-12-20, device-verified on a Live III, MPC OS 3.11.0, Manager built from this branch as 2.5.4, aarch64)
+
+Test setup: the Manager `.so` from `vst/build.sh` replaced the installed one in `VST2 Plugins/` and was loaded on a plugin track. The shell's site address pointed at a copy of the built site served from a computer on the same network (a local edit of `src/web_shell.html`, not committed). Only the browser fetches the site; the MPC itself did not need to reach it. The page was driven with headless Chromium on a computer. A phone was not tried. The addin app (pm-app) shares port 8790 and starts again at every MPC start, so its daemon had to be stopped after each restart for the plugin's page to answer.
+
+Device checks:
+1. **Passed.** `/` loads the site's layout; the Manage group showed 35 updates, the same as the MPC's own screen (Installed 79).
+2. **Install and Update passed; Remove passed via `api/queue` only.** Fatstack was installed and 6W6 updated from the page; Apply once (prepare, "Ready. MPC will restart to apply.") and again (confirm dialog), then the bar showed "Working…" and "MPC is restarting to apply. This page reconnects by itself…". Both changes were applied. **Not seen:** the per-step text ("step 1 of 2") while MPC was stopped; the page was only polled every 2 s and showed the restart text. Remove was queued with `POST api/queue?do=remove` and applied; the Remove button on the page was not pressed.
+3. **Passed.** Closed-source warning shows; declining sends nothing; accepting sends `accept=closed`; Cancel empties the queue.
+4. **Refusal passed, accept not tried.** A wrong file is refused in the browser with the reason and nothing is sent. Accepting a right file was not tried (it writes into the user's plugin folder). A 1000-byte `SR-JV80-99_x.bin` was refused with the *rom1* rule (32768 bytes). That is expected: JV-880 takes expansion boards through a second file box (`jv880-roms/roms/expansions`), and in the first box the message comes from the first rule with that extension.
+5. **Partly.** Locations lists the drives correctly. Patches: Check posts and the page shows the result, but the first patch (`drum-pad-layout`) answered "the script could not be fetched": its pinned raw URL returns 404 (catalog data, not device mode; the MPC has internet). Cause: `catalog/patches.json` in mpc-vst-plugins pins commit `92de9741`, which is not on GitHub. The same script (same sha256) is at commit `e9dfb06c` on main. Make default, Register and Ask to apply were not pressed.
+6. **Passed through the gateway; the `/openmpc/` path was checked without it.** The installed pm-app (2.5.1) declares no web path, so the gateway serves the Manager on a port of its own (18790), behind the same login. Through it (SSH tunnel, default login) device mode loaded, a plugin was queued and cancelled, and with the site blocked the page fell back to `/classic`. `/openmpc/` was checked directly on port 8790: `api/` paths stayed relative and queue and cancel worked. Not tried: `/openmpc/` through the gateway (needs a pm-app with `ADDIN_WEB_PATH`), and Apply through the gateway. The site was served from `http://localhost`, which an HTTPS page may load.
+7. **Passed.** With the site blocked, `/` went to `/classic`; `/classic` loads with all its content.
+8. **Passed.** A plugin page left open across the restart reconnected by itself and showed Installed 1.3.2, Updates 34 (was 35) and Installed 80 (was 79) with no reload. The server that answered after the restart was pm-app's daemon (2.5.1), not the plugin's page, so this shows the page's reconnect and refresh, not the new Manager's own page after a restart.
+
+Force (2026-12-20, MPC OS 3.10.1, armv7, the daemon of this branch (numbered 3.0.0 then, 2.6.0 now) run from `/tmp` in place of pm-app's, MPC not restarted): device mode loaded with its Manage group (Installed 64, Updates 36), a plugin was queued and cancelled, and `/classic` loaded. The site files were a local copy answered by the test browser, as the merged site had not deployed yet. Apply was not pressed.
+
+MANAGE tab spike (test build only, reverted): `[tab MANAGE]` was added after `[tab PLUGINS]` with the whole PLUGINS body copied unchanged (same keys, `qlinks "MANAGE" = wsel,qpage,qpage,wsel`); no engine change, no new parameters. The skin built (TUI.json 24.8 MB against 19.2 MB), and the build took far longer (about 15 minutes).
+- **The skin loads** and MPC lists six tabs: PLUGINS, MANAGE, LOCATIONS, SETTINGS, PATCHES, ABOUT.
+- **Two tabs may bind the same keys.** Rows draw in both tabs and respond in both: Install and Update queued from either tab, the DISCOVER / INSTALLED switch, and the page arrows work in both.
+- **State is shared, not copied.** The `tab` switch, the page and the queue are the same in both tabs. The queue (+Frodhes, then 8W8) was intact after every tab switch, and page 3 of 76 was still page 3 after PLUGINS to MANAGE. Choosing INSTALLED in MANAGE also showed INSTALLED in PLUGINS.
+- **Consequence for the plan:** the cheap version of MANAGE works (no copied rows, no 100 new parameters). Because the state is shared, a MANAGE tab does not by itself show only installed plugins: the engine must force `tab` to INSTALLED / UPDATES when MANAGE is selected, and back when PLUGINS is. That needs the engine to know which skin tab is up; not tried.
+- **Not measured:** screen cost (the bench on the Live III), the scroll position of a long list within a page (only the page number was checked), the other tabs after the change beyond opening them, a project saved and reloaded with the new skin.
+
+Two things seen on the device that are not about device mode: adding a Plugin track (which defaults to JV-880) froze the screen capture twice (MPC was alive and idle; the screen showed the Add track dialog for minutes; restarting MPC cleared it). It happened with the original skin as well as the spike skin, and not on the first try, so it is probably not the Manager; not investigated. And in the plugin list the Manager is under its manufacturer group (OpenMPC), collapsed by default.
