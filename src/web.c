@@ -12,6 +12,10 @@
 #include <ifaddrs.h>
 #include <arpa/inet.h>
 
+/* The number the catalog site's device mode (device/device.json "api") must equal for the shell at /next to load it (DESIGN.md, "device mode").
+   Bump it, and keep the site able to serve the old number for a release, only when /api/state or a POST verb changes incompatibly. */
+#define WEB_DEVICE_API 1
+
 #ifndef WEB_PORT
 #define WEB_PORT 8790
 #endif
@@ -62,7 +66,7 @@ static void web_state(mgr_t *m, wbuf_t *w) {
     char st[200];   /* what the screen's status line shows (mgr_get_param "status", without the search hints) */
     if (m->sticky) snprintf(st, sizeof st, "%s", m->status);
     else queue_text(m, st, sizeof st);
-    wput(w, "{\"version\":\"%s\",\"model\":\"", PM_VERSION);
+    wput(w, "{\"version\":\"%s\",\"device_api\":%d,\"arch\":\"%s\",\"model\":\"", PM_VERSION, WEB_DEVICE_API, m->dev->arch);
     wesc(w, m->dev->model_id, 0);   /* "mpc-live-iii": the page matches it to the catalog site's device names for "Works for me" (#65) */
     wput(w, "\",\"status\":\"");
     wesc(w, st, 0);
@@ -425,7 +429,8 @@ static void web_reply(int c, mgr_t *m) {
             else wput(&w, "ok\n");
         }
     }
-    else if (!strncmp(req, "GET / ", 6)) wput(&w, "%s", WEB_PAGE);
+    else if (!strncmp(req, "GET / ", 6) || !strncmp(req, "GET /classic ", 13) || !strncmp(req, "GET /classic#", 13)) wput(&w, "%s", WEB_PAGE);   /* the built-in page; /classic stays after the shell becomes the default */
+    else if (!strncmp(req, "GET /next ", 10)) wput(&w, "%s", WEB_SHELL);   /* the catalog site's layout (device mode, phase 1: read only), else the built-in page */
     else if (!strncmp(req, "POST /api/", 10) || !strncmp(req, "PUT /api/", 9)) {
         type = "text/plain";
         if (!trusted) code = "403 Forbidden", wput(&w, "refused: not from this page\n");

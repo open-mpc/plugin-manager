@@ -1015,6 +1015,11 @@ grep -q "\"queued\":1," /tmp/web.out && grep -q "\"id\":\"beta-addin\",[^}]*\"st
 grep -q "\"targets\":\[{\"name\":" /tmp/web.out && grep -q "^no such drive" /tmp/web.out
 grep -q "409 Conflict" /tmp/web.out && grep -q "^unknown plugin" /tmp/web.out && grep -q "^nothing queued" /tmp/web.out
 grep -q "async function load" /tmp/web.out
+# device mode, phase 1 (DESIGN.md "device mode"): the state carries the contract number and the CPU; /next is the shell (site layout, else /classic), /classic the built-in page
+grep -qF "\"device_api\":1,\"arch\":\"" /tmp/web.out || { echo "FAIL: /api/state names device_api and arch"; exit 1; }
+grep -A3 "^GET /next:" /tmp/web.out | grep -q "200 OK" && grep -q "device/device.json" /tmp/web.out && grep -q "device/page.html" /tmp/web.out && grep -q "location.replace('classic'" /tmp/web.out || { echo "FAIL: /next serves the shell, which falls back to classic"; exit 1; }
+grep -A3 "^GET /classic:" /tmp/web.out | grep -q "200 OK" && grep -A3 "^GET /openmpc/next:" /tmp/web.out | grep -q "200 OK" || { echo "FAIL: /classic and /openmpc/next"; exit 1; }
+[ "$(grep -c "<h1>Plugin Manager</h1>" /tmp/web.out)" -ge 2 ] || { echo "FAIL: /classic is the built-in page"; exit 1; }
 [ "$(grep -c "GET /api/state:" /tmp/web.out)" = 3 ] && ! grep -q "no answer" /tmp/web.out   # the second instance answered after the first closed
 echo "-- ROM uploads (the catalog snapshot: MPC Plaits on the fake MPC One, with user_files rules added)"
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive_web

@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- The Plugin Manager's web page as the catalog site's device mode (DESIGN.md, "The web page as the catalog site's device mode"; regenerate src/web_page.h with vst/gen_web.py). -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plugin Manager</title>
+<body style="font:16px system-ui,sans-serif;margin:24px">Loading the catalog site's layout…
+<script>
+// Asks the site for device/device.json; the site's "api" must be the number this Manager speaks (device_api in /api/state), else the built-in page
+// (classic) is shown. Any failure (no internet in this browser, the site down, an older Manager) ends there too. The site's page is written over this one.
+(async () => {
+  const classic = () => location.replace('classic' + location.hash);
+  const get = (u, t) => fetch(u, {cache: 'no-store', signal: AbortSignal.timeout(t || 8000)});
+  try {
+    const st = await (await get('api/state')).json();
+    let site = '', man = null;
+    for (const s of ['https://open-mpc.github.io/']) {
+      try { man = await (await get(s + 'device/device.json')).json(); site = s; break; } catch (e) { /* try the next */ }
+    }
+    if (!man || !st.device_api || man.api !== st.device_api) return classic();
+    const html = await (await get(site + 'device/page.html', 20000)).text();
+    window.PM_DEVICE = {api: '', site, model: st.model, arch: st.arch, version: st.version, app: man.app};
+    document.open(); document.write(html); document.close();
+  } catch (e) { classic(); }
+})();
+</script>
