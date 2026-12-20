@@ -453,7 +453,7 @@ grep -qxF "/media/CARD/Synths" /media/az01-internal/.openmpcpm-target
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
 sh tests/devices/loc-unlisted.sh
 /tmp/drive_addins locreg > /tmp/locreg.out
-grep -qF "queued: reg=2 |Queued: press APPLY on the PLUGINS tab (MPC restarts)| apply=" /tmp/locreg.out || { cat /tmp/locreg.out; exit 1; }
+grep -qF "queued: reg=2 |Queued: press APPLY on the MANAGE tab (MPC restarts)| apply=" /tmp/locreg.out || { cat /tmp/locreg.out; exit 1; }
 grep -qF "cancelled: reg=1" /tmp/locreg.out && grep -qF "prepared: apply=3" /tmp/locreg.out || { cat /tmp/locreg.out; exit 1; }
 grep -qF "register location /media/STICK/Synths" /tmp/openmpc-pm/apply.sh || { cat /tmp/openmpc-pm/apply.sh | tail -20; exit 1; }
 cp /media/az01-internal/Settings/MPC/MPC.settings /tmp/ms.before

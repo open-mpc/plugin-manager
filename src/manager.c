@@ -171,6 +171,8 @@ typedef struct {
     int srcf;                     /* the source filter: 0 all, 1 open source, 2 closed source (not saved) */
     int kb;                       /* the search keyboard is open */
     char q[28];                   /* the search (typed on the drawn keyboard), "" none */
+    int view;                     /* the skin tab up: 0 DISCOVER, 1 MANAGE (tab_shown) */
+    long long discover_ms;        /* when wsel/qpage's name was last asked */
     int tab, kindf;               /* 0 discover, 1 installed, 2 updates; 0 all, 1 instruments, 2 effects, 3 addins */
     int online, loaded, failed;   /* catalog reachable; ever loaded; the last APPLY failed (offer RETRY) */
     char tpick[260];              /* a drive pick that could not be saved (a full settings drive): it holds in memory until it can be */
@@ -3826,6 +3828,7 @@ static int has_tag(const pkg_t *p, const char *tag) {
 
 static int sorts_before(const mgr_t *m, int a, int b) {   /* in the current sort; ties by name */
     const pkg_t *p = &m->pkg[a], *q = &m->pkg[b];
+    if (m->tab == 1 && has_update(p) != has_update(q)) return has_update(p);   /* INSTALLED: what waits for an update comes first */
     int c = m->sort == 0 ? strcmp(q->updated, p->updated) : m->sort == 1 ? strcmp(q->first, p->first)
           : m->sort == 2 ? (q->downloads > p->downloads) - (q->downloads < p->downloads) : 0;
     return c ? c < 0 : strcasecmp(p->name, q->name) < 0;
@@ -4326,11 +4329,39 @@ static int wheel_ok(const mgr_t *m, int busy) {
     return m->loaded && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy;
 }
 
+/* Which skin tab is up. MPC never says, but each time a tab opens it asks for the names of that tab's Q-Link params only (seen on a
+ * Live III, 2026-12-20): wsel/qpage on DISCOVER, their twins mwsel/mqpage on MANAGE. A listing of every name asks both at once
+ * (wsel first, by index): that is no tab. Coming to MANAGE shows Updates if any wait, else Installed; DISCOVER is always discover. */
+static void tab_shown(mgr_t *m, int manage) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    long long now = (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+    pthread_mutex_lock(&m->mu);
+    if (!manage) m->discover_ms = now;
+    int tab = m->tab;
+    if (!manage) tab = 0;   /* DISCOVER has no switch */
+    else if (now - m->discover_ms < 200) manage = m->view;   /* every name is being listed: no tab */
+    else if (!m->view || !tab) tab = count_updates(m) ? 2 : 1;
+    m->view = manage;
+    if (tab != m->tab) {
+        m->tab = tab;
+        m->page = 0;
+        m->wsel = m->wsel_on = m->wsel_half = 0;
+        m->menu = -1;
+        m->menu_open = 0;
+        m->detail[0] = 0;
+        m->rev++;
+    }
+    pthread_mutex_unlock(&m->mu);
+}
+
 static void mgr_set_param(void *inst, const char *key, const char *val) {
     mgr_t *m = inst;
     double v = atof(val);
     if (!access(WORK "/trace", F_OK) && strcmp(key, "display_rev"))   /* touch /tmp/pluginmgr/trace: log every input */
         logf_("set %s=%s", key, val);
+    if (!strcmp(key, "mwsel")) key = "wsel";   /* MANAGE's own Q-Link params (tab_shown): the same wheel and page */
+    else if (!strcmp(key, "mqpage")) key = "qpage";
     pthread_mutex_lock(&m->mu);
     if (!strcmp(key, "rows")) {   /* cards per page, for a taller screen (the mode-slot page); the first card shown stays in view */
         int r = (int)v;
@@ -4443,6 +4474,13 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
             m->menu = -1;
             snprintf(m->detail, sizeof m->detail, "%s", m->pkg[idx[m->wsel]].id);
         }
+    } else if (v >= 0.5 && (!strcmp(key, "m_inst") || !strcmp(key, "m_upd"))) {   /* MANAGE's switch */
+        m->tab = key[2] == 'i' ? 1 : 2;
+        m->page = 0;
+        m->wsel = m->wsel_on = m->wsel_half = 0;
+        m->menu = -1;
+        m->menu_open = 0;
+        m->detail[0] = 0;
     } else if (!strcmp(key, "tab") || !strcmp(key, "kind") || !strcmp(key, "sort")) {   /* option params: the index as a number
                                                                                        * (and how the host restores them) */
         int o = (int)(v + 0.5);
@@ -4613,6 +4651,10 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
 
 static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     mgr_t *m = inst;
+    if (!strcmp(key, "wsel_name") || !strcmp(key, "qpage_name")) { tab_shown(m, 0); return -1; }   /* -1: the usual name */
+    if (!strcmp(key, "mwsel_name") || !strcmp(key, "mqpage_name")) { tab_shown(m, 1); return -1; }
+    if (!strcmp(key, "mwsel")) key = "wsel";
+    else if (!strcmp(key, "mqpage")) key = "qpage";
     size_t kl = strlen(key);
     /* The wrapper asks every text param for "<key>_on" (a list tile's selection) every 10 ms until it is told there is
      * none: only the cards' titles have one. Answering the others kept ~60 lookups running every 10 ms. */
@@ -4683,7 +4725,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
         else if (!strcmp(f, "ok")) snprintf(b, n, "%d", !r ? 0 : r->cand && r->usable ? 3 : r->usable ? 1 : 2);   /* none, yes, no, not listed */
         else if (!strcmp(f, "name")) snprintf(b, n, "%s", r ? r->name : " ");
         else if (!strcmp(f, "info")) snprintf(b, n, "%s", r ? r->info : " ");
-        else if (!strcmp(f, "state")) snprintf(b, n, "%s", r ? (queued ? "Queued: press APPLY on the PLUGINS tab (MPC restarts)" : r->state) : " ");
+        else if (!strcmp(f, "state")) snprintf(b, n, "%s", r ? (queued ? "Queued: press APPLY on the MANAGE tab (MPC restarts)" : r->state) : " ");
         else ok = 0;
     }
     else if (!strncmp(key, "pat", 3) && key[3] >= '1' && key[3] <= '3' && key[4] == '_') {   /* PATCHES tab, rows 1..3 of the page */

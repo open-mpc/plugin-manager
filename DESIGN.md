@@ -564,6 +564,8 @@ A "This MPC" group at the top of the site's sidebar: Installed, Updates (with Up
 3. **Tests offline:** `tests/screen_test.c` and `page_test.c` for the engine side (which rows MANAGE lists, the badge, Update all queueing every update, the old `tab` values), then `ONLY=pick` / `ONLY=theme`.
 4. **Bench and device:** the checks below.
 
+**Probe (2026-12-20, device-verified on a Live III, MPC OS 3.11.0): the engine can tell which tab is up.** A test build logged every read MPC made. MPC polls every parameter's value all the time (about 4000 reads a second), so values show nothing. But each time a tab opens it asks for the parameter *names* of that tab's Q-Link parameters only: `loc*` on LOCATIONS, `pat*` on PATCHES, `wsel` and `qpage` on PLUGINS (its `qlinks` line), and none while a tab just stays up. So MANAGE can share the rows of PLUGINS and only needs its own `qlinks` line with two new parameters (say `mwsel`, `mqpage`), marked `dynamic_name` so the wrapper already asks the engine for `<key>_name`: the engine takes that as "this tab is up". No wrapper change and no copied rows. To check when it is built: the order of name requests when the plugin's screen first opens or MPC re-lists every name, and the Force.
+
 ### Device checks (nothing below has been run; this session has no MPC attached)
 
 Device mode (the web page), on a Live III and a Force, MPC OS 3.10.1 and 3.11, Manager on a track and as the background server:

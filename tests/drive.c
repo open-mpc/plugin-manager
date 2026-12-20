@@ -32,6 +32,22 @@ static void press(const char *k) {
 /* a page tap after a pause (as a finger), once or delivered twice (as MPC did on a Live III: the second one must not step again) */
 static void page(const char *k, int twice) { usleep((tapms() + 50) * 1000); if (twice) set(k, "1"); set(k, "1"); set(k, "0"); }
 
+/* INSTALLED lists what waits for an update first: on the page shown, no update (state 2, or queued 5) after a row without one */
+static void updates_first(void) {
+  int plain = 0;
+  for (int r = 1; r <= 5; r++) {
+    char k[16];
+    snprintf(k, sizeof k, "r%d_vis", r);
+    if (!strcmp(get(k), "0")) continue;
+    snprintf(k, sizeof k, "r%d_state", r);
+    const char *s = get(k);
+    if (strcmp(s, "2") && strcmp(s, "5")) plain = 1;
+    else if (plain) { printf("FAIL: INSTALLED shows an update below a plugin without one (card %d)\n", r); exit(1); }
+  }
+}
+static void tab_is(const char *want, const char *what) {
+  if (strcmp(get("tab"), want)) { printf("FAIL: tab %s, want %s: %s\n", get("tab"), want, what); exit(1); }
+}
 static void cards(void) {
   printf("  [%s] %s | status(%s): %s | apply_state %s\n", get("page_txt"), get("summary"), get("status_kind"), get("status"), get("apply_state"));
   if (get("problem")[0] == '1') printf("  banner: %s\n", get("problem_txt"));
@@ -646,7 +662,12 @@ int main(int argc, char **argv) {
   press("kind_btn"); press("kind_pick1"); press("sort_btn"); press("sort_pick1"); printf("  back to %s, %s\n", get("kind_txt"), get("sort_txt"));
   page("page_next", 0); cards(); page("page_next", 1); cards();
   set("tab", "2"); printf("UPDATES\n"); cards();
-  set("tab", "1"); printf("INSTALLED\n"); cards();
+  set("tab", "1"); printf("INSTALLED\n"); cards(); updates_first();
+  /* the skin tab, told by the names MPC asks for (tab_shown) */
+  set("tab", "0"); get("wsel_name"); tab_is("0", "DISCOVER opened"); set("tab", "1"); get("qpage_name"); tab_is("0", "DISCOVER has no switch: a restored choice goes");
+  usleep(300000); get("mwsel_name"); if (strcmp(get("tab"), "1") && strcmp(get("tab"), "2")) { printf("FAIL: MANAGE shows tab %s\n", get("tab")); exit(1); }
+  get("wsel_name"); press("m_inst"); tab_is("1", "MANAGE: Installed"); press("m_upd"); tab_is("2", "MANAGE: Updates"); get("wsel_name"); tab_is("0", "back to DISCOVER");
+  get("mqpage_name"); tab_is("0", "a listing of every name (wsel, then mwsel at once) is no tab");
   set("tab", "0"); set("kind", "2"); printf("EFFECTS\n"); cards(); set("kind", "0");
   printf("INSTALLED: menu on card 1 (if any), then DISCOVER (instruments): queue card 2 and UPDATE ALL\n");
   /* INSTRUMENTS only: on the live catalog card 2 of ALL can be an addin, which a device with no addin folder refuses (2026-11-13: a

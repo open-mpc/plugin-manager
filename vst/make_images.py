@@ -67,16 +67,23 @@ def main():
     # the page: header, tab well and footer; everything else is live or switched
     # the mark is the catalog site's: a red dot with a soft halo, then the letter-spaced wordmark (site.css .brand / .dot)
     grid = '<circle cx="35" cy="30" r="9" fill="%s" fill-opacity="0.22"/><circle cx="35" cy="30" r="6" fill="%s"/>' % (RED, RED)
-    svg("bg.svg", 1280, 628,
+    page_bg = lambda name, well: svg(name, 1280, 628,
         '<rect width="1280" height="628" fill="%s"/>' % BG
         + '<rect width="1280" height="60" fill="%s"/><rect y="60" width="1280" height="1" fill="%s"/>' % (PANEL, LINE)
         + grid + text(56, 39, "OPEN MPC - PLUGIN MANAGER", 24, INK, 700, spacing=3)
         + '<rect x="1036" y="15" width="1" height="30" fill="#2e3034"/>'
         + text(1056, 26, "INSTALL TO", 14, MUTED, 600, spacing=1)
         + '<rect x="1056" y="37" width="200" height="5" rx="2.5" fill="#2a2b2f"/>'
-        + '<rect x="24" y="64" width="480" height="56" rx="8" fill="%s" stroke="%s"/>' % (PANEL, LINE)
+        + well
         + '<rect y="556" width="1280" height="72" fill="%s"/><rect y="556" width="1280" height="1" fill="%s"/>' % (PANEL, LINE)
         + '<rect x="206" y="576" width="1" height="32" fill="#2e3034"/>')
+    page_bg("bg.svg", text(32, 101, "DISCOVER", 22, INK, 700, spacing=3))   # DISCOVER has no switch: its name stands there
+    page_bg("bg_manage.svg", '<rect x="24" y="64" width="326" height="56" rx="8" fill="%s" stroke="%s"/>' % (PANEL, LINE))
+    for name, label in (("inst", "INSTALLED"), ("upd", "UPDATES")):   # MANAGE's switch
+        for on in (True, False):
+            box = '<rect x="0.5" y="0.5" width="153" height="45" rx="6" fill="#2a2b2f" stroke="#4a4c52"/>' if on else ""
+            svg("seg_%s_%s.svg" % (name, "on" if on else "off"), 154, 46,
+                box + text(77 if name == "inst" else 66, 29, label, 17, "#ffffff" if on else "#9da1a7", 700, anchor="middle", spacing=1))
     # the LOCATIONS tab: header, footer, four row panels and the usable / not usable pills
     svg("loc_bg.svg", 1280, 628,
         '<rect width="1280" height="628" fill="%s"/>' % BG

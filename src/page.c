@@ -650,6 +650,9 @@ static int page_tap(int x, int y) {
         int t = x / TAB_W;
         if (t < 0 || t >= P.ntabs || t >= 6 || t == P.tab) return 0;
         P.tab = t;
+        char nm[64];   /* the engine learns which list this tab shows as it does from MPC: by the Q-Link param name asked (tab_shown) */
+        if (!strcmp(P.tabname[t], "MANAGE")) P.eng.get(P.eng.inst, "mwsel_name", nm, sizeof nm);
+        else if (!strcmp(P.tabname[t], "DISCOVER")) P.eng.get(P.eng.inst, "wsel_name", nm, sizeof nm);
         return 1;
     }
     read_state();
