@@ -272,6 +272,11 @@ grep -qF "menu: open=1 hl=1 |Internal  ·  " /tmp/drives.out && grep -qF "|STICK
 grep -qF "after pick: open=0 readout: |STICK" /tmp/drives.out
 grep -qF "prompt: |Install to: /media/STICK/VST2 Plugins  (2 of 2)|" /tmp/drives.out || { cat /tmp/drives.out; exit 1; }
 grep -qxF "/media/STICK/VST2 Plugins" /data/.openmpcpm-target
+# a long drive name is cut to 12 characters in the header readout, so it stays clear of the INSTALL TO label (#107); the menu keeps it whole
+rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+sed "s/STICK/SAMSUNG_T7_SHIELD/g" tests/devices/gen2-3101-vst2.sh | sh
+/tmp/drive_addins drives > /tmp/drives-long.out
+grep -qF "|SAMSUNG_T7_SHIELD  ·  " /tmp/drives-long.out && grep -qF "after pick: open=0 readout: |SAMSUNG_T7_… · " /tmp/drives-long.out || { cat /tmp/drives-long.out; echo "FAIL #107: a long drive name is not cut short in the header readout"; exit 1; }
 # a removal keeps the user files (ROMs) in the plugin folder: that leftover must not pull a new install off the picked drive (Key 37 G2,
 # 2026-11-14: the prompt said the SD card, the plugin went to the internal drive); a folder with the .so is a real update and stays put
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
