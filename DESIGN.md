@@ -549,3 +549,31 @@ A "This MPC" group at the top of the site's sidebar: Installed, Updates (with Up
 
 **Open questions:** whether the Manage tab on the screen should also hold Locations (drives) since both are "this MPC"; whether controller scripts want their own screen tab when they have more than a handful of entries.
 
+### The MANAGE tab on the MPC screen: what the code allows, and the plan (2026-12-20; read from `vst/layout.conf`, `vst/make_rows.py`, `vst/params.json`; not built, not tried on a device)
+
+**What is there.** The PLUGINS tab has a three-way switch, param `tab` = DISCOVER / INSTALLED / UPDATES (update count badge on the third), the filters (kind, sort, source) and five generated rows (`make_rows.py`: `card1..5` lists and about 20 `r<N>_*` params each). The engine filters one list by `m->tab` (`manager.c` near line 3892). LOCATIONS, SETTINGS, PATCHES and ABOUT are separate `[tab X]` pages with their own widgets.
+
+**Constraints that shape the plan.**
+- Saved projects and skins bind parameters by index (`params.lock`; `vst/shots.py` only renames options in place). So the `tab` options cannot be removed, reordered or merged. New parameters go at the end.
+- A `[tab X]` page is a separate set of widgets. Whether two tabs may bind the same keys (`card1`, `r1_*`) is not known from the code and is the first thing to find out on a device; if they may not, a MANAGE tab needs its own copy of the five rows and their params (about 100 new parameters, appended), which is the expensive version.
+- Every tab's widgets cost screen time (section 11, Build notes): bench the Live III before a release.
+
+**Plan, in order.**
+1. **Spike (a test build, not a release).** Add `[tab MANAGE]` that reuses the PLUGINS rows' keys and shows only installed plugins (the `tab` param forced to INSTALLED/UPDATES by the engine while that tab is up). Build it as a separate test zip. Question for the device: does the skin load, do the rows draw and respond in both tabs, does switching tabs keep the queue and the scroll position. If yes, MANAGE is cheap. If no, step 2 is the copied rows.
+2. **MANAGE content.** Updates first (with an Update all button on the page), then Installed, with the kind filter; the queue count and APPLY stay on both tabs. DISCOVER (the old PLUGINS, renamed in place) loses the INSTALLED / UPDATES choices from its switch; the engine keeps the three `tab` values so old projects still load (INSTALLED and UPDATES open the MANAGE tab). The bottom tab shows the update count.
+3. **Tests offline:** `tests/screen_test.c` and `page_test.c` for the engine side (which rows MANAGE lists, the badge, Update all queueing every update, the old `tab` values), then `ONLY=pick` / `ONLY=theme`.
+4. **Bench and device:** the checks below.
+
+### Device checks (nothing below has been run; this session has no MPC attached)
+
+Device mode (the web page), on a Live III and a Force, MPC OS 3.10.1 and 3.11, Manager on a track and as the background server:
+1. Open `http://<mpc>:8790/` from a phone and a computer: the site's layout loads (needs the site's `device/` live), "Manage" group shows the right update count.
+2. Install, update and remove one plugin; Apply twice (prepare, then restart); the step text shows while MPC is stopped; the page reconnects.
+3. A closed-source install: the warning, decline queues nothing, accept installs.
+4. Upload a ROM to a plugin that has user files, a wrong one is refused in the browser.
+5. Locations: Make default and Register; Patches: Check, Ask to apply (the tap on the screen confirms).
+6. The same page through MPC Gateway at `/openmpc/`.
+7. Browser with no internet (Wi-Fi without a route out): `/` falls back to the built-in page; `/classic` always works.
+8. After an apply, the page shows the new installed versions without a reload.
+For the screen: the spike above (step 1 of the plan) first.
+
