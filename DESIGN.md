@@ -474,3 +474,53 @@ The whole Manager without the plugin, for people who want it as a MENU mode rath
   app runs in its own unit (`openmpc-pm-app`) and stops the plugin's server (`openmpc-pm-daemon`, a persistent unit on Gen1 and
   Force); the daemon exits by itself when its binary is removed (the uninstaller) or replaced (an update). Tested under qemu and in
   the compat emulator; not on a device yet.
+
+## The web page as the catalog site's device mode (design, 2026-12-20; nothing built yet)
+
+**Goal.** One front end. The catalog site (open-mpc/mpc-vst-plugins, `tools/catalog_proto/`, the main site from #1856) and this Manager's web page (`src/web_page.html`, served by `src/web.c` on :8790 and at `/openmpc/` through MPC Gateway) share one app, so a shelf, a filter, a card and a plugin page look and behave the same, and a change to the site reaches the MPC's page without a Manager release. "Device mode" is that app with the Manager's API behind its buttons: Install, Update and Remove queue changes, APPLY restarts MPC, and Installed and Updates pages show this MPC.
+
+**What the page does today (to keep).** It is one 34 KB file embedded in the binary (`web_page.h`, built from `web_page.html`). The browser, not the MPC, reads the catalog: it fetches `catalog.json` and `catalog-closed.json` from the site (CORS works, the site is static), the community counts from the signals service, and the pictures; the MPC serves `api/state` and takes `POST api/…` (queue, apply, refresh, target, thumbs, enhancements, migrate, register, default, patch) with the `X-PM: 1` header. Works for me is a link out to the site with the plugin, version and device filled in, because the service takes reports only from the site's own pages. Also on the page: the ROM / user-files upload (`api/manifest`, `ls`, `file`, `delfile`), the closed-source warning, Locations, Patches (APPLY asks, one tap on the MPC's screen confirms), progress of an apply (`apply` in `/api/state`), light and dark.
+
+### How the front end reaches the MPC's page
+
+The device cannot be reached from an https page (an https page may not call `http://<mpc>:8790`), so the page must be served by the device itself and load the shared app from the site, not the other way round.
+
+1. **Shell (in the Manager).** `GET /` serves a small page (about 2 KB) that sets `window.PM_DEVICE = {api: <this page's own path>, model, version}` and loads `https://open-mpc.github.io/device/app.js`, `app.css` and `device.js` as ordinary cross-origin scripts and styles (no CORS needed for those), with `defer`. App code fetches its data (`browse.json`, `sheets/`, `img/`) from the same site base: `app.js` gets one constant, `BASE` (empty on the site, the site's address in device mode), in front of every relative fetch and image. No `<base href>` (it would break the `#` routes).
+2. **A contract, not a copy.** The site publishes `device/device.json` = `{"api": 1, "app": "<build id>"}`. The shell asks it first; `api` is the number of the device API this Manager speaks (`/api/state` shape and the POST verbs below). Same number: load the live files. Different or unreachable: show the **built-in page**, which is today's `web_page.html` kept as is. So a Manager older than the site, no internet in the browser, or a broken site build all leave a working page, and the site can change freely as long as it keeps `api` honest. Bump `api` only when `/api/state` or a POST verb changes incompatibly; the site must keep supporting the previous number for one release of the Manager.
+3. **Trust.** The loaded script can drive the MPC (queue installs, APPLY, patches, file writes), so the site becomes part of the Manager's trust base. It already is for what is installed: the catalog names every download and its sha256, and addins and patches run as root. Writes still need the `X-PM: 1` header and no foreign origin, which a third-party site cannot send; patches that restart MPC still need the tap on the MPC's screen; closed-source installs keep the warning. Not adding a pin of the app files: that would defeat "no release needed", and the review bar for `catalog_proto/` is the catalog's. Decision for the owner below.
+4. **Not in device mode.** Sign-in, likes, Works for me, follows and the feed. The service accepts them only from the site's own pages, so on the MPC's page these controls are replaced by one link, "Open on the catalog site" (Works for me keeps its prefilled link, as today). Bookmarks and developer follows are browser-only on the site and, being per origin, would be a separate set on the device's address: hidden in device mode until a shared account store exists.
+
+### What device mode adds to the app (`device.js`, loaded only when `PM_DEVICE` is set)
+
+- **A device adapter.** Polls `api/state` (2 s while busy or applying, 15 s otherwise, as the page does) and joins it to the browse index by plugin id (`state.plugins[].id` is the catalog id). Cards and plugin pages get the Manager's state: Install, Update (installed to latest), Remove, Queued with Cancel, Installed version, "no download for this MPC" (not listed, as on the screen).
+- **Replaces the download menu** (the Gen1 / Gen2 / MPC Sample picker) with Install, since the Manager knows its own device; the device toggles in the top bar are preset from `model` and locked. Closed-source entries show the warning before the first install press (the screen's flow: `cwarn`).
+- **A "This MPC" group in the sidebar:** Installed, Updates (count badge, first when anything waits), Queue and APPLY (a bar that stays visible while anything is queued; second call restarts MPC as today, then the apply progress from `state.apply`), Locations, Patches, Settings (theme, thumbnails, Enhancements, background server). The last three are ports of the existing pages; the ROM / user-files panel moves into the plugin page of a plugin that has `user_files`.
+- **Offline.** If the browser has no internet the shell cannot load the site and the built-in page runs on the catalog the Manager cached (`api/state` already lists every plugin the MPC can use), as now.
+
+### What changes in the Manager
+
+- `src/web.c`: `GET /` serves the shell; `GET /classic` serves the built-in page; everything else stays. `api` version in `/api/state` (`"device_api": 1`).
+- A new web test: the shell, the fallback when `device.json` is unreachable or has another `api`.
+- Docs: README (Web page section), HANDOFF.
+
+### What changes on the site (mpc-vst-plugins)
+
+- `catalog_browse.py` also writes `device/` (the app, css, `device.js`, `device.json`) from the same sources, so there is one copy of `app.js`; `BASE` for the data URLs.
+- `tools/catalog_proto/device_browser_test.py`: Playwright against a fake Manager (a few lines of Python serving `api/state` and the POST verbs from recorded fixtures) for every state: not installed, installed, update available, queued, applying, failed, no download for this MPC, closed source, offline.
+
+### Phases (each ships alone)
+
+1. **Contract and shell**: `device.json`, the shell, the fallback; the loaded app shows the catalog read-only with installed marks from `api/state`. Nothing can be changed from it yet.
+2. **Install, Update, Remove, queue and APPLY** with the apply progress and the closed-source warning. After this the built-in page is no longer the default.
+3. **Installed, Updates, Locations, Patches, Settings** and the user-files panel.
+4. **MPC screen**: shelf home, collections as folders, developer filter and Recommended sort (the next bullets of the plan; they read the same browse index).
+
+### Tests and what is not yet verified
+
+Offline first: the web tests (`ONLY=web`), the fake-Manager browser test, a screenshot per state at 1280 and 390 px. Device: the Live III and a Force, MPC OS 3.10.1 and 3.11, with the Manager on a track and as the background server; check APPLY with the page open, the page after a restart, the fallback with Wi-Fi off in the browser, and the page through MPC Gateway at `/openmpc/` (relative `api/` paths must keep working there). Nothing in this section has been built or run.
+
+### Decisions for the owner
+
+1. **Live site files or a snapshot in the release?** Recommended: live with the built-in page as the fallback (above). The alternative, shipping a snapshot of the app in each Manager release, gives a pinned and reviewable page but means the MPC's page lags the site until people update the Manager.
+2. **Hide per-browser features (bookmarks, developer follows) in device mode?** Recommended: yes for now.
+3. **Keep `/classic` (the built-in page) permanently** as the fallback, even after phase 3? Recommended: yes; it is small and it is the page that works with no internet.
