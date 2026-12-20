@@ -532,3 +532,20 @@ A "This MPC" group at the top of the site's sidebar: Installed, Updates (with Up
 1. **Live site files or a snapshot in the release?** Recommended: live with the built-in page as the fallback (above). The alternative, shipping a snapshot of the app in each Manager release, gives a pinned and reviewable page but means the MPC's page lags the site until people update the Manager.
 2. **Hide per-browser features (bookmarks, developer follows) in device mode?** Recommended: yes for now.
 3. **Keep `/classic` (the built-in page) permanently** as the fallback, even after phase 3? Recommended: yes; it is small and it is the page that works with no internet.
+
+## Manage and Discover tabs, and where sound packs and controller scripts go (proposal, 2026-12-20; nothing built on the MPC screen)
+
+**Split BROWSE into two tabs.** Today BROWSE holds Discover, Installed and Updates behind one filter row. The tabs become **DISCOVER** (the catalog: shelves, styles, collections, search, filters, sorts) and **MANAGE** (what is on this MPC: Updates first, then Installed, and the queue and APPLY), beside LOCATIONS, PATCHES, SETTINGS and ABOUT. The web page already has this split (sidebar groups "Manage" and "Discover", 2026-12-20, offline, `device_browser_test.py`); the screen follows it so both say the same words.
+- MANAGE opens on Updates when anything waits, else Installed. Its tab shows a count (the number of updates), and the APPLY bar and the queue count stay visible on both tabs, so pending work is never hidden by being on the other side.
+- DISCOVER keeps the status line and the drive readout; the shelf home (Picks, New this week, kinds) is its first screen.
+- Cost: one more `[tab]` in `vst/layout.conf` (screen cost, bench on the Live III first, section 11 "Build notes"), and the BROWSE page's filter row loses the Installed / Updates choices.
+
+**Sound packs and controller scripts: not in PATCHES.** PATCHES is for changes to MPC itself (scripts that rewrite or replace system files, each confirmed by a tap on the screen). Sound packs and controller scripts are catalog content that people browse, compare and update like plugins, so they belong in the same two places as plugins:
+- **DISCOVER**: Sounds and Controllers shelves (the site's planned shelves; content plan). Filters are the shelf's own: Sounds by Drum kits / Loops / Patterns / Arps / Chords / Plugin presets, Controllers by maker. Entries "need" things, as the plan says: a preset pack for a plugin shows "needs <plugin>" with one tap to add it.
+- **MANAGE**: Installed gets a kind filter (All, Instruments, Effects, MIDI, Addins, Sounds, Controllers), already in the web page's Installed page with the kinds that exist today; Updates covers every kind.
+- **PATCHES keeps what it has.** What it does contribute is machinery to reuse: the on-screen tap confirmation and the restart warning. A kind that can run code (controller scripts, trust tier "code") or restart MPC (arps and progressions need a restart) uses the same confirmation step and the same trust-tier text before the install queues; content-only kinds (drum kits, loops) do not. Launchers and device patches stay "root".
+
+**What the Manager has to learn, per kind** (so the UI above has something to call): where it installs (an expansion folder, the controller-scripts folder), whether it needs a setting on (Unverified Controller Scripts), whether it needs a restart, how it is removed without touching the user's own files, and the trust tier shown before install. Each is one entry in a kind table in the engine, beside the plugin and addin rules, and `/api/state` carries the kind, tier and needs per row (additive; the device API number stays 1 until a verb changes). Nothing is built; the content-types plan owns the formats and the decisions on them.
+
+**Open questions:** whether the Manage tab on the screen should also hold Locations (drives) since both are "this MPC"; whether controller scripts want their own screen tab when they have more than a handful of entries.
+
