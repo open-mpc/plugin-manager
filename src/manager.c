@@ -1980,6 +1980,20 @@ static void theme_save(const mgr_t *m) {   /* tmp, then rename */
 static int ntargets(const mgr_t *m) { return m->dev->vst2 == 2 && m->dev->nvdrv ? m->dev->nvdrv : m->dev->nusable; }
 static const char *target_at(const mgr_t *m, int k) { return m->dev->vst2 == 2 && m->dev->nvdrv ? m->dev->vdrv[k] : m->dev->usable[k]; }
 static const char *target_name(const mgr_t *m, int k) { return m->dev->vst2 == 2 && m->dev->nvdrv ? m->dev->vname[k] : m->dev->uname[k]; }
+/* the drive's name for the header readout, beside the INSTALL TO label: at most SHORT_NAME characters, the last one an ellipsis when
+ * it is cut, so the free space and the ▾ after it stay in view (#107: "MPC DISK · 432.7 GB" ran into the label on a Live) */
+#define SHORT_NAME 12
+static const char *short_name(const char *s, char *b, int n) {
+    int chars = 0;
+    const char *e = s;
+    while (*e && chars < SHORT_NAME) { e++; while ((*e & 0xc0) == 0x80) e++; chars++; }
+    if (!*e) { snprintf(b, n, "%s", s); return b; }
+    e = s;   /* too long: SHORT_NAME - 1 characters and "…" */
+    for (int c = 0; c < SHORT_NAME - 1; c++) { e++; while ((*e & 0xc0) == 0x80) e++; }
+    while (e > s && e[-1] == ' ') e--;
+    snprintf(b, n, "%.*s\xe2\x80\xa6", (int)(e - s), s);
+    return b;
+}
 static const char *dest(const mgr_t *m) {
     return ntargets(m) ? target_at(m, m->tsel % ntargets(m)) : m->dev->target;
 }
@@ -4635,8 +4649,9 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "net")) snprintf(b, n, "%d", !m->online);
     else if (!strcmp(key, "disk")) snprintf(b, n, "%d", (int)(m->disk_used * 10 + 0.5));   /* bar steps 0..10 */
     else if (!strcmp(key, "disk_txt")) {
+        char sn[64];
         if (ntargets(m) > 1 && m->disk_free[0])   /* more than one place to install to: name it, and the ▾ says it opens a menu */
-            snprintf(b, n, "%s \xc2\xb7 %.*s \xe2\x96\xbe", target_name(m, m->tsel % ntargets(m)),
+            snprintf(b, n, "%s \xc2\xb7 %.*s \xe2\x96\xbe", short_name(target_name(m, m->tsel % ntargets(m)), sn, sizeof sn),
                      (int)(strstr(m->disk_free, " free") ? strstr(m->disk_free, " free") - m->disk_free : (long)strlen(m->disk_free)), m->disk_free);
         else snprintf(b, n, "%s", m->disk_free[0] ? m->disk_free : " ");
     }
