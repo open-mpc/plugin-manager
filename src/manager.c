@@ -3558,8 +3558,13 @@ static void prepare(mgr_t *m, pkg_t *q) {
             if (is_addin(p) && !m->dev->addins[0]) { err = "cannot be installed: this MPC has no writable " ADDINS_DIR " for addins"; break; }
             if (!synths[0] || !safe(synths)) { err = "has no install location"; break; }
             if (is_addin(p) && p->queued == Q_INSTALL)
-                fprintf(f, "echo '-- install %s %s'\nitem '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '%s' '" WORK "/%s.zip'\n",
-                        p->id, p->latest, p->id, dq, p->latest, p->dir, synths, pkroot(p, pr, sizeof pr), p->id);
+                /* An addin release can carry an older copy of the shared installer library than the Plugin Manager app's: from before it
+                 * could edit a later-sorting LD_PRELOAD drop-in (hwremap.conf on a Force), where it then fails and rolls back (Commander 1.3.2,
+                 * Skipback 0.6.4, device 2026-12-21). The library is the same file in every release, so the newer one replaces it first. */
+                fprintf(f, "echo '-- install %s %s'\nL='" ADDINS_DIR "/pm-app/addin-lib.sh'; if [ -f \"$L\" ] && grep -q upper_of \"$L\" && ! grep -q upper_of '%s/addin-lib.sh'; then "
+                           "cp \"$L\" '%s/addin-lib.sh' && echo '   (newer addin installer library)'; fi\n"
+                           "item '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '%s' '" WORK "/%s.zip'\n",
+                        p->id, p->latest, p->dir, p->dir, p->id, dq, p->latest, p->dir, synths, pkroot(p, pr, sizeof pr), p->id);
             else if (is_addin(p))
                 fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y -n -t '%s'\n", p->id, p->id, dq, synths, synths);
             else if (p->queued == Q_INSTALL) {
