@@ -672,6 +672,80 @@ int main(int argc, char **argv) {
   for (int c = 0; c < 3; c++) { get("wsel_name"); get("mwsel_name"); get("mqpage_name"); get("qpage_name"); usleep(80000); tab_is("2", "a listing cycle while MANAGE is up changes nothing"); }
   usleep(250000); get("wsel_name"); usleep(100000); tab_is("0", "back to DISCOVER");
   get("mqpage_name"); tab_is("0", "a listing of every name (wsel, then mwsel at once) is no tab");
+  /* DISCOVER's shelf home: kind pads, New this week (a developer's same-day plugins as one tile), Picks; only what is not installed */
+  {
+    #define HFAIL(...) do { printf("FAIL: shelf home: " __VA_ARGS__); printf("\n"); exit(1); } while (0)
+    set("tab", "0"); press("home_show");
+    if (strcmp(get("home"), "1")) HFAIL("not up after home_show (home=%s)", get("home"));
+    int k1 = atoi(get("hk_n1")), k2 = atoi(get("hk_n2")), k3 = atoi(get("hk_n3"));
+    printf("SHELF HOME: kinds %d / %d / %d | %s\n", k1, k2, k3, get("hn_head"));
+    if (k1 + k2 + k3 <= 0) HFAIL("no plugins counted under the kind pads");
+    if (strncmp(get("hn_head"), "NEW THIS WEEK", 13)) HFAIL("heading: %s", get("hn_head"));
+    int batch = 0, shown = 0;
+    for (int t = 1; t <= 3; t++) {
+      char k[24], v[200];
+      snprintf(k, sizeof k, "hn%d_vis", t);
+      if (strcmp(get(k), "1")) continue;
+      shown++;
+      snprintf(k, sizeof k, "hn%d_batch", t); int is_batch = !strcmp(get(k), "1"); batch += is_batch;
+      snprintf(k, sizeof k, "hn%d_t", t); snprintf(v, sizeof v, "%s", get(k));
+      char sub[200], bd[40]; snprintf(k, sizeof k, "hn%d_s", t); snprintf(sub, sizeof sub, "%s", get(k));
+      snprintf(k, sizeof k, "hn%d_b", t); snprintf(bd, sizeof bd, "%s", get(k));
+      printf("  new %d: %s%s | %s | %s\n", t, is_batch ? "[batch] " : "", v, sub, bd);
+      if (!v[0] || v[0] == ' ' || !strstr(sub, "added") || !strstr(bd, "NEW")) HFAIL("tile %d reads '%s' / '%s' / '%s'", t, v, sub, bd);
+      if (is_batch && atoi(bd) < 2) HFAIL("batch tile %d says %s", t, bd);
+      snprintf(k, sizeof k, "hn%d_state", t);
+      if (strcmp(get(k), "1")) HFAIL("tile %d shows a plugin that is not offered for install (state %s)", t, get(k));
+    }
+    if (!shown) HFAIL("no New this week tile");
+    int picks = 0;
+    for (int t = 1; t <= 3; t++) {
+      char k[24];
+      snprintf(k, sizeof k, "hp%d_vis", t);
+      if (strcmp(get(k), "1")) continue;
+      picks++;
+      { char nm[64], by[64], ok[64]; snprintf(k, sizeof k, "hp%d_t", t); snprintf(nm, sizeof nm, "%s", get(k)); snprintf(k, sizeof k, "hp%d_s", t); snprintf(by, sizeof by, "%s", get(k));
+        snprintf(k, sizeof k, "hp%d_ok", t); snprintf(ok, sizeof ok, "%s", get(k)); printf("  pick %d: %s | %s | %s\n", t, nm, by, ok); }
+      snprintf(k, sizeof k, "hp%d_state", t);
+      if (strcmp(get(k), "1")) HFAIL("pick %d is not offered for install (state %s)", t, get(k));
+    }
+    if (!picks) HFAIL("no Picks");
+    /* a kind pad opens that kind's list; the shelf home is gone, and home_show brings it back with nothing filtered */
+    press("hk_open2");
+    if (strcmp(get("home"), "0") || strcmp(get("kind"), "2")) HFAIL("a kind pad: home=%s kind=%s", get("home"), get("kind"));
+    press("home_show");
+    if (strcmp(get("home"), "1") || strcmp(get("kind"), "0")) HFAIL("home_show left home=%s kind=%s", get("home"), get("kind"));
+    /* a batch tile opens that developer's plugins, the newest first; a single tile or a pick opens its page and BACK returns to the shelf home */
+    for (int pg = 0; !batch && pg < 12; pg++) {   /* the batch tiles sit further down: page to the first */
+      if (strcmp(get("hn_more"), "1")) break;
+      press("hn_next"); usleep(300000);
+      for (int t = 1; t <= 3; t++) { char k[24]; snprintf(k, sizeof k, "hn%d_batch", t); if (!strcmp(get(k), "1")) batch = 1; }
+    }
+    if (!batch) HFAIL("no batch tile among %s", get("hn_pg"));
+    printf("  tiles page %s, hn_less=%s\n", get("hn_pg"), get("hn_less"));
+    if (strcmp(get("hn_less"), "1")) HFAIL("previous is not offered on page %s", get("hn_pg"));
+    {
+      int t = 1;
+      for (; t <= 3; t++) { char k[24]; snprintf(k, sizeof k, "hn%d_batch", t); if (!strcmp(get(k), "1")) break; }
+      char k[24], who[64]; snprintf(k, sizeof k, "hn%d_t", t); snprintf(who, sizeof who, "%s", get(k));
+      snprintf(k, sizeof k, "hn_open%d", t); press(k);
+      if (strcmp(get("home"), "0") || strcmp(get("sort"), "1") || strcmp(get("r1_vis"), "1")) HFAIL("a batch tile: home=%s sort=%s r1_vis=%s", get("home"), get("sort"), get("r1_vis"));
+      printf("  batch tile opened %s's list: %s\n", who, get("summary"));
+      press("home_show");
+    }
+    press("hp_open1");
+    if (strcmp(get("view"), "1")) HFAIL("a pick did not open its page");
+    press("d_back");
+    if (strcmp(get("home"), "1")) HFAIL("BACK from a pick's page did not return to the shelf home");
+    /* a search, the A-Z menu and the filters take the list; nothing hides the shelves again by itself */
+    press("search_btn"); if (strcmp(get("home"), "0")) HFAIL("search left the shelf home up");
+    set("k_done", "1"); press("home_show");
+    press("hn_all"); if (strcmp(get("home"), "0") || strcmp(get("sort"), "1")) HFAIL("see all new: home=%s sort=%s", get("home"), get("sort"));
+    press("home_show"); set("sort", "0");
+    /* MANAGE and back: the shelf home again */
+    press("hk_open1"); set("tab", "1"); get("mwsel_name"); usleep(400000); get("wsel_name"); usleep(100000); set("tab", "0");
+    printf("  shelf home: ok\n");
+  }
   set("tab", "0"); set("kind", "2"); printf("EFFECTS\n"); cards(); set("kind", "0");
   printf("INSTALLED: menu on card 1 (if any), then DISCOVER (instruments): queue card 2 and UPDATE ALL\n");
   /* INSTRUMENTS only: on the live catalog card 2 of ALL can be an addin, which a device with no addin folder refuses (2026-11-13: a

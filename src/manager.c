@@ -111,6 +111,8 @@ typedef struct {
     char alltags[200];    /* every tag, as "|a|b|" (tag search, the detail view's tag buttons) */
     char date[12], cpu_pct[12], whatsnew[480];   /* the latest version's release date, CPU p99, What's new */
     char updated[12], first[12];   /* last release (catalog "updated"), first release: the sort orders */
+    char added[12];    /* the day it joined the catalog ("added"): DISCOVER's New this week */
+    int featured;      /* the catalog's "featured": DISCOVER's Picks come first */
     int downloads, nver, wn_kind;   /* wn_kind: 1 notes, 2 "First release."/"No release notes." */
     char *notes, *about;  /* while parsing only: the chosen version's release notes and manifest "about" */
     char *vnotes, *vabout;   /* while parsing only: the same for the version being read */
@@ -172,6 +174,8 @@ typedef struct {
     int kb;                       /* the search keyboard is open */
     char q[28];                   /* the search (typed on the drawn keyboard), "" none */
     int view;                     /* the skin tab up: 0 DISCOVER, 1 MANAGE (tab_shown) */
+    int hn_off;                   /* New this week: the first tile shown (3 a page) */
+    int home;                     /* DISCOVER shows its shelf home (kinds, New this week, Picks) until a filter, a search or a sort is chosen */
     long long discover_ms, manage_ms;   /* when wsel/qpage's name, and mwsel/mqpage's, was last asked (tab_shown) */
     int disc_pend;                /* DISCOVER's name was asked and no MANAGE name has followed yet: the tab is not settled */
     int tab, kindf;               /* 0 discover, 1 installed, 2 updates; 0 all, 1 instruments, 2 effects, 3 addins */
@@ -600,6 +604,8 @@ static const char *pkg_member(const char *k, const char *v, void *ud) {
     }
     if (!strcmp(k, "downloads") && *v >= '0' && *v <= '9') { x->downloads = atoi(v); return NULL; }
     if (!strcmp(k, "updated") && *v == '"') return jstr(v, x->updated, sizeof x->updated);
+    if (!strcmp(k, "added") && *v == '"') return jstr(v, x->added, sizeof x->added);
+    if (!strcmp(k, "featured")) { x->featured = !strncmp(v, "true", 4); return NULL; }
     if (!strcmp(k, "tags") && *v == '[') {   /* the first two, for the meta line */
         const char *q = ws(v + 1);
         for (int c = 0; q && *q == '"'; c++) {
@@ -4180,6 +4186,7 @@ static void *mgr_create(const char *data_dir) {
     pthread_once(&web_mu_once, web_mu_init);
     pthread_cond_init(&m->cv, NULL);
     m->rows = ROWS_DEFAULT;
+    m->home = 1;
     m->sel = m->menu = -1;
     m->online = 1;
     snprintf(m->status, sizeof m->status, "Starting\xe2\x80\xa6");
@@ -4346,6 +4353,7 @@ static void tab_apply(mgr_t *m, int manage) {   /* m->mu held */
     int tab = m->tab;
     if (!manage) tab = 0;   /* DISCOVER has no switch */
     else if (!m->view || !tab) tab = count_updates(m) ? 2 : 1;
+    if (!manage && m->view) m->home = 1;   /* coming back to DISCOVER: its shelf home */
     m->view = manage;
     if (tab != m->tab) {
         m->tab = tab;
@@ -4376,6 +4384,179 @@ static void tab_shown(mgr_t *m, int manage) {
         m->manage_ms = now;
     }
     pthread_mutex_unlock(&m->mu);
+}
+
+/* ---- DISCOVER's shelf home (DESIGN.md, "Shelf home"): kind pads, New this week, Picks. What it lists is not on this MPC yet. ---- */
+enum { HOME_DAYS = 7, HOME_TILES = 3, HOME_MAXT = 200 };
+typedef struct { int lead, n, day; } htile_t;   /* a developer's plugins added on one day, lead = the most downloaded; n = 1: just that plugin */
+
+static int day_of(const char *iso) {   /* days since 1970-01-01 of "YYYY-MM-DD", -1 when it is not a date */
+    int y, mo, d;
+    if (sscanf(iso, "%d-%d-%d", &y, &mo, &d) != 3 || y < 1970 || y > 2200 || mo < 1 || mo > 12 || d < 1 || d > 31) return -1;
+    y -= mo <= 2;
+    int era = y / 400, yoe = y - era * 400, doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+static int shelf_on(const mgr_t *m) {   /* the shelf home is up: DISCOVER with nothing chosen yet */
+    return m->tab == 0 && m->home && !m->detail[0] && !m->kb && !m->kindf && !m->srcf && !m->azf && !m->q[0] && !m->tag[0];
+}
+
+static int home_ok(const mgr_t *m, const pkg_t *p) {   /* a plugin the shelves may offer */
+    return p->url[0] && !installed(p) && strncmp(p->id, "local-", 6) && !hidden_here(m, p);
+}
+
+/* New this week: what joined the catalog in the 7 days up to the newest "added" day, a developer's same-day plugins as one tile
+ * (OpenMPC PR review, 2026-12-21), newest day first and the bigger batch first, and no more than two tiles in a row from one developer
+ * (the site's spread()). *total counts the plugins; *top is the newest day. Returns the tiles. */
+static int home_new(const mgr_t *m, htile_t *t, int *total, int *top) {
+    int n = 0, newest = -1;
+    *total = 0;
+    for (int i = 0; i < m->npkg; i++) { int d = m->pkg[i].url[0] ? day_of(m->pkg[i].added) : -1; if (d > newest) newest = d; }
+    *top = newest;
+    if (newest < 0) return 0;
+    for (int i = 0; i < m->npkg; i++) {
+        const pkg_t *p = &m->pkg[i];
+        int d = day_of(p->added);
+        if (d < 0 || newest - d > HOME_DAYS || !home_ok(m, p)) continue;
+        (*total)++;
+        int k = 0;
+        while (k < n && !(t[k].day == d && !strcmp(m->pkg[t[k].lead].author, p->author))) k++;
+        if (k == n) { if (n == HOME_MAXT) continue; t[n++] = (htile_t){i, 0, d}; }
+        t[k].n++;
+        if (p->downloads > m->pkg[t[k].lead].downloads) t[k].lead = i;
+    }
+    for (int a = 1; a < n; a++)   /* newest day, bigger batch, then name */
+        for (int b = a; b > 0; b--) {
+            const htile_t *x = &t[b], *y = &t[b - 1];
+            int c = x->day != y->day ? y->day - x->day : x->n != y->n ? y->n - x->n : strcasecmp(m->pkg[x->lead].name, m->pkg[y->lead].name);
+            if (c >= 0) break;
+            htile_t tmp = t[b]; t[b] = t[b - 1]; t[b - 1] = tmp;
+        }
+    htile_t o[HOME_MAXT];
+    char used[HOME_MAXT] = {0};
+    for (int k = 0; k < n; k++) {
+        const char *a = k > 1 ? m->pkg[o[k - 1].lead].author : NULL;
+        int twice = a && !strcmp(a, m->pkg[o[k - 2].lead].author), pick = -1;
+        for (int j = 0; j < n && pick < 0; j++)
+            if (!used[j] && (!twice || strcmp(m->pkg[t[j].lead].author, a))) pick = j;
+        for (int j = 0; j < n && pick < 0; j++) if (!used[j]) pick = j;
+        used[pick] = 1;
+        o[k] = t[pick];
+    }
+    memcpy(t, o, (size_t)n * sizeof *t);
+    return n;
+}
+
+/* Picks: the catalog's featured plugins first, else those tested on a device, then the most downloaded; one per developer. */
+static int home_picks(const mgr_t *m, int *out, int cap) {
+    long long sc[8];
+    int n = 0;
+    if (cap > 8) cap = 8;
+    for (int i = 0; i < m->npkg; i++) {
+        const pkg_t *p = &m->pkg[i];
+        if (!home_ok(m, p)) continue;
+        long long s = ((long long)(p->featured * 2 + (p->tested[0] != 0)) << 32) + p->downloads;
+        int k = n;
+        while (k > 0 && sc[k - 1] < s) k--;
+        if (k >= cap) continue;
+        for (int j = 0; j < n; j++) if (!strcmp(m->pkg[out[j]].author, p->author) && sc[j] >= s) k = cap;   /* a better pick of theirs is in */
+        if (k >= cap) continue;
+        if (n < cap) n++;
+        for (int j = n - 1; j > k; j--) { out[j] = out[j - 1]; sc[j] = sc[j - 1]; }
+        out[k] = i; sc[k] = s;
+        for (int j = k + 1; j < n; j++)   /* it replaces a lesser pick of the same developer */
+            if (!strcmp(m->pkg[out[j]].author, p->author)) { for (int q = j; q + 1 < n; q++) { out[q] = out[q + 1]; sc[q] = sc[q + 1]; } n--; break; }
+    }
+    return n;
+}
+
+static void home_when(int day, int top, const char *iso, char *b, int n) {   /* "today", "yesterday", else "15 Dec" */
+    if (day == top) snprintf(b, n, "today");
+    else if (day == top - 1) snprintf(b, n, "yesterday");
+    else short_date(iso, b, n);
+}
+
+/* hk_n<1-3>: the kinds' counts; home; hn_head; hn<1-3>_vis/batch/t/s/b/shot; hp<1-3>_vis/t/s/ok/shot/state. Returns 0 for a key that is not its own. */
+static int home_field(const mgr_t *m, const char *key, char *b, int n) {
+    if (!strcmp(key, "home")) { snprintf(b, n, "%d", shelf_on(m)); return 1; }
+    if (strncmp(key, "hk_n", 4) && strncmp(key, "hn", 2) && strncmp(key, "hp", 2)) return 0;
+    if (!strncmp(key, "hk_n", 4) && key[4] >= '1' && key[4] <= '3' && !key[5]) {
+        int c = 0;
+        for (int i = 0; i < m->npkg; i++) {
+            const pkg_t *p = &m->pkg[i];
+            if (!home_ok(m, p)) continue;
+            int k = is_addin(p) ? 3 : !strcmp(p->kind, "effect") ? 2 : !strcmp(p->kind, "instrument") ? 1 : 0;
+            if (k == key[4] - '0') c++;
+        }
+        snprintf(b, n, "%d", c);
+        return 1;
+    }
+    htile_t t[HOME_MAXT];
+    int total, top, nt;
+    if (!strcmp(key, "hn_head")) {
+        nt = home_new(m, t, &total, &top);
+        snprintf(b, n, "NEW THIS WEEK  \xc2\xb7  %d plugin%s", total, total == 1 ? "" : "s");
+        return 1;
+    }
+    if (!strcmp(key, "hn_pg") || !strcmp(key, "hn_more") || !strcmp(key, "hn_less")) {   /* the tiles' page "2/7", and whether next / previous do anything */
+        nt = home_new(m, t, &total, &top);
+        int pages = (nt + HOME_TILES - 1) / HOME_TILES, pg = m->hn_off / HOME_TILES;
+        if (key[3] == 'p') snprintf(b, n, "%d/%d", pages ? pg + 1 : 0, pages);
+        else snprintf(b, n, "%d", key[3] == 'm' ? pg + 1 < pages : pg > 0);
+        return 1;
+    }
+    if (key[0] == 'h' && key[1] == 'n' && key[2] >= '1' && key[2] <= '0' + HOME_TILES && key[3] == '_') {
+        int k = key[2] - '1' + (m->hn_off < 0 ? 0 : m->hn_off);
+        nt = home_new(m, t, &total, &top);
+        const char *f = key + 4;
+        if (k >= nt) { snprintf(b, n, "%s", !strcmp(f, "vis") || !strcmp(f, "batch") || !strcmp(f, "shot") ? "0" : " "); return 1; }
+        const pkg_t *p = &m->pkg[t[k].lead];
+        char when[16];
+        home_when(t[k].day, top, p->added, when, sizeof when);
+        if (!strcmp(f, "vis")) snprintf(b, n, "1");
+        else if (!strcmp(f, "batch")) snprintf(b, n, "%d", t[k].n > 1);
+        else if (!strcmp(f, "t")) snprintf(b, n, "%s", t[k].n > 1 ? p->author : p->name);
+        else if (!strcmp(f, "s")) {
+            if (t[k].n > 1) snprintf(b, n, "%d added %s", t[k].n, when);
+            else snprintf(b, n, "by %s \xc2\xb7 added %s", p->author, when);
+        } else if (!strcmp(f, "b")) {
+            if (t[k].n > 1) snprintf(b, n, "%d NEW", t[k].n); else snprintf(b, n, "NEW");
+        } else if (!strcmp(f, "shot")) snprintf(b, n, "%d", shot(p->id));
+        else if (!strcmp(f, "state")) card_field(m, t[k].lead, "state", b, n);
+        else snprintf(b, n, " ");
+        return 1;
+    }
+    if (key[0] == 'h' && key[1] == 'p' && key[2] >= '1' && key[2] <= '0' + HOME_TILES && key[3] == '_') {
+        int pk[8], np = home_picks(m, pk, HOME_TILES), k = key[2] - '1';
+        const char *f = key + 4;
+        if (k >= np) { snprintf(b, n, "%s", !strcmp(f, "vis") || !strcmp(f, "shot") ? "0" : " "); return 1; }
+        const pkg_t *p = &m->pkg[pk[k]];
+        if (!strcmp(f, "vis")) snprintf(b, n, "1");
+        else if (!strcmp(f, "t")) snprintf(b, n, "%s", p->name);
+        else if (!strcmp(f, "s")) snprintf(b, n, "by %s", p->author);
+        else if (!strcmp(f, "ok")) snprintf(b, n, "%s", p->tested[0] ? p->tested : " ");
+        else if (!strcmp(f, "shot")) snprintf(b, n, "%d", shot(p->id));
+        else if (!strcmp(f, "state")) card_field(m, pk[k], "state", b, n);
+        else snprintf(b, n, " ");
+        return 1;
+    }
+    (void)nt;
+    return 0;
+}
+
+static void home_reset(mgr_t *m) {   /* back to the shelf home: nothing filtered, searched or open */
+    m->kindf = m->srcf = 0;
+    m->azf = 0;
+    m->q[0] = m->tag[0] = 0;
+    m->kb = 0;
+    m->detail[0] = 0;
+    m->menu = -1;
+    m->menu_open = 0;
+    m->page = 0;
+    m->wsel = m->wsel_on = m->wsel_half = 0;
+    m->home = 1;
+    m->hn_off = 0;
 }
 
 static void mgr_set_param(void *inst, const char *key, const char *val) {
@@ -4442,6 +4623,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         }
     } else if (v >= 0.5 && !strcmp(key, "search_btn")) {   /* the header's search button or search chip: type */
         m->kb = 1;
+        m->home = 0;
         m->azf = 0;
         m->menu_open = 0;
         m->detail[0] = 0;
@@ -4504,6 +4686,43 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->menu = -1;
         m->menu_open = 0;
         m->detail[0] = 0;
+    } else if (v >= 0.5 && (!strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) ||
+                            !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev"))) {   /* the shelf home's taps */
+        if (!strcmp(key, "home_show")) home_reset(m);
+        else if (!m->loaded || busy) {}
+        else if (!strcmp(key, "hn_next") || !strcmp(key, "hn_prev")) {   /* New this week: the next three tiles, or the three before */
+            htile_t t[HOME_MAXT];
+            int total, top, nt = home_new(m, t, &total, &top);
+            if (key[3] == 'n' && m->hn_off + HOME_TILES < nt) m->hn_off += HOME_TILES;
+            else if (key[3] == 'p' && m->hn_off >= HOME_TILES) m->hn_off -= HOME_TILES;
+        }
+        else if (!strncmp(key, "hk_open", 7) && key[7] >= '1' && key[7] <= '3') {   /* a kind pad: that kind's list */
+            m->kindf = key[7] - '0';
+            m->home = 0;
+            m->page = 0;
+        } else if (!strcmp(key, "hn_all") || !strcmp(key, "home_all")) {   /* every plugin, the newest first for New this week */
+            m->sort = !strcmp(key, "hn_all") ? 1 : m->sort;
+            m->home = 0;
+            m->page = 0;
+        } else if (!strncmp(key, "hn_open", 7) && key[7] >= '1' && key[7] <= '0' + HOME_TILES) {
+            htile_t t[HOME_MAXT];
+            int total, top, nt = home_new(m, t, &total, &top), k = key[7] - '1' + m->hn_off;
+            if (k < nt && t[k].n > 1) {   /* a batch: that developer's plugins, the newest first */
+                snprintf(m->q, sizeof m->q, "%s", m->pkg[t[k].lead].author);
+                m->sort = 1;
+                m->home = 0;
+                m->page = 0;
+            } else if (k < nt) {
+                m->sel = t[k].lead;
+                snprintf(m->detail, sizeof m->detail, "%s", m->pkg[t[k].lead].id);
+            }
+        } else if (key[2] == '_' && key[1] == 'p' && key[0] == 'h') {   /* hp_open<k> / hp_act<k> */
+            int pk[8], np = home_picks(m, pk, HOME_TILES), k = key[strlen(key) - 1] - '1';
+            if (k >= 0 && k < np) {
+                if (!strncmp(key, "hp_act", 6)) act(m, pk[k], "act");
+                else { m->sel = pk[k]; snprintf(m->detail, sizeof m->detail, "%s", m->pkg[pk[k]].id); }
+            }
+        }
     } else if (!strcmp(key, "tab") || !strcmp(key, "kind") || !strcmp(key, "sort")) {   /* option params: the index as a number
                                                                                        * (and how the host restores them) */
         int o = (int)(v + 0.5);
@@ -4528,6 +4747,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     else if (!strncmp(key, "az_pick", 7) && atoi(key + 7) >= 1 && atoi(key + 7) <= 28 && m->menu_open == 4) {   /* '#', A to Z, then ALL */
         int k = atoi(key + 7) - 1;
         m->azf = k == 27 ? 0 : k == 0 ? '#' : 'A' + k - 1;
+        m->home = 0;
         m->menu_open = 0;
         m->menu = -1;
         m->page = 0;
@@ -4538,6 +4758,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (!strcmp(key, "src_btn")) m->menu_open = 5;
     else if (!strncmp(key, "src_pick", 8) && key[8] >= '1' && key[8] <= '3' && m->menu_open == 5) {
         m->srcf = key[8] - '1';
+        m->home = 0;
         m->menu_open = 0;
         m->page = 0;
         m->menu = -1;
@@ -4546,6 +4767,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9] >= '1' && key[9] <= '4' &&
                m->menu_open == (key[0] == 'k' ? 1 : 2)) {   /* a row of the open menu */
         if (key[0] == 'k') m->kindf = key[9] - '1'; else m->sort = key[9] - '1';
+        m->home = 0;
         m->menu_open = 0;
         m->page = 0;
         m->menu = -1;
@@ -4892,6 +5114,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     } else if (key[0] == 'r' && key[1] >= '1' && key[1] <= '0' + m->rows && key[2] == '_') {
         int k = m->page * m->rows + key[1] - '1';
         card_field(m, k < nv && d < 0 ? idx[k] : -1, key + 3, b, n);
+    } else if (home_field(m, key, b, n)) {
     } else if (!strcmp(key, "view")) snprintf(b, n, "%d", d >= 0);
     else if (!strcmp(key, "confirm")) snprintf(b, n, "%d", m->confirm && m->ready && !busy);
     else if (!strcmp(key, "theme_can")) snprintf(b, n, "%d", m->theme_can);
@@ -5005,6 +5228,8 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "src_btn") || (!strncmp(key, "src_pick", 8) && key[8]) ||
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
+               !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) ||
+               !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");
     else ok = 0;
     pthread_mutex_unlock(&m->mu);
