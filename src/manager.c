@@ -4990,7 +4990,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "d_wn_head")) snprintf(b, n, "WHAT'S NEW IN %s", m->pkg[d].latest);
     else if (!strcmp(key, "d_tags_head")) snprintf(b, n, "%s", m->pkg[d].alltags[0] ? "TAGS  \xc2\xb7  TAP ONE TO FIND SIMILAR PLUGINS" : " ");
     else if (!strncmp(key, "d_wn", 4) && key[4] >= '1' && key[4] <= '3')
-        wrap_line(m->pkg[d].whatsnew, key[4] - '1', 3, 108, b, n);
+        wrap_line(m->pkg[d].whatsnew, key[4] - '1', 3, 96, b, n);   /* 96, not 108: a line heavy in capitals (MPC, SDK) is wider than the box and the screen wrapped it onto its neighbours */
     else if (!strncmp(key, "d_tag", 5)) {   /* d_tag<k>: the button, d_tag<k>v: shown, d_tagt<k>: its text */
         char t[40];
         int k = key[5] == 't' ? key[6] - '1' : key[5] - '1', has = k >= 0 && k < 8 && nth_tag(&m->pkg[d], k, t, sizeof t);
