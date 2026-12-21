@@ -166,9 +166,10 @@ int main(int argc, char **argv) {
     for (int t = 0; t < 3; t++) {
       char n[2] = {(char)('0' + t), 0};
       set("tab", n);
+      if (t == 0) press("home_all");   /* DISCOVER opens on its shelf home; the list is what is checked here */
       closed_cards(tabs[t]);
     }
-    set("tab", "0");
+    set("tab", "0"); press("home_all");
     if (!strcmp(what, "all")) {
       static const char *const picks[] = {"src_pick2", "src_pick3", "src_pick1"};
       for (int k = 0; k < 3; k++) {
@@ -268,6 +269,13 @@ int main(int argc, char **argv) {
     if (f) { fputs("beta-addin|fail|not enough free space on the drive of /data/mpc-addins/beta: this needs about 40 MB, 24 MB free. Nothing was changed.\n", f); fclose(f); }
     sleep(5);                                                        /* the watcher looks once a second */
     printf("ADDINROOM-RESULT status=[%s]\n", get("status"));
+    e->destroy(m); return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "watchstate")) {   /* the always-on server notices that what is installed changed behind it (an apply from the plugin on a track, an MPC restart) and refreshes by itself */
+    sleep(7);                                                          /* the idle watch takes its first look (the baseline) after 5 s */
+    system("for f in /media/az01-internal/Settings/*/MPC.settings /data/Settings/*/MPC.settings /sdcard/Settings/*/MPC.settings; do [ -f \"$f\" ] && touch \"$f\"; done");
+    sleep(13);                                                         /* a second look sees it again, then it refreshes */
+    printf("WATCH-DONE\n");
     e->destroy(m); return 0;
   }
   if (argc > 1 && !strcmp(argv[1], "afterapply")) {   /* the always-on server outlives an apply: when the apply has left its result, it shows it and drops what is done from the queue by itself */
@@ -583,7 +591,7 @@ int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "wheel")) {   /* #11: the data wheel's highlight, its press, and who owns the input */
     char hl[8];
 #define HL() (snprintf(hl, sizeof hl, "%s%s%s%s%s", get("hl1"), get("hl2"), get("hl3"), get("hl4"), get("hl5")), hl)
-    set("kind", "0");
+    set("kind", "0"); press("home_all");   /* the data wheel works on the list, not on the shelf home */
     printf("start: hl=%s wsel=%s page=%s\n", HL(), get("wsel"), get("page_txt"));
     /* wsel counts half cards (two Q-Link ticks per card) */
     set("wsel", "4"); printf("wsel 4: hl=%s wsel=%s\n", HL(), get("wsel"));
@@ -672,7 +680,7 @@ int main(int argc, char **argv) {
   for (int c = 0; c < 3; c++) { get("wsel_name"); get("mwsel_name"); get("mqpage_name"); get("qpage_name"); usleep(80000); tab_is("2", "a listing cycle while MANAGE is up changes nothing"); }
   usleep(250000); get("wsel_name"); usleep(100000); tab_is("0", "back to DISCOVER");
   get("mqpage_name"); tab_is("0", "a listing of every name (wsel, then mwsel at once) is no tab");
-  /* DISCOVER's shelf home: kind pads, New this week (a developer's same-day plugins as one tile), Picks; only what is not installed */
+  /* DISCOVER's shelf home: kind pads, New this week (a developer's plugins of the week as one tile), Picks; only what is not installed */
   {
     #define HFAIL(...) do { printf("FAIL: shelf home: " __VA_ARGS__); printf("\n"); exit(1); } while (0)
     set("tab", "0"); press("home_show");
@@ -680,6 +688,34 @@ int main(int argc, char **argv) {
     int k1 = atoi(get("hk_n1")), k2 = atoi(get("hk_n2")), k3 = atoi(get("hk_n3"));
     printf("SHELF HOME: kinds %d / %d / %d | %s\n", k1, k2, k3, get("hn_head"));
     if (k1 + k2 + k3 <= 0) HFAIL("no plugins counted under the kind pads");
+    {   /* MIDI (role midi) and the STYLE menu */
+      int k4 = atoi(get("hk_n4")), k5 = atoi(get("hk_n5"));
+      printf("SHELF KINDS: midi %d, apps %d\n", k4, k5);
+      if (k5 != 0) HFAIL("apps count %d before device apps are read", k5);
+      if (strcmp(get("style_show"), "0")) HFAIL("STYLE offered on the shelf home (style_show='%s' kind=%s)", get("style_show"), get("kind"));
+      press("hk_open1");
+      if (strcmp(get("kind"), "1") || strcmp(get("style_show"), "1")) HFAIL("pad 1: kind %s, style_show %s", get("kind"), get("style_show"));
+      int ns = atoi(get("style_n")), tot = atoi(get("style_cnt1")), sum = 0;
+      if (ns < 2 || strcmp(get("style_name1"), "All styles") || tot <= 0) HFAIL("STYLE rows %d, first '%s' (%d)", ns, get("style_name1"), tot);
+      for (int j = 2; j <= ns; j++) { char k[24]; snprintf(k, sizeof k, "style_cnt%d", j); sum += atoi(get(k)); }
+      if (sum != tot) HFAIL("style counts add up to %d, All says %d", sum, tot);
+      char want[60]; snprintf(want, sizeof want, "%s", get("style_name2")); int wc = atoi(get("style_cnt2"));
+      printf("  STYLE: %d rows, All %d, then %s %d\n", ns, tot, want, wc);
+      press("style_btn");
+      if (strcmp(get("style_open"), "1")) HFAIL("STYLE menu did not open");
+      press("style_pick2");
+      if (strcmp(get("style_open"), "0") || strcasecmp(get("style_txt"), want)) HFAIL("picked %s, chip reads '%s'", want, get("style_txt"));
+      {
+        int nv = 0; char c[40]; snprintf(c, sizeof c, "%s", get("style_cnt2"));
+        if (atoi(c) != wc) HFAIL("count of the chosen style changed to %s", c);
+      }
+      press("kind_btn"); press("kind_pick3");   /* effects: the style goes back to All */
+      if (strcmp(get("kind"), "2") || strcmp(get("style_txt"), "STYLE")) HFAIL("kind change kept the style: kind %s chip '%s'", get("kind"), get("style_txt"));
+      press("kind_btn"); press("kind_pick5");   /* MIDI */
+      if (strcmp(get("kind"), "4")) HFAIL("MIDI row sets kind %s", get("kind"));
+      press("home_show");
+      if (strcmp(get("kind"), "0") || strcmp(get("home"), "1")) HFAIL("SHELVES left kind %s home %s", get("kind"), get("home"));
+    }
     if (strncmp(get("hn_head"), "NEW THIS WEEK", 13)) HFAIL("heading: %s", get("hn_head"));
     int batch = 0, shown = 0;
     for (int t = 1; t <= 3; t++) {
@@ -689,11 +725,15 @@ int main(int argc, char **argv) {
       shown++;
       snprintf(k, sizeof k, "hn%d_batch", t); int is_batch = !strcmp(get(k), "1"); batch += is_batch;
       snprintf(k, sizeof k, "hn%d_t", t); snprintf(v, sizeof v, "%s", get(k));
-      char sub[200], bd[40]; snprintf(k, sizeof k, "hn%d_s", t); snprintf(sub, sizeof sub, "%s", get(k));
+      char sub[200], bd[40]; snprintf(k, sizeof k, "hn%d_w", t); snprintf(sub, sizeof sub, "%s", get(k));
       snprintf(k, sizeof k, "hn%d_b", t); snprintf(bd, sizeof bd, "%s", get(k));
       printf("  new %d: %s%s | %s | %s\n", t, is_batch ? "[batch] " : "", v, sub, bd);
-      if (!v[0] || v[0] == ' ' || !strstr(sub, "added") || !strstr(bd, "NEW")) HFAIL("tile %d reads '%s' / '%s' / '%s'", t, v, sub, bd);
+      if (!v[0] || v[0] == ' ' || !(strstr(sub, "added") || strstr(sub, "latest")) || !strstr(bd, "NEW")) HFAIL("tile %d reads '%s' / '%s' / '%s'", t, v, sub, bd);
       if (is_batch && atoi(bd) < 2) HFAIL("batch tile %d says %s", t, bd);
+      snprintf(k, sizeof k, "hn%d_c", t);
+      if (strcmp(get(k), is_batch ? "SEE THEM" : "OPEN")) HFAIL("tile %d button reads '%s'", t, get(k));
+      snprintf(k, sizeof k, "hn%d_ns", t); snprintf(v, sizeof v, "hn%d_shot", t);
+      if (strcmp(get(k), !strcmp(get(v), "0") ? "1" : "0")) HFAIL("tile %d: no-screenshot flag %s with shot %s", t, get(k), get(v));
       snprintf(k, sizeof k, "hn%d_state", t);
       if (strcmp(get(k), "1")) HFAIL("tile %d shows a plugin that is not offered for install (state %s)", t, get(k));
     }
@@ -712,7 +752,17 @@ int main(int argc, char **argv) {
     if (!picks) HFAIL("no Picks");
     /* a kind pad opens that kind's list; the shelf home is gone, and home_show brings it back with nothing filtered */
     press("hk_open2");
-    if (strcmp(get("home"), "0") || strcmp(get("kind"), "2")) HFAIL("a kind pad: home=%s kind=%s", get("home"), get("kind"));
+    if (strcmp(get("home"), "2") || strcmp(get("kind"), "2")) HFAIL("a kind pad: home=%s kind=%s", get("home"), get("kind"));
+    for (int t = 1; t <= 3; t++) {   /* nothing of the shelf's tiles is shown over a list: the skin draws a tile wherever its vis / state say so */
+      char k[24];
+      const char *pre[2] = {"hn", "hp"};
+      for (int q = 0; q < 2; q++) {
+        snprintf(k, sizeof k, "%s%d_vis", pre[q], t); if (strcmp(get(k), "0")) HFAIL("%s still shown over the list", k);
+        snprintf(k, sizeof k, "%s%d_state", pre[q], t); if (strcmp(get(k), "0")) HFAIL("%s still set over the list", k);
+        snprintf(k, sizeof k, "%s%d_ns", pre[q], t); if (strcmp(get(k), "0")) HFAIL("%s still set over the list", k);
+      }
+    }
+    if (strcmp(get("hn_more"), "2") || strcmp(get("hn_less"), "2")) HFAIL("the pager arrows show over the list (%s / %s)", get("hn_more"), get("hn_less"));
     press("home_show");
     if (strcmp(get("home"), "1") || strcmp(get("kind"), "0")) HFAIL("home_show left home=%s kind=%s", get("home"), get("kind"));
     /* a batch tile opens that developer's plugins, the newest first; a single tile or a pick opens its page and BACK returns to the shelf home */
@@ -723,13 +773,13 @@ int main(int argc, char **argv) {
     }
     if (!batch) HFAIL("no batch tile among %s", get("hn_pg"));
     printf("  tiles page %s, hn_less=%s\n", get("hn_pg"), get("hn_less"));
-    if (strcmp(get("hn_less"), "1")) HFAIL("previous is not offered on page %s", get("hn_pg"));
+    if (strncmp(get("hn_pg"), "1/", 2) && strcmp(get("hn_less"), "1")) HFAIL("previous is not offered on page %s", get("hn_pg"));   /* a developer's week is one tile: the first batch can be on page 1 */
     {
       int t = 1;
       for (; t <= 3; t++) { char k[24]; snprintf(k, sizeof k, "hn%d_batch", t); if (!strcmp(get(k), "1")) break; }
       char k[24], who[64]; snprintf(k, sizeof k, "hn%d_t", t); snprintf(who, sizeof who, "%s", get(k));
       snprintf(k, sizeof k, "hn_open%d", t); press(k);
-      if (strcmp(get("home"), "0") || strcmp(get("sort"), "1") || strcmp(get("r1_vis"), "1")) HFAIL("a batch tile: home=%s sort=%s r1_vis=%s", get("home"), get("sort"), get("r1_vis"));
+      if (strcmp(get("home"), "2") || strcmp(get("sort"), "1") || strcmp(get("r1_vis"), "1")) HFAIL("a batch tile: home=%s sort=%s r1_vis=%s", get("home"), get("sort"), get("r1_vis"));
       printf("  batch tile opened %s's list: %s\n", who, get("summary"));
       press("home_show");
     }
@@ -738,9 +788,9 @@ int main(int argc, char **argv) {
     press("d_back");
     if (strcmp(get("home"), "1")) HFAIL("BACK from a pick's page did not return to the shelf home");
     /* a search, the A-Z menu and the filters take the list; nothing hides the shelves again by itself */
-    press("search_btn"); if (strcmp(get("home"), "0")) HFAIL("search left the shelf home up");
+    press("search_btn"); if (!strcmp(get("home"), "1")) HFAIL("search left the shelf home up");
     set("k_done", "1"); press("home_show");
-    press("hn_all"); if (strcmp(get("home"), "0") || strcmp(get("sort"), "1")) HFAIL("see all new: home=%s sort=%s", get("home"), get("sort"));
+    press("hn_all"); if (strcmp(get("home"), "2") || strcmp(get("sort"), "1")) HFAIL("see all new: home=%s sort=%s", get("home"), get("sort"));
     press("home_show"); set("sort", "0");
     /* MANAGE and back: the shelf home again */
     press("hk_open1"); set("tab", "1"); get("mwsel_name"); usleep(400000); get("wsel_name"); usleep(100000); set("tab", "0");

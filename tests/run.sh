@@ -1047,6 +1047,9 @@ rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir 
 sh tests/devices/mpc-one.sh && sh tests/addins.sh
 /tmp/drive_addins afterapply > /tmp/afterapply.out 2>&1 || true
 sed -n "/^AFTER-GO/,/^AFTER-RESULT/p" /tmp/afterapply.out > /tmp/after-go.out; sed -n "/^AFTER-RESULT/,\$p" /tmp/afterapply.out > /tmp/after-result.out
+# the always-on server notices what is installed changing behind it (an apply from the plugin on a track) and refreshes by itself
+: > /tmp/openmpc-pm/manager.log; /tmp/drive_addins watchstate > /tmp/watchstate.out 2>&1 || true
+grep -q "^WATCH-DONE" /tmp/watchstate.out && grep -qF "the installed state changed outside: refreshing" /tmp/openmpc-pm/manager.log || { echo "FAIL watch: no refresh after the installed state changed outside"; cat /tmp/watchstate.out; tail -n 5 /tmp/openmpc-pm/manager.log; exit 1; }
 grep -qF "\"queued\":1," /tmp/after-go.out && ! grep -qF "Last apply" /tmp/after-go.out || { cut -c1-300 /tmp/after-go.out | tail -n 4; echo "FAIL: an old result was taken for this apply, or the item left the queue early"; exit 1; }
 grep -qF "\"status\":\"Last apply: 1 done.\"" /tmp/after-result.out || { grep -o "\"status\":\"[^\"]*\"" /tmp/after-result.out; echo "FAIL: the server did not show the result by itself"; exit 1; }
 grep -qF "\"queued\":0," /tmp/after-result.out || { grep -o "\"queued\":[0-9]*" /tmp/after-result.out; echo "FAIL: a finished item stays queued"; exit 1; }

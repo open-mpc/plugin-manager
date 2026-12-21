@@ -34,6 +34,7 @@ ICON = {   # 24x24 stroke icons, drawn at (x, y) scaled to s
     "right": '<path d="M9 5l7 7-7 7"/>',
     "nowifi": '<path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5.5 12a10 10 0 0 1 13 0"/><path d="M9 15.5a5 5 0 0 1 6 0"/><path d="M12 19h.01"/><path d="M3 3l18 18"/>',
     "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "style": '<path d="M3 12l9-9h9v9l-9 9z"/><circle cx="16.5" cy="7.5" r="1.5"/>',
     "filter": '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',
     "search": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
     "close": '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -175,6 +176,26 @@ def main():
     for name, fill, edge in (("card_off.svg", PANEL, "#222326"), ("card_on.svg", "#1d1e21", RED)):
         svg(name, 1232, 80, '<rect x="1" y="1" width="1230" height="78" rx="10" fill="%s" stroke="%s" stroke-width="2"/>' % (fill, edge)
             + '<rect x="10" y="6" width="136" height="68" rx="6" fill="#24262a" stroke="#34363b"/>')
+    # DISCOVER's shelf home (make_shelf.py places these): the labels, the kind pads, the New this week and Picks tiles, SHELVES and SEE ALL
+    svg("shelf_bg.svg", 1232, 420, text(0, 17, "BROWSE BY KIND", 14, DIM, 700, spacing=1.8)
+)
+    svg("picks_label.svg", 620, 24, text(0, 17, "PICKS", 14, DIM, 700, spacing=1.8) + text(66, 17, "featured, or the best evidence", 14, DIM, 500))
+    for nm, label, bar in (("1", "Instruments", RED), ("2", "Effects", AMBER), ("3", "Addins", PURPLE), ("4", "MIDI", GREEN)):   # four pads a row (296 wide)
+        svg("pad_%s.svg" % nm, 296, 54, '<rect x="1" y="1" width="294" height="52" rx="10" fill="%s" stroke="#222326" stroke-width="2"/>' % PANEL
+            + '<path d="M12 51H284" stroke="%s" stroke-width="4" stroke-linecap="round"/>' % bar + text(20, 35, label, 22, INK, 700))
+    svg("hit_pad.svg", 296, 54, '<rect width="296" height="54" fill="#000" fill-opacity="0"/>')
+    svg("hit_tile.svg", 400, 124, '<rect width="400" height="124" fill="#000" fill-opacity="0"/>')
+    tile = ('<rect x="1" y="1" width="398" height="122" rx="10" fill="%s" stroke="#222326" stroke-width="2"/>' % PANEL
+            + '<rect x="12" y="14" width="136" height="68" rx="6" fill="#24262a" stroke="#34363b"/>')
+    svg("tile_pick.svg", 400, 124, tile)
+    # a New this week tile with its pill and button in the one picture (a separate small picture would be baked over the page colour, not the panel)
+    svg("tile_new.svg", 400, 124, tile + '<rect x="12" y="92" width="136" height="22" rx="11" fill="%s"/>' % AMBER
+        + '<rect x="165" y="89" width="222" height="28" rx="14" fill="none" stroke="#3a3c41" stroke-width="2"/>')
+    svg("list_bg.svg", 1232, 420, '<rect width="1232" height="420" fill="%s"/>' % BG)   # the list view's backdrop: repaints what the shelf home drew
+    svg("shelves_btn.svg", 150, 44, '<rect x="1" y="1" width="148" height="42" rx="21" fill="#1d1e21" stroke="#3a3c41" stroke-width="2"/>'
+        + icon("left", 14, 10, 24, INK, 2.5) + text(46, 29, "SHELVES", 16, INK, 700, spacing=1.2))
+    svg("seeall_btn.svg", 140, 32, '<rect x="1" y="1" width="138" height="30" rx="15" fill="none" stroke="#3a3c41" stroke-width="2"/>'
+        + text(70, 22, "SEE ALL NEW", 14, INK, 700, anchor="middle", spacing=1))
     # the details (layout.conf "detail view"), over the card area and the space under it. What the details switch on
     # their own (picture, CPU and tested colours, What's new, tags) is baked over the page background, so the panel is
     # that colour too, outlined; the facts panel's labels; the picture's empty tile (d_shot "none")
@@ -229,23 +250,27 @@ def main():
     pill = lambda w: '<rect x="0.5" y="0.5" width="%d" height="43" rx="22" fill="none" stroke="#3a3c41"/>' % (w - 1)
     svg("dd_filter.svg", 200, 44, pill(200) + icon("filter", 18, 12, 20, DIM, 2) + caret(170))
     svg("dd_sort.svg", 236, 44, pill(236) + icon("updown", 16, 12, 20, DIM, 2) + text(44, 28, "Sort", 17, DIM, 400) + caret(206))
+    svg("dd_style.svg", 200, 44, pill(200) + icon("style", 18, 12, 20, DIM, 2) + caret(170))
     svg("dd_src.svg", 128, 44, pill(128) + icon("lock", 12, 13, 18, DIM, 2) + caret(106))
     svg("card_hit.svg", 530, 70, '<rect width="530" height="70" fill="#000" fill-opacity="0"/>')   # a card's title and description
     for w in (128, 200, 236):
         svg("dd_hit_%d.svg" % w, w, 44, '<rect width="%d" height="44" fill="#000" fill-opacity="0"/>' % w)
         svg("dd_open_%d.svg" % w, w, 44, '<rect x="1" y="1" width="%d" height="42" rx="21" fill="#ffffff" fill-opacity="0.06" stroke="%s" stroke-width="2"/>' % (w - 2, INK))
     def menu(name, w, title, items):
-        svg(name, w, 228, '<rect x="1" y="1" width="%d" height="226" rx="10" fill="#1d1e21" stroke="#3a3c41" stroke-width="2"/>' % (w - 2)
+        h = 44 + 46 * len(items)   # 228 for four rows
+        svg(name, w, h, '<rect x="1" y="1" width="%d" height="%d" rx="10" fill="#1d1e21" stroke="#3a3c41" stroke-width="2"/>' % (w - 2, h - 2)
             + text(22, 28, title, 12, "#7c8086", 700, spacing=1.2) + "".join(text(22, 66 + 46 * k, t, 17, INK, 600) for k, t in enumerate(items)))
         svg("menu_row_%d.svg" % (w - 14), w - 14, 46, '<rect width="%d" height="46" rx="6" fill="#ffffff" fill-opacity="0.07"/>' % (w - 14)
             + '<circle cx="%d" cy="23" r="3.5" fill="%s"/>' % (w - 34, RED))
         svg("menu_hit_%d.svg" % (w - 14), w - 14, 46, '<rect width="%d" height="46" fill="#000" fill-opacity="0"/>' % (w - 14))
-    menu("menu_kind.svg", 230, "SHOW", ("All", "Instruments", "Effects", "Addins"))
+    menu("menu_kind.svg", 230, "SHOW", ("All", "Instruments", "Effects", "Addins", "MIDI"))
     menu("menu_sort.svg", 298, "SORT BY", ("Last updated", "Newest", "Most downloaded", "Name (A\u2013Z)"))
     svg("menu_src.svg", 160, 182, '<rect x="1" y="1" width="158" height="180" rx="10" fill="#1d1e21" stroke="#3a3c41" stroke-width="2"/>'
         + text(22, 28, "SOURCE", 12, "#7c8086", 700, spacing=1.2) + "".join(text(22, 66 + 46 * k, t, 17, INK, 600) for k, t in enumerate(("All", "Open", "Closed"))))
     svg("menu_row_146.svg", 146, 46, '<rect width="146" height="46" rx="6" fill="#ffffff" fill-opacity="0.07"/><circle cx="126" cy="23" r="3.5" fill="%s"/>' % RED)
     svg("menu_hit_146.svg", 146, 46, '<rect width="146" height="46" fill="#000" fill-opacity="0"/>')
+    svg("menu_style.svg", 456, 412, '<rect x="1" y="1" width="454" height="410" rx="10" fill="#1d1e21" stroke="#3a3c41" stroke-width="2"/>'
+        + text(22, 28, "STYLE", 12, "#7c8086", 700, spacing=1.2))   # two columns of eight rows: the names and counts are live text
     menu("menu_drive.svg", 298, "INSTALL TO", ("", "", "", ""))   # the drive menu: the names and free space are live text
     svg("disk_hit.svg", 216, 40, '<rect width="216" height="40" fill="#000" fill-opacity="0"/>')   # the storage readout opens the drive menu
     letters = ["#"] + [chr(65 + i) for i in range(26)] + ["ALL"]   # the A-Z filter menu: 28 cells drawn into one panel (10 columns x 3 rows), invisible hit buttons over them

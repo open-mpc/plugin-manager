@@ -606,3 +606,24 @@ MANAGE tab spike (test build only, reverted): `[tab MANAGE]` was added after `[t
 - **Not measured:** screen cost (the bench on the Live III), the scroll position of a long list within a page (only the page number was checked), the other tabs after the change beyond opening them, a project saved and reloaded with the new skin.
 
 Two things seen on the device that are not about device mode: adding a Plugin track (which defaults to JV-880) froze the screen capture twice (MPC was alive and idle; the screen showed the Add track dialog for minutes; restarting MPC cleared it). It happened with the original skin as well as the spike skin, and not on the first try, so it is probably not the Manager; not investigated. And in the plugin list the Manager is under its manufacturer group (OpenMPC), collapsed by default.
+
+## 3.0 roadmap: the app over MPC, and how it gets tested and installed (2026-12-21, nothing built yet)
+
+Direction under review (the plugin may park at 2.6.x; a user poll decides). Until then the plugin work goes on as planned.
+
+1. **The app over a running MPC.** Force Shadow's display swap ported to Gen2: a launcher tile writes an "open" file, a small
+   in-MPC shim swaps the primary plane's frame and takes touch, the daemon draws (`page.c`). Live III probe (2026-12-21): MPC
+   makes atomic commits from one thread, ~8/s idle, flipping two 800x1280 XR24 dumb buffers on plane 34 (CRTC 82, connector 84):
+   the same model as the Force.
+2. **Screen orientation per model.** The shim draws through one transform chosen from the live plane and connector (size,
+   `rotation` property), never from a fixed table, so the MPC XL's different panel rotation is handled by data. Offline tests
+   render a test card through every orientation; each model is then checked once on hardware.
+3. **Emulator coverage (mpc-compat-tests, QEngine).** Machines today: Gen1 (MPC One, MPC X) 3.9.1 to 3.11, Gen2 3.10 to 3.11,
+   MPC Sample. They can test the install flow, the launcher tile, start-up safety and that a failed shim leaves MPC running.
+   They cannot test the display swap as on hardware: QEngine reports panel rotation as zero and preloads its own `ioctl` shim
+   (`drmatomic`) for virtio-gpu. To add: Force and XL machines if QEngine gains them, and a scenario that loads our shim beside
+   `drmatomic`. Rotation and the real panel stay hardware checks.
+4. **Install guide and helper on the website**: update both for 3.0 (the app, the launcher tile, the one MPC restart for the
+   add-in, the 3.11 Enhancements switch).
+5. **USB stick installer (3.11).** When the app is ready: a 3.11 option on the site that makes a USB stick which installs the
+   app directly (the stick's launcher or autorun runs the installer; no SSH, no plugin first).

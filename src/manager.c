@@ -100,7 +100,7 @@ typedef struct {
 #endif
 
 typedef struct {
-    char id[48], name[48], author[32], kind[16], dist[16], latest[24], url[512], sha[72];
+    char id[48], name[48], author[32], kind[16], role[12], dist[16], latest[24], url[512], sha[72];
     char style[32], tags[96], channel[16], cpu[8], tested[48];   /* the card's badges and meta line */
     char summary[720];    /* the detail view's text */
     char min_os[12];      /* the catalog's "min_os" ("3.10.1"): the author supports only that MPC OS and later (hidden on older unless installed) */
@@ -155,6 +155,7 @@ typedef struct {
     int confirm;                  /* the restart prompt is open (the second APPLY); only shown while ready */
     char cwarn[48];               /* the closed-source warning is open for this plugin's id ("" none): INSTALL queues it, CANCEL nothing */
     long long theme_t, tap_t;     /* ms of the last accepted theme press / button press (monotonic) */
+    long long wst, wst_seen;   /* the installed state's stamp (watch_stamp): last accepted, and last seen while it differed */
     long long apply_watch; time_t apply_since;   /* after an apply was launched: until when to watch for its result (monotonic ms, 0: not watching), and when it began */
     int retry_n; long long retry_at;   /* the catalog could not be reached: tries made on their own, and when the next one is due (monotonic ms, 0: none) */
     char tap_key[32];             /* the button of that press */
@@ -178,7 +179,8 @@ typedef struct {
     int home;                     /* DISCOVER shows its shelf home (kinds, New this week, Picks) until a filter, a search or a sort is chosen */
     long long discover_ms, manage_ms;   /* when wsel/qpage's name, and mwsel/mqpage's, was last asked (tab_shown) */
     int disc_pend;                /* DISCOVER's name was asked and no MANAGE name has followed yet: the tab is not settled */
-    int tab, kindf;               /* 0 discover, 1 installed, 2 updates; 0 all, 1 instruments, 2 effects, 3 addins */
+    int tab, kindf;               /* 0 discover, 1 installed, 2 updates; 0 all, 1 instruments, 2 effects, 3 addins, 4 MIDI, 5 apps */
+    char stylef[32];              /* the STYLE menu's choice within the kind ("" all) */
     int online, loaded, failed;   /* catalog reachable; ever loaded; the last APPLY failed (offer RETRY) */
     char tpick[260];              /* a drive pick that could not be saved (a full settings drive): it holds in memory until it can be */
     int sticky, status_kind;      /* status set by the worker or an action (else the queue summary); 0 ok, 1 warn, 2 error */
@@ -248,6 +250,11 @@ static void logf_(const char *fmt, ...) {
 static int is_dir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
 static int is_file(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISREG(st.st_mode); }
 static int is_addin(const pkg_t *p) { return !strcmp(p->kind, "addin"); }
+/* The kind pads and the KIND menu: 1 instruments (a MIDI tool is not one), 2 effects, 3 addins, 4 MIDI (role "midi"), 5 apps (the site's
+ * device apps: not parsed yet, so none), 0 anything else */
+static int kind_of(const pkg_t *p) {
+    return is_addin(p) ? 3 : !strcmp(p->kind, "effect") ? 2 : !strcmp(p->kind, "instrument") ? (!strcmp(p->role, "midi") ? 4 : 1) : 0;
+}
 /* the addin's folder name: its id, without the "local-" of a local zip's card (the installer refuses any other folder) */
 static const char *addin_id(const pkg_t *p) { return !strncmp(p->id, "local-", 6) ? p->id + 6 : p->id; }
 static int safe(const char *s) { return !strpbrk(s, "'\\\n`$"); }   /* fits in a single-quoted shell word */
@@ -596,6 +603,7 @@ static const char *pkg_member(const char *k, const char *v, void *ud) {
         if (!strcmp(k, "name")) return jstr(v, x->name, sizeof x->name);
         if (!strcmp(k, "author")) return jstr(v, x->author, sizeof x->author);
         if (!strcmp(k, "kind")) return jstr(v, x->kind, sizeof x->kind);
+        if (!strcmp(k, "role")) return jstr(v, x->role, sizeof x->role);   /* "midi": a MIDI tool (kind stays instrument) */
         if (!strcmp(k, "distribution")) return jstr(v, x->dist, sizeof x->dist);
         if (!strcmp(k, "latest")) return x->url[0] ? NULL : jstr(v, x->latest, sizeof x->latest);   /* after "versions": the pick stands */
         if (!strcmp(k, "style")) return jstr(v, x->style, sizeof x->style);
@@ -3735,6 +3743,18 @@ static void do_launch(mgr_t *m) {
 
 static int count_queued(const mgr_t *m);
 static int can_apply(const mgr_t *m);
+/* A stamp of what says what is installed: the Manager's own record and MPC.settings (their modification times). Another process changing either
+ * (an APPLY from the plugin on a track, while the always-on server runs) moves it. */
+static long long watch_stamp(const mgr_t *m) {
+    long long w = 0;
+    const char *f[2] = {m->dev->state, m->dev->settings};
+    for (int i = 0; i < 2; i++) {
+        struct stat st;
+        if (f[i][0] && !stat(f[i], &st)) w += (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+    }
+    return w;
+}
+
 static void *worker(void *ud) {
     mgr_t *m = ud;
     mkdir(WORK, 0755);
@@ -3747,7 +3767,23 @@ static void *worker(void *ud) {
                 if (mono_ms() > m->apply_watch) m->apply_watch = 0;
                 else if (!stat(WORK "/result", &rs) && rs.st_mtime >= m->apply_since && !apply_running()) { m->apply_watch = 0; m->job = J_REFRESH; break; }
             }
-            if (!m->retry_at && !m->apply_watch) { pthread_cond_wait(&m->cv, &m->mu); continue; }
+            if (!m->retry_at && !m->apply_watch) {
+                /* Idle: look every 5 s whether what was installed changed behind this process (the Plugin Manager on a track applied, or MPC
+                 * restarted): the always-on server kept showing plugins it had removed (Live III, 2026-12-21). Two looks in a row, so a
+                 * running apply is not read half-way. */
+                struct timespec ts;
+                clock_gettime(CLOCK_REALTIME, &ts);
+                ts.tv_sec += 5;
+                if (pthread_cond_timedwait(&m->cv, &m->mu, &ts) == ETIMEDOUT && m->job == J_NONE && !m->quit && m->loaded && !m->busy && !apply_running()) {
+                    long long w = watch_stamp(m);
+                    if (!m->wst) m->wst = w;
+                    else if (w != m->wst) {
+                        if (w == m->wst_seen) { m->wst = w; if (!m->ready && !m->confirm) m->job = J_REFRESH; logf_("the installed state changed outside: refreshing"); }
+                        m->wst_seen = w;
+                    }
+                }
+                continue;
+            }
             long long left = m->retry_at ? m->retry_at - mono_ms() : 1000;
             if (m->apply_watch && left > 1000) left = 1000;
             if (left <= 0) {   /* due: only while nothing is queued or being answered, so a retry never pulls the list from under a choice */
@@ -3893,14 +3929,13 @@ static int local_twin(const mgr_t *m, const pkg_t *p) {
     return 0;
 }
 
-static int visible_now(const mgr_t *m, int *idx) {
+static int visible_core(const mgr_t *m, int *idx, int nostyle) {   /* nostyle: ignore the STYLE choice (the menu counts what each style would show) */
     int n = 0;
     for (int i = 0; i < m->npkg; i++) {
         const pkg_t *p = &m->pkg[i];
         if (!p->url[0]) continue;
-        if (m->kindf == 1 && strcmp(p->kind, "instrument")) continue;
-        if (m->kindf == 2 && strcmp(p->kind, "effect")) continue;
-        if (m->kindf == 3 && !is_addin(p)) continue;
+        if (m->kindf && kind_of(p) != m->kindf) continue;   /* a kind with no plugin (apps) matches none */
+        if (!nostyle && m->stylef[0] && strcmp(p->style, m->stylef)) continue;
         if (m->srcf && p->closed != (m->srcf == 2)) continue;   /* OPEN / CLOSED */
         if (hidden_here(m, p)) continue;   /* made for other MPCs, or a beta with beta hidden */
         if (m->azf && name_initial(p) != m->azf) continue;
@@ -3913,6 +3948,34 @@ static int visible_now(const mgr_t *m, int *idx) {
     }
     for (int a = 1; a < n; a++)   /* insertion sort, stable; n is small */
         for (int b = a; b > 0 && sorts_before(m, idx[b], idx[b - 1]); b--) { int t = idx[b]; idx[b] = idx[b - 1]; idx[b - 1] = t; }
+    return n;
+}
+
+static int visible_now(const mgr_t *m, int *idx) { return visible_core(m, idx, 0); }
+
+/* The STYLE menu of the chosen kind: its styles with how many plugins each would list now, the biggest first. Returns how many. */
+#define STYLE_MAX 15
+static int style_list(const mgr_t *m, char names[][32], int *cnt) {
+    int n = 0;
+    if (!m->kindf) return 0;
+    int *idx = malloc(sizeof(int) * MAXPKG);
+    if (!idx) return 0;
+    int nv = visible_core(m, idx, 1);
+    for (int j = 0; j < nv; j++) {
+        const char *st = m->pkg[idx[j]].style;
+        if (!st[0]) continue;
+        int k = 0;
+        while (k < n && strcmp(names[k], st)) k++;
+        if (k == n) { if (n == STYLE_MAX) continue; snprintf(names[n], 32, "%s", st); cnt[n++] = 0; }
+        cnt[k]++;
+    }
+    free(idx);
+    for (int a = 1; a < n; a++)   /* the biggest first, then by name */
+        for (int b = a; b > 0 && (cnt[b] > cnt[b - 1] || (cnt[b] == cnt[b - 1] && strcmp(names[b], names[b - 1]) < 0)); b--) {
+            char t[32]; int c = cnt[b];
+            memcpy(t, names[b], 32); memcpy(names[b], names[b - 1], 32); memcpy(names[b - 1], t, 32);
+            cnt[b] = cnt[b - 1]; cnt[b - 1] = c;
+        }
     return n;
 }
 
@@ -4122,8 +4185,9 @@ static void spaced(const char *in, char *out, int n) {   /* catalog slugs ("fm-s
     out[k] = 0;
 }
 
+static int shelf_on(const mgr_t *m);   /* DISCOVER's shelf home is up (below, with the home functions) */
 /* a card's field (key after "rN_"), for the plugin at pkg index i (or -1: an empty card) */
-static void card_field(const mgr_t *m, int i, const char *f, char *b, int n) {
+static void card_field_any(const mgr_t *m, int i, const char *f, char *b, int n) {
     const pkg_t *p = i >= 0 ? &m->pkg[i] : NULL;
     b[0] = 0;
     if (!strcmp(f, "vis")) snprintf(b, n, "%d", p != NULL && m->loaded);
@@ -4158,6 +4222,11 @@ static void card_field(const mgr_t *m, int i, const char *f, char *b, int n) {
         else { short_date(m->sort == 1 ? p->first : p->updated, d, sizeof d); snprintf(b, n, "%s %s", m->sort == 1 ? "Released" : "Updated", d); }
     }
     else snprintf(b, n, "0");   /* the triggers */
+}
+
+/* a row's field as the list shows it: with the shelf home up the rows are empty (every row field reads as no plugin) */
+static void card_field(const mgr_t *m, int i, const char *f, char *b, int n) {
+    card_field_any(m, shelf_on(m) ? -1 : i, f, b, n);
 }
 
 static void *web_thread(void *ud);   /* web.c, included below the actions it calls */
@@ -4339,7 +4408,7 @@ static int is_button(const char *key) {
 /* The wheel moves the highlight only over the plain card list: not in the details, the keyboard, an open dropdown or card menu, the restart prompt,
  * or while the manager prepares or restarts (those own the input; a turn there changes nothing) */
 static int wheel_ok(const mgr_t *m, int busy) {
-    return m->loaded && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy;
+    return m->loaded && !shelf_on(m) && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy;
 }
 
 /* Which skin tab is up. MPC never says, but each time a tab opens it asks for the names of that tab's Q-Link params only (seen on a
@@ -4388,7 +4457,7 @@ static void tab_shown(mgr_t *m, int manage) {
 
 /* ---- DISCOVER's shelf home (DESIGN.md, "Shelf home"): kind pads, New this week, Picks. What it lists is not on this MPC yet. ---- */
 enum { HOME_DAYS = 7, HOME_TILES = 3, HOME_MAXT = 200 };
-typedef struct { int lead, n, day; } htile_t;   /* a developer's plugins added on one day, lead = the most downloaded; n = 1: just that plugin */
+typedef struct { int lead, n, day; } htile_t;   /* a developer's plugins added this week, lead = the most downloaded, day = the newest day; n = 1: just that plugin */
 
 static int day_of(const char *iso) {   /* days since 1970-01-01 of "YYYY-MM-DD", -1 when it is not a date */
     int y, mo, d;
@@ -4406,7 +4475,7 @@ static int home_ok(const mgr_t *m, const pkg_t *p) {   /* a plugin the shelves m
     return p->url[0] && !installed(p) && strncmp(p->id, "local-", 6) && !hidden_here(m, p);
 }
 
-/* New this week: what joined the catalog in the 7 days up to the newest "added" day, a developer's same-day plugins as one tile
+/* New this week: what joined the catalog in the 7 days up to the newest "added" day, a developer's plugins of the week as one tile
  * (OpenMPC PR review, 2026-12-21), newest day first and the bigger batch first, and no more than two tiles in a row from one developer
  * (the site's spread()). *total counts the plugins; *top is the newest day. Returns the tiles. */
 static int home_new(const mgr_t *m, htile_t *t, int *total, int *top) {
@@ -4421,9 +4490,10 @@ static int home_new(const mgr_t *m, htile_t *t, int *total, int *top) {
         if (d < 0 || newest - d > HOME_DAYS || !home_ok(m, p)) continue;
         (*total)++;
         int k = 0;
-        while (k < n && !(t[k].day == d && !strcmp(m->pkg[t[k].lead].author, p->author))) k++;
+        while (k < n && strcmp(m->pkg[t[k].lead].author, p->author)) k++;   /* one tile per developer for the whole week (the site's New This Week) */
         if (k == n) { if (n == HOME_MAXT) continue; t[n++] = (htile_t){i, 0, d}; }
         t[k].n++;
+        if (d > t[k].day) t[k].day = d;   /* the day of their newest plugin */
         if (p->downloads > m->pkg[t[k].lead].downloads) t[k].lead = i;
     }
     for (int a = 1; a < n; a++)   /* newest day, bigger batch, then name */
@@ -4479,15 +4549,17 @@ static void home_when(int day, int top, const char *iso, char *b, int n) {   /* 
 
 /* hk_n<1-3>: the kinds' counts; home; hn_head; hn<1-3>_vis/batch/t/s/b/shot; hp<1-3>_vis/t/s/ok/shot/state. Returns 0 for a key that is not its own. */
 static int home_field(const mgr_t *m, const char *key, char *b, int n) {
-    if (!strcmp(key, "home")) { snprintf(b, n, "%d", shelf_on(m)); return 1; }
+    if (!strcmp(key, "home")) {   /* 1: the shelf home is up; 2: DISCOVER lists plugins (a SHELVES button goes back); 0: neither */
+        snprintf(b, n, "%d", shelf_on(m) ? 1 : m->tab == 0 && m->loaded && !m->detail[0] && !m->kb ? 2 : 0);
+        return 1;
+    }
     if (strncmp(key, "hk_n", 4) && strncmp(key, "hn", 2) && strncmp(key, "hp", 2)) return 0;
-    if (!strncmp(key, "hk_n", 4) && key[4] >= '1' && key[4] <= '3' && !key[5]) {
+    if (!strncmp(key, "hk_n", 4) && key[4] >= '1' && key[4] <= '5' && !key[5]) {
         int c = 0;
         for (int i = 0; i < m->npkg; i++) {
             const pkg_t *p = &m->pkg[i];
             if (!home_ok(m, p)) continue;
-            int k = is_addin(p) ? 3 : !strcmp(p->kind, "effect") ? 2 : !strcmp(p->kind, "instrument") ? 1 : 0;
-            if (k == key[4] - '0') c++;
+            if (kind_of(p) == key[4] - '0') c++;
         }
         snprintf(b, n, "%d", c);
         return 1;
@@ -4503,6 +4575,7 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
         nt = home_new(m, t, &total, &top);
         int pages = (nt + HOME_TILES - 1) / HOME_TILES, pg = m->hn_off / HOME_TILES;
         if (key[3] == 'p') snprintf(b, n, "%d/%d", pages ? pg + 1 : 0, pages);
+        else if (!shelf_on(m)) snprintf(b, n, "2");   /* "hide": neither arrow is drawn over a list */
         else snprintf(b, n, "%d", key[3] == 'm' ? pg + 1 < pages : pg > 0);
         return 1;
     }
@@ -4510,34 +4583,49 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
         int k = key[2] - '1' + (m->hn_off < 0 ? 0 : m->hn_off);
         nt = home_new(m, t, &total, &top);
         const char *f = key + 4;
-        if (k >= nt) { snprintf(b, n, "%s", !strcmp(f, "vis") || !strcmp(f, "batch") || !strcmp(f, "shot") ? "0" : " "); return 1; }
+        if (k >= nt || !shelf_on(m)) {   /* no tile here, or the list is showing: every part of the tile is hidden */
+            snprintf(b, n, "%s", !strcmp(f, "vis") || !strcmp(f, "batch") || !strcmp(f, "kind") || !strcmp(f, "shot") || !strcmp(f, "state") || !strcmp(f, "ns") ? "0" : " ");
+            return 1;
+        }
         const pkg_t *p = &m->pkg[t[k].lead];
         char when[16];
-        home_when(t[k].day, top, p->added, when, sizeof when);
+        const char *iso = p->added;   /* the date text of the tile's newest day: a plugin of theirs added on it (the lead may be older) */
+        for (int i = 0; i < m->npkg; i++) if (!strcmp(m->pkg[i].author, p->author) && day_of(m->pkg[i].added) == t[k].day && home_ok(m, &m->pkg[i])) { iso = m->pkg[i].added; break; }
+        home_when(t[k].day, top, iso, when, sizeof when);
         if (!strcmp(f, "vis")) snprintf(b, n, "1");
+        else if (!strcmp(f, "ns")) snprintf(b, n, "%d", shot(p->id) == 0);   /* a tile with no screenshot: initials in its place */
         else if (!strcmp(f, "batch")) snprintf(b, n, "%d", t[k].n > 1);
+        else if (!strcmp(f, "kind")) snprintf(b, n, "%d", t[k].n > 1 ? 2 : 1);   /* 0 none, 1 one plugin, 2 a developer's batch */
+        else if (!strcmp(f, "c")) snprintf(b, n, "%s", t[k].n > 1 ? "SEE THEM" : "OPEN");   /* the tile's button text */
         else if (!strcmp(f, "t")) snprintf(b, n, "%s", t[k].n > 1 ? p->author : p->name);
         else if (!strcmp(f, "s")) {
-            if (t[k].n > 1) snprintf(b, n, "%d added %s", t[k].n, when);
-            else snprintf(b, n, "by %s \xc2\xb7 added %s", p->author, when);
-        } else if (!strcmp(f, "b")) {
+            if (t[k].n > 1) snprintf(b, n, "%d plugins", t[k].n);
+            else snprintf(b, n, "by %s", p->author);
+        } else if (!strcmp(f, "w")) snprintf(b, n, "%s %s", t[k].n > 1 ? "latest" : "added", when);   /* a developer's week: the newest day */
+        else if (!strcmp(f, "b")) {
             if (t[k].n > 1) snprintf(b, n, "%d NEW", t[k].n); else snprintf(b, n, "NEW");
         } else if (!strcmp(f, "shot")) snprintf(b, n, "%d", shot(p->id));
-        else if (!strcmp(f, "state")) card_field(m, t[k].lead, "state", b, n);
+        else if (!strcmp(f, "state")) card_field_any(m, t[k].lead, "state", b, n);
+        else if (!strcmp(f, "init")) card_field_any(m, t[k].lead, "init", b, n);
         else snprintf(b, n, " ");
         return 1;
     }
     if (key[0] == 'h' && key[1] == 'p' && key[2] >= '1' && key[2] <= '0' + HOME_TILES && key[3] == '_') {
         int pk[8], np = home_picks(m, pk, HOME_TILES), k = key[2] - '1';
         const char *f = key + 4;
-        if (k >= np) { snprintf(b, n, "%s", !strcmp(f, "vis") || !strcmp(f, "shot") ? "0" : " "); return 1; }
+        if (k >= np || !shelf_on(m)) {
+            snprintf(b, n, "%s", !strcmp(f, "vis") || !strcmp(f, "shot") || !strcmp(f, "state") || !strcmp(f, "ns") ? "0" : " ");
+            return 1;
+        }
         const pkg_t *p = &m->pkg[pk[k]];
         if (!strcmp(f, "vis")) snprintf(b, n, "1");
+        else if (!strcmp(f, "ns")) snprintf(b, n, "%d", shot(p->id) == 0);
         else if (!strcmp(f, "t")) snprintf(b, n, "%s", p->name);
         else if (!strcmp(f, "s")) snprintf(b, n, "by %s", p->author);
-        else if (!strcmp(f, "ok")) snprintf(b, n, "%s", p->tested[0] ? p->tested : " ");
+        else if (!strcmp(f, "ok")) { if (p->tested[0]) card_field_any(m, pk[k], "tested_txt", b, n); else snprintf(b, n, " "); }
         else if (!strcmp(f, "shot")) snprintf(b, n, "%d", shot(p->id));
-        else if (!strcmp(f, "state")) card_field(m, pk[k], "state", b, n);
+        else if (!strcmp(f, "state")) card_field_any(m, pk[k], "state", b, n);
+        else if (!strcmp(f, "init")) card_field_any(m, pk[k], "init", b, n);
         else snprintf(b, n, " ");
         return 1;
     }
@@ -4547,6 +4635,7 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
 
 static void home_reset(mgr_t *m) {   /* back to the shelf home: nothing filtered, searched or open */
     m->kindf = m->srcf = 0;
+    m->stylef[0] = 0;
     m->azf = 0;
     m->q[0] = m->tag[0] = 0;
     m->kb = 0;
@@ -4696,8 +4785,9 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
             if (key[3] == 'n' && m->hn_off + HOME_TILES < nt) m->hn_off += HOME_TILES;
             else if (key[3] == 'p' && m->hn_off >= HOME_TILES) m->hn_off -= HOME_TILES;
         }
-        else if (!strncmp(key, "hk_open", 7) && key[7] >= '1' && key[7] <= '3') {   /* a kind pad: that kind's list */
+        else if (!strncmp(key, "hk_open", 7) && key[7] >= '1' && key[7] <= '5') {   /* a kind pad: that kind's list */
             m->kindf = key[7] - '0';
+            m->stylef[0] = 0;
             m->home = 0;
             m->page = 0;
         } else if (!strcmp(key, "hn_all") || !strcmp(key, "home_all")) {   /* every plugin, the newest first for New this week */
@@ -4726,7 +4816,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (!strcmp(key, "tab") || !strcmp(key, "kind") || !strcmp(key, "sort")) {   /* option params: the index as a number
                                                                                        * (and how the host restores them) */
         int o = (int)(v + 0.5);
-        if (key[0] == 't') m->tab = o; else if (key[0] == 'k') m->kindf = o; else m->sort = o < 0 || o > 3 ? 0 : o;
+        if (key[0] == 't') m->tab = o; else if (key[0] == 'k') { if (m->kindf != o) m->stylef[0] = 0; m->kindf = o; } else m->sort = o < 0 || o > 3 ? 0 : o;
         m->page = 0;
         m->wsel = m->wsel_on = m->wsel_half = 0;
         m->menu = -1;
@@ -4756,6 +4846,16 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
                                                                          * before the menu is drawn must not close it */
         m->menu_open = key[0] == 'k' ? 1 : 2;
     } else if (!strcmp(key, "src_btn")) m->menu_open = 5;
+    else if (!strcmp(key, "style_btn")) { if (m->kindf >= 1 && m->kindf <= 4) m->menu_open = 6; }
+    else if (!strncmp(key, "style_pick", 10) && key[10] >= '1' && key[10] <= '9' && m->menu_open == 6) {   /* a row of the STYLE menu (1 is All) */
+        char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), k = atoi(key + 10);
+        if (k >= 1 && k <= ns + 1) snprintf(m->stylef, sizeof m->stylef, "%s", k == 1 ? "" : nm[k - 2]);   /* an empty row only closes the menu */
+        m->menu_open = 0;
+        m->page = 0;
+        m->menu = -1;
+        m->detail[0] = 0;
+        m->wsel = m->wsel_on = m->wsel_half = 0;
+    }
     else if (!strncmp(key, "src_pick", 8) && key[8] >= '1' && key[8] <= '3' && m->menu_open == 5) {
         m->srcf = key[8] - '1';
         m->home = 0;
@@ -4764,9 +4864,9 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->menu = -1;
         m->detail[0] = 0;
         m->wsel = m->wsel_on = m->wsel_half = 0;
-    } else if ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9] >= '1' && key[9] <= '4' &&
+    } else if ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9] >= '1' && key[9] <= (key[0] == 'k' ? '6' : '4') &&
                m->menu_open == (key[0] == 'k' ? 1 : 2)) {   /* a row of the open menu */
-        if (key[0] == 'k') m->kindf = key[9] - '1'; else m->sort = key[9] - '1';
+        if (key[0] == 'k') { if (m->kindf != key[9] - '1') m->stylef[0] = 0; m->kindf = key[9] - '1'; } else m->sort = key[9] - '1';
         m->home = 0;
         m->menu_open = 0;
         m->page = 0;
@@ -4926,12 +5026,35 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "kind_open")) snprintf(b, n, "%d", m->menu_open == 1);
     else if (!strcmp(key, "sort_open")) snprintf(b, n, "%d", m->menu_open == 2);
     else if (!strcmp(key, "src_open")) snprintf(b, n, "%d", m->menu_open == 5);
+    else if (!strncmp(key, "style_", 6) && strcmp(key, "style_btn") && strncmp(key, "style_pick", 10)) {   /* the STYLE menu: style_show, _open, _txt, _hl, _n (rows), _name<k>, _cnt<k> (row 1 is All) */
+        char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), tot = 0, k = atoi(key + (!strncmp(key, "style_name", 10) ? 10 : !strncmp(key, "style_cnt", 9) ? 9 : 6));
+        for (int j = 0; j < ns; j++) tot += ct[j];
+        const char *f = key + 6;
+        if (!strcmp(f, "show")) snprintf(b, n, "%d", m->kindf >= 1 && m->kindf <= 4 && ns > 0 && m->tab == 0 && m->loaded);
+        else if (!strcmp(f, "open")) snprintf(b, n, "%d", m->menu_open == 6);
+        else if (!strcmp(f, "n")) snprintf(b, n, "%d", ns + 1);
+        else if (!strcmp(f, "hl")) {
+            int h = 0;
+            if (m->menu_open == 6) { h = 1; for (int j = 0; j < ns; j++) if (!strcmp(nm[j], m->stylef)) h = j + 2; }
+            snprintf(b, n, "%d", h);
+        } else if (!strcmp(f, "txt")) {
+            char sp[40];
+            spaced(m->stylef, sp, sizeof sp);
+            for (char *c = sp; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
+            snprintf(b, n, "%s", m->stylef[0] ? sp : "STYLE");
+        } else if (!strncmp(f, "name", 4) && k >= 1 && k <= ns + 1) {
+            char sp[40];
+            if (k == 1) snprintf(b, n, "All styles");
+            else { spaced(nm[k - 2], sp, sizeof sp); if (sp[0] >= 'a' && sp[0] <= 'z') sp[0] -= 32; snprintf(b, n, "%s", sp); }
+        } else if (!strncmp(f, "cnt", 3) && k >= 1 && k <= ns + 1) snprintf(b, n, "%d", k == 1 ? tot : ct[k - 2]);
+        else snprintf(b, n, " ");
+    }
     else if (!strcmp(key, "src_hl")) snprintf(b, n, "%d", m->menu_open == 5 ? 1 + m->srcf : 0);
     else if (!strcmp(key, "src_txt")) snprintf(b, n, "%s", (const char *[]){"ALL", "OPEN", "CLOSED"}[m->srcf % 3]);
     else if (!strcmp(key, "cwarn")) snprintf(b, n, "%d", m->cwarn[0] != 0);
-    else if (!strcmp(key, "kind_hl")) snprintf(b, n, "%d", m->menu_open == 1 ? 1 + (m->kindf & 3) : 0);   /* the open menu's current row */
+    else if (!strcmp(key, "kind_hl")) snprintf(b, n, "%d", m->menu_open == 1 ? 1 + m->kindf : 0);   /* the open menu's current row */
     else if (!strcmp(key, "sort_hl")) snprintf(b, n, "%d", m->menu_open == 2 ? 1 + (m->sort & 3) : 0);
-    else if (!strcmp(key, "kind_txt")) snprintf(b, n, "%s", (const char *[]){"ALL", "INSTRUMENTS", "EFFECTS", "ADDINS"}[m->kindf & 3]);
+    else if (!strcmp(key, "kind_txt")) snprintf(b, n, "%s", (const char *[]){"ALL", "INSTRUMENTS", "EFFECTS", "ADDINS", "MIDI", "APPS"}[m->kindf % 6]);
     else if (!strcmp(key, "sort_txt")) snprintf(b, n, "%s", (const char *[]){"UPDATED", "NEWEST", "DOWNLOADS", "NAME"}[m->sort & 3]);
     else if (!strcmp(key, "dd")) snprintf(b, n, "%d", m->tag[0] || m->q[0] || !m->dev->problem[0]);   /* the dropdowns: not over the problem banner */
     else if (!strcmp(key, "net")) snprintf(b, n, "%d", !m->online);
@@ -5074,7 +5197,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "problem")) snprintf(b, n, "%d", m->dev->problem[0] != 0);
     else if (!strcmp(key, "problem_txt"))
         problem_words(m->dev, b, n);
-    else if (!strcmp(key, "empty")) snprintf(b, n, "%d", d >= 0 ? 0 : !m->loaded ? (m->online || m->busy == J_REFRESH ? 0 : 1) : nv == 0 ? 2 : 0);
+    else if (!strcmp(key, "empty")) snprintf(b, n, "%d", d >= 0 || shelf_on(m) ? 0 : !m->loaded ? (m->online || m->busy == J_REFRESH ? 0 : 1) : nv == 0 ? 2 : 0);
     else if (!strcmp(key, "empty_txt")) {
         int addins = 0;
         for (int i = 0; i < m->npkg; i++) addins += is_addin(&m->pkg[i]) && m->pkg[i].url[0];
@@ -5083,8 +5206,8 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                              : m->tab == 1 ? "No catalog plugins installed yet"
                              : m->kindf == 3 && !addins ? "No addins in the catalog yet" : "Everything here is already installed");
     }
-    else if (!strcmp(key, "nav_prev")) snprintf(b, n, "%d", d < 0 && m->page > 0);
-    else if (!strcmp(key, "nav_next")) snprintf(b, n, "%d", d < 0 && m->page + 1 < pages);
+    else if (!strcmp(key, "nav_prev")) snprintf(b, n, "%d", d < 0 && !shelf_on(m) && m->page > 0);
+    else if (!strcmp(key, "nav_next")) snprintf(b, n, "%d", d < 0 && !shelf_on(m) && m->page + 1 < pages);
     else if (!strcmp(key, "page_txt")) snprintf(b, n, "%d / %d", m->page + 1, pages);
     else if (!strcmp(key, "summary") && m->q[0])
         snprintf(b, n, "%d match%s for \xe2\x80\x9c%s\xe2\x80\x9d  \xc2\xb7  %d update%s available", nv, nv == 1 ? "" : "es", m->q, upd, upd == 1 ? "" : "s");
@@ -5225,7 +5348,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "d_act") || !strcmp(key, "d_more") || !strcmp(key, "d_reinstall") || !strcmp(key, "d_remove") ||
                !strcmp(key, "tag_clear") || !strcmp(key, "confirm_cancel") || !strcmp(key, "confirm_go") || !strcmp(key, "target_next") || !strcmp(key, "theme_btn") ||
                !strcmp(key, "az_btn") || !strncmp(key, "az_pick", 7) || !strcmp(key, "cwarn_cancel") || !strcmp(key, "cwarn_go") ||
-               !strcmp(key, "src_btn") || (!strncmp(key, "src_pick", 8) && key[8]) ||
+               !strcmp(key, "src_btn") || (!strncmp(key, "src_pick", 8) && key[8]) || !strcmp(key, "style_btn") || (!strncmp(key, "style_pick", 10) && key[10]) ||
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
                !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) ||

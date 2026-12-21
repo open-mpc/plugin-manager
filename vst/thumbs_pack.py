@@ -23,7 +23,7 @@ import sys
 import zipfile
 
 THEMES = ("dark", "light")
-SHOT_KEY = re.compile(r"^(r\d+_shot|d_shot)$")
+SHOT_KEY = re.compile(r"^(r\d+_shot|d_shot|h[np]\d_shot)$")
 
 
 def files(root):

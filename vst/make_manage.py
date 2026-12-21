@@ -15,7 +15,18 @@ def manage_tab(lines):
         e = lines.index("[tab DISCOVER]") if a < lines.index("[tab DISCOVER]") else lines.index("[tab LOCATIONS]")
         lines = lines[:a] + lines[e:]
     a, b = lines.index("[tab DISCOVER]"), lines.index("[tab LOCATIONS]")
-    body = [l for l in lines[a + 1:b] if not l.startswith("#")]
+    body, skip = [], None   # the shelf home (make_shelf.py) belongs to DISCOVER only: MANAGE never shows it, so its widgets are left out
+    for l in lines[a + 1:b]:
+        if skip:
+            if l.startswith(skip):
+                skip = None
+            continue
+        if l.startswith("# shelf home begin"):
+            skip = "# shelf home end"
+        elif l.startswith("# shelf backdrop begin"):
+            skip = "# shelf backdrop end"
+        elif not l.startswith("#"):
+            body.append(l)
     while body and not body[-1]:
         body.pop()
     switch = []
