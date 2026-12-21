@@ -555,4 +555,11 @@ static const char *const SHOTS[] = {
     "widez",
     "wubz",
     "yakz",
+    "isotopez",
+    "prismz",
+    "randomizer",
+    "spacez",
+    "sporez",
+    "tidez",
+    "timerizz",
 };
