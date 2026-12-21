@@ -664,9 +664,13 @@ int main(int argc, char **argv) {
   set("tab", "2"); printf("UPDATES\n"); cards();
   set("tab", "1"); printf("INSTALLED\n"); cards(); updates_first();
   /* the skin tab, told by the names MPC asks for (tab_shown) */
-  set("tab", "0"); get("wsel_name"); tab_is("0", "DISCOVER opened"); set("tab", "1"); get("qpage_name"); tab_is("0", "DISCOVER has no switch: a restored choice goes");
+  /* a DISCOVER name settles after 60 ms with no MANAGE name; a MANAGE name counts unless a DISCOVER name came within 150 ms (a listing) */
+  set("tab", "0"); get("wsel_name"); usleep(100000); tab_is("0", "DISCOVER opened"); set("tab", "1"); get("qpage_name"); usleep(100000); tab_is("0", "DISCOVER has no switch: a restored choice goes");
   usleep(300000); get("mwsel_name"); if (strcmp(get("tab"), "1") && strcmp(get("tab"), "2")) { printf("FAIL: MANAGE shows tab %s\n", get("tab")); exit(1); }
-  get("wsel_name"); press("m_inst"); tab_is("1", "MANAGE: Installed"); press("m_upd"); tab_is("2", "MANAGE: Updates"); get("wsel_name"); tab_is("0", "back to DISCOVER");
+  get("wsel_name"); press("m_inst"); tab_is("1", "MANAGE: Installed"); press("m_upd"); tab_is("2", "MANAGE: Updates");
+  /* MPC lists every name again and again while MANAGE is up (a cycle starting with wsel, device 2026-12-21): MANAGE stays */
+  for (int c = 0; c < 3; c++) { get("wsel_name"); get("mwsel_name"); get("mqpage_name"); get("qpage_name"); usleep(80000); tab_is("2", "a listing cycle while MANAGE is up changes nothing"); }
+  usleep(250000); get("wsel_name"); usleep(100000); tab_is("0", "back to DISCOVER");
   get("mqpage_name"); tab_is("0", "a listing of every name (wsel, then mwsel at once) is no tab");
   set("tab", "0"); set("kind", "2"); printf("EFFECTS\n"); cards(); set("kind", "0");
   printf("INSTALLED: menu on card 1 (if any), then DISCOVER (instruments): queue card 2 and UPDATE ALL\n");

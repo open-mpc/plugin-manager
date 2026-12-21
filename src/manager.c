@@ -172,7 +172,8 @@ typedef struct {
     int kb;                       /* the search keyboard is open */
     char q[28];                   /* the search (typed on the drawn keyboard), "" none */
     int view;                     /* the skin tab up: 0 DISCOVER, 1 MANAGE (tab_shown) */
-    long long discover_ms;        /* when wsel/qpage's name was last asked */
+    long long discover_ms, manage_ms;   /* when wsel/qpage's name, and mwsel/mqpage's, was last asked (tab_shown) */
+    int disc_pend;                /* DISCOVER's name was asked and no MANAGE name has followed yet: the tab is not settled */
     int tab, kindf;               /* 0 discover, 1 installed, 2 updates; 0 all, 1 instruments, 2 effects, 3 addins */
     int online, loaded, failed;   /* catalog reachable; ever loaded; the last APPLY failed (offer RETRY) */
     char tpick[260];              /* a drive pick that could not be saved (a full settings drive): it holds in memory until it can be */
@@ -4330,17 +4331,15 @@ static int wheel_ok(const mgr_t *m, int busy) {
 }
 
 /* Which skin tab is up. MPC never says, but each time a tab opens it asks for the names of that tab's Q-Link params only (seen on a
- * Live III, 2026-12-20): wsel/qpage on DISCOVER, their twins mwsel/mqpage on MANAGE. A listing of every name asks both at once
- * (wsel first, by index): that is no tab. Coming to MANAGE shows Updates if any wait, else Installed; DISCOVER is always discover. */
-static void tab_shown(mgr_t *m, int manage) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    long long now = (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-    pthread_mutex_lock(&m->mu);
-    if (!manage) m->discover_ms = now;
+ * Live III, 2026-12-20): wsel/qpage on DISCOVER, their twins mwsel/mqpage on MANAGE. It also lists every name again and again while a
+ * tab is up (a cycle: wsel, mwsel, ... within a few ms, then the next one; device trace 2026-12-21). A cycle's first name is wsel, which
+ * must not read as "DISCOVER opened". So a name counts as a tab opening only when the other tab's name was not asked in the last 150 ms;
+ * a DISCOVER name waits 60 ms for a MANAGE name to follow (tab_settle). Coming to MANAGE shows Updates if any wait, else Installed. */
+#define TAB_NEAR_MS 150
+#define TAB_WAIT_MS 60
+static void tab_apply(mgr_t *m, int manage) {   /* m->mu held */
     int tab = m->tab;
     if (!manage) tab = 0;   /* DISCOVER has no switch */
-    else if (now - m->discover_ms < 200) manage = m->view;   /* every name is being listed: no tab */
     else if (!m->view || !tab) tab = count_updates(m) ? 2 : 1;
     m->view = manage;
     if (tab != m->tab) {
@@ -4351,6 +4350,25 @@ static void tab_shown(mgr_t *m, int manage) {
         m->menu_open = 0;
         m->detail[0] = 0;
         m->rev++;
+    }
+}
+static void tab_settle(mgr_t *m) {   /* a DISCOVER name nothing has followed for TAB_WAIT_MS: DISCOVER was opened */
+    pthread_mutex_lock(&m->mu);
+    if (m->disc_pend && mono_ms() - m->discover_ms >= TAB_WAIT_MS) { m->disc_pend = 0; tab_apply(m, 0); }
+    pthread_mutex_unlock(&m->mu);
+}
+static void tab_shown(mgr_t *m, int manage) {
+    long long now = mono_ms();
+    pthread_mutex_lock(&m->mu);
+    if (!access(WORK "/trace", F_OK)) logf_("tab_shown manage=%d view=%d tab=%d since0=%lld since1=%lld", manage, m->view, m->tab, now - m->discover_ms, now - m->manage_ms);
+    if (!manage) {
+        if (now - m->manage_ms >= TAB_NEAR_MS) m->disc_pend = 1;   /* alone: DISCOVER, once nothing from MANAGE follows */
+        m->discover_ms = now;
+    } else {
+        int listing = now - m->discover_ms < TAB_NEAR_MS;   /* a wsel just before: every name is being listed, no tab */
+        m->disc_pend = 0;
+        if (!listing) tab_apply(m, 1);
+        m->manage_ms = now;
     }
     pthread_mutex_unlock(&m->mu);
 }
@@ -4651,6 +4669,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
 
 static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     mgr_t *m = inst;
+    tab_settle(m);
     if (!strcmp(key, "wsel_name") || !strcmp(key, "qpage_name")) { tab_shown(m, 0); return -1; }   /* -1: the usual name */
     if (!strcmp(key, "mwsel_name") || !strcmp(key, "mqpage_name")) { tab_shown(m, 1); return -1; }
     if (!strcmp(key, "mwsel")) key = "wsel";
