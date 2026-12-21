@@ -615,9 +615,13 @@ static int content_h(int H) {
     return H - P.tabbar;
 }
 
+static void announce_tab(void);
+static int announced;
+
 static void page_render(uint8_t *fb, int W, int H) {
     memset(fb, 0, (size_t)W * (size_t)H * 3);
     if (!P.ok) return;
+    if (!announced) announce_tab();   /* the tab the page opens on */
     P.frame++;
     int Hc = content_h(H);
     P.dh = Hc - P.h;
@@ -643,6 +647,17 @@ static void page_render(uint8_t *fb, int W, int H) {
     evict();
 }
 
+/* The engine learns which list a tab shows as it does from MPC: by the Q-Link param name asked (tab_shown). Also for the tab the page
+ * opens on (the first one: MANAGE), which nothing taps. */
+static void announce_tab(void) {
+    char nm[64];
+    int t = P.tab;
+    announced = 1;
+    if (!P.eng.get || t < 0 || t >= 8) return;
+    if (!strcmp(P.tabname[t], "MANAGE")) P.eng.get(P.eng.inst, "mwsel_name", nm, sizeof nm);
+    else if (!strcmp(P.tabname[t], "DISCOVER")) P.eng.get(P.eng.inst, "wsel_name", nm, sizeof nm);
+}
+
 /* A tap at x,y (page pixels): the topmost shown button there sets its parameter as MPC would. 1 if one did. */
 static int page_tap(int x, int y) {
     if (!P.ok) return 0;
@@ -650,9 +665,7 @@ static int page_tap(int x, int y) {
         int t = x / TAB_W;
         if (t < 0 || t >= P.ntabs || t >= 6 || t == P.tab) return 0;
         P.tab = t;
-        char nm[64];   /* the engine learns which list this tab shows as it does from MPC: by the Q-Link param name asked (tab_shown) */
-        if (!strcmp(P.tabname[t], "MANAGE")) P.eng.get(P.eng.inst, "mwsel_name", nm, sizeof nm);
-        else if (!strcmp(P.tabname[t], "DISCOVER")) P.eng.get(P.eng.inst, "wsel_name", nm, sizeof nm);
+        announce_tab();
         return 1;
     }
     read_state();
