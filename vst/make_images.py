@@ -83,7 +83,7 @@ def main():
         for on in (True, False):
             box = '<rect x="0.5" y="0.5" width="153" height="45" rx="6" fill="#2a2b2f" stroke="#4a4c52"/>' if on else ""
             svg("seg_%s_%s.svg" % (name, "on" if on else "off"), 154, 46,
-                box + text(77 if name == "inst" else 66, 29, label, 17, "#ffffff" if on else "#9da1a7", 700, anchor="middle", spacing=1))
+                box + text(77 if name == "inst" else 66, 29, label, 17, "#ececed" if on else "#9da1a7", 700, anchor="middle", spacing=1))
     # the LOCATIONS tab: header, footer, four row panels and the usable / not usable pills
     svg("loc_bg.svg", 1280, 628,
         '<rect width="1280" height="628" fill="%s"/>' % BG
