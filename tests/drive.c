@@ -254,6 +254,13 @@ int main(int argc, char **argv) {
     printf("ADDINROOM-RESULT status=[%s]\n", get("status"));
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "watchstate")) {   /* the always-on server notices that what is installed changed behind it (an apply from the plugin on a track, an MPC restart) and refreshes by itself */
+    sleep(7);                                                          /* the idle watch takes its first look (the baseline) after 5 s */
+    system("for f in /media/az01-internal/Settings/*/MPC.settings /data/Settings/*/MPC.settings /sdcard/Settings/*/MPC.settings; do [ -f \"$f\" ] && touch \"$f\"; done");
+    sleep(13);                                                         /* a second look sees it again, then it refreshes */
+    printf("WATCH-DONE\n");
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "afterapply")) {   /* the always-on server outlives an apply: when the apply has left its result, it shows it and drops what is done from the queue by itself */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");
     http("POST", "/api/apply", "X-PM: 1\r\n");                       /* prepare */
