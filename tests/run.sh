@@ -73,6 +73,7 @@ sh tests/devices/mpc-one.sh && sh tests/addins.sh && /tmp/drive_addins addins
 grep -E "^addin" /tmp/openmpc-pm/device.txt
 echo "-- apply.sh:"; grep -E "^(sh|echo)" /tmp/openmpc-pm/apply.sh
 grep -q "/install.sh'"'"' -y -n -t '"'"'/data/mpc-addins/beta-addin'"'"'" /tmp/openmpc-pm/apply.sh
+grep -q "grep -q upper_of .*addin-lib.sh" /tmp/openmpc-pm/apply.sh && grep -q "newer addin installer library" /tmp/openmpc-pm/apply.sh || { echo "FAIL: an addin install does not get the newer installer library"; exit 1; }
 grep -q "/data/mpc-addins/alpha-addin/uninstall.sh'"'"' -y -n -t '"'"'/data/mpc-addins/alpha-addin'"'"'" /tmp/openmpc-pm/apply.sh
 ! grep -q gamma /tmp/openmpc-pm/apply.sh
 # a removal takes its cached zips with it; once nothing is installed, no empty state file or cache folder stays
