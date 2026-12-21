@@ -23,9 +23,7 @@ rows' plates cover arts (use a button picture for labels over them); a picture c
 3. Recommended sort + likes / Works-for-me counts (public counts file, fallback downloads; 3+ reports replace the tested badge).
 4. Full `tests/run.sh`, commit, ask to push; Force armv7 build and install (ask).
 
-**3.0 direction (user may poll):** park the plugin at 2.6.x and make 3.0 an app drawn over a running MPC (Force Shadow's display
-swap). Live III probe 2026-12-21 fits that model; see DESIGN.md "3.0 roadmap" (rotation per model incl. XL, emulator limits,
-website install guide/helper, 3.11 USB stick installer). Keep building the plugin plan meanwhile.
+**3.0 direction (decided 2026-12-22):** 2.6.1 is the last Plugin Manager VST; 3.0 and later are the app only, drawn over a running MPC (Force Shadow's display swap). The VST line gets fixes only. `feature/manage-tab` (draft PR #112, local commit 786ce09, unpushed) is parked as the basis for the app: its engine work carries over, its skin work does not ship as a VST. Live III probe 2026-12-21 fits the model; see DESIGN.md "3.0 roadmap" (rotation per model incl. XL, emulator limits, website install guide/helper, 3.11 USB stick installer). The 3.0.0 release hold (memory pm-3-0-release-hold) now means the app.
 
 **Live III state:** build #7 installed (`.so` d262d07a, light theme); previous in `.old` and `openmpc_pm_g2.so.prev`;
 `/nvme/pm-pre-shelf-backup`; probe log and drop-in backup in `/data/mpc-addins/drmprobe/` (probe out of the preload list,

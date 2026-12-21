@@ -609,7 +609,7 @@ Two things seen on the device that are not about device mode: adding a Plugin tr
 
 ## 3.0 roadmap: the app over MPC, and how it gets tested and installed (2026-12-21, nothing built yet)
 
-Direction under review (the plugin may park at 2.6.x; a user poll decides). Until then the plugin work goes on as planned.
+**Decided 2026-12-22 (user): 2.6.1 is the last Plugin Manager VST. From 3.0 the Manager is the app only.** The VST line (2.6.x) gets fixes, no new features, no VST 3.0. The skin work on `feature/manage-tab` (kind pads, STYLE menu, per-developer New tiles, MANAGE/DISCOVER tabs, committed as 786ce09 and earlier) is not released as a VST: the branch stays parked as the basis for the app. The engine parts (kinds, styles, New tiles, Picks, sorts, the tests in tests/drive.c and run.sh) carry over unchanged; the screen drawing is redone for the app (`page.c`).
 
 1. **The app over a running MPC.** Force Shadow's display swap ported to Gen2: a launcher tile writes an "open" file, a small
    in-MPC shim swaps the primary plane's frame and takes touch, the daemon draws (`page.c`). Live III probe (2026-12-21): MPC
