@@ -75,7 +75,7 @@ typedef struct {
 #endif
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
-#define PM_VERSION "2.6.0"
+#define PM_VERSION "2.6.1"
 #endif
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
@@ -153,6 +153,7 @@ typedef struct {
     int confirm;                  /* the restart prompt is open (the second APPLY); only shown while ready */
     char cwarn[48];               /* the closed-source warning is open for this plugin's id ("" none): INSTALL queues it, CANCEL nothing */
     long long theme_t, tap_t;     /* ms of the last accepted theme press / button press (monotonic) */
+    long long wst, wst_seen;   /* the installed state's stamp (watch_stamp): last accepted, and last seen while it differed */
     long long apply_watch; time_t apply_since;   /* after an apply was launched: until when to watch for its result (monotonic ms, 0: not watching), and when it began */
     int retry_n; long long retry_at;   /* the catalog could not be reached: tries made on their own, and when the next one is due (monotonic ms, 0: none) */
     char tap_key[32];             /* the button of that press */
@@ -3555,8 +3556,13 @@ static void prepare(mgr_t *m, pkg_t *q) {
             if (is_addin(p) && !m->dev->addins[0]) { err = "cannot be installed: this MPC has no writable " ADDINS_DIR " for addins"; break; }
             if (!synths[0] || !safe(synths)) { err = "has no install location"; break; }
             if (is_addin(p) && p->queued == Q_INSTALL)
-                fprintf(f, "echo '-- install %s %s'\nitem '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '%s' '" WORK "/%s.zip'\n",
-                        p->id, p->latest, p->id, dq, p->latest, p->dir, synths, pkroot(p, pr, sizeof pr), p->id);
+                /* An addin release can carry an older copy of the shared installer library than the Plugin Manager app's: from before it
+                 * could edit a later-sorting LD_PRELOAD drop-in (hwremap.conf on a Force), where it then fails and rolls back (Commander 1.3.2,
+                 * Skipback 0.6.4, device 2026-12-21). The library is the same file in every release, so the newer one replaces it first. */
+                fprintf(f, "echo '-- install %s %s'\nL='" ADDINS_DIR "/pm-app/addin-lib.sh'; if [ -f \"$L\" ] && grep -q upper_of \"$L\" && ! grep -q upper_of '%s/addin-lib.sh'; then "
+                           "cp \"$L\" '%s/addin-lib.sh' && echo '   (newer addin installer library)'; fi\n"
+                           "item '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '%s' '" WORK "/%s.zip'\n",
+                        p->id, p->latest, p->dir, p->dir, p->id, dq, p->latest, p->dir, synths, pkroot(p, pr, sizeof pr), p->id);
             else if (is_addin(p))
                 fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y -n -t '%s'\n", p->id, p->id, dq, synths, synths);
             else if (p->queued == Q_INSTALL) {
@@ -3721,6 +3727,18 @@ static void do_launch(mgr_t *m) {
 
 static int count_queued(const mgr_t *m);
 static int can_apply(const mgr_t *m);
+/* A stamp of what says what is installed: the Manager's own record and MPC.settings (their modification times). Another process changing either
+ * (an APPLY from the plugin on a track, while the always-on server runs) moves it. */
+static long long watch_stamp(const mgr_t *m) {
+    long long w = 0;
+    const char *f[2] = {m->dev->state, m->dev->settings};
+    for (int i = 0; i < 2; i++) {
+        struct stat st;
+        if (f[i][0] && !stat(f[i], &st)) w += (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+    }
+    return w;
+}
+
 static void *worker(void *ud) {
     mgr_t *m = ud;
     mkdir(WORK, 0755);
@@ -3733,7 +3751,23 @@ static void *worker(void *ud) {
                 if (mono_ms() > m->apply_watch) m->apply_watch = 0;
                 else if (!stat(WORK "/result", &rs) && rs.st_mtime >= m->apply_since && !apply_running()) { m->apply_watch = 0; m->job = J_REFRESH; break; }
             }
-            if (!m->retry_at && !m->apply_watch) { pthread_cond_wait(&m->cv, &m->mu); continue; }
+            if (!m->retry_at && !m->apply_watch) {
+                /* Idle: look every 5 s whether what was installed changed behind this process (the Plugin Manager on a track applied, or MPC
+                 * restarted): the always-on server kept showing plugins it had removed (Live III, 2026-12-21). Two looks in a row, so a
+                 * running apply is not read half-way. */
+                struct timespec ts;
+                clock_gettime(CLOCK_REALTIME, &ts);
+                ts.tv_sec += 5;
+                if (pthread_cond_timedwait(&m->cv, &m->mu, &ts) == ETIMEDOUT && m->job == J_NONE && !m->quit && m->loaded && !m->busy && !apply_running()) {
+                    long long w = watch_stamp(m);
+                    if (!m->wst) m->wst = w;
+                    else if (w != m->wst) {
+                        if (w == m->wst_seen) { m->wst = w; if (!m->ready && !m->confirm) m->job = J_REFRESH; logf_("the installed state changed outside: refreshing"); }
+                        m->wst_seen = w;
+                    }
+                }
+                continue;
+            }
             long long left = m->retry_at ? m->retry_at - mono_ms() : 1000;
             if (m->apply_watch && left > 1000) left = 1000;
             if (left <= 0) {   /* due: only while nothing is queued or being answered, so a retry never pulls the list from under a choice */
