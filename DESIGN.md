@@ -514,6 +514,7 @@ The device cannot be reached from an https page (an https page may not call `htt
 2. **Install, Update, Remove, queue and APPLY** with the apply progress and the closed-source warning. After this the built-in page is no longer the default.
 3. **Installed, Updates, Locations, Patches, Settings** and the user-files panel.
 4. **MPC screen**: shelf home, collections as folders, developer filter and Recommended sort (the next bullets of the plan; they read the same browse index).
+   Two site behaviours come with the sorts (OpenMPC PR review, 2026-12-21): **spread developers**, at most two plugins in a row from one developer on Newest, Updated and Recommended (the site's `spread()` in `tools/catalog_proto/app.js`; off for Name and Developer), and **batch tiles**, one tile ("GreasyCratez added 14") for a developer's plugins added on the same day, opening their developer list like the site's New This Week drops. Without them one batch fills the first three pages of Newest at 5 rows a page (98 of 633 entries are one developer's).
 
 ### Tests and what is not yet verified
 
