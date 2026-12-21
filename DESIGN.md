@@ -515,6 +515,7 @@ The device cannot be reached from an https page (an https page may not call `htt
 3. **Installed, Updates, Locations, Patches, Settings** and the user-files panel.
 4. **MPC screen**: shelf home, collections as folders, developer filter and Recommended sort (the next bullets of the plan; they read the same browse index).
    Two site behaviours come with the sorts (OpenMPC PR review, 2026-12-21): **spread developers**, at most two plugins in a row from one developer on Newest, Updated and Recommended (the site's `spread()` in `tools/catalog_proto/app.js`; off for Name and Developer), and **batch tiles**, one tile ("GreasyCratez added 14") for a developer's plugins added on the same day, opening their developer list like the site's New This Week drops. Without them one batch fills the first three pages of Newest at 5 rows a page (98 of 633 entries are one developer's).
+   **Shelf home (agreed from a mockup, 2026-12-21).** The first DISCOVER screen: kind pads (Instruments, Effects, MIDI, Addins, Apps; the coloured count is small), then New this week and Picks, three tiles per row. Both rows hold only plugins that are not installed on this MPC (an installed plugin lives in MANAGE); a batch tile counts its not-installed plugins and goes when none are left. Picks are the featured entries, else the best evidence (tested, Works for me). A kind pad, or a batch tile, opens the normal list with that filter; the filter row appears then.
 
 ### Tests and what is not yet verified
 
