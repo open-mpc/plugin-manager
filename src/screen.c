@@ -132,14 +132,43 @@ static int ask_in(int which, int x, int y) {   /* 0 OK (left), 1 NOT NOW (right)
     int bx = which ? SCR_W / 2 + 20 : SCR_W / 2 - 20 - ASK_BW;
     return x >= bx && x < bx + ASK_BW && y >= ASK_BY && y < ASK_BY + ASK_BH;
 }
-static void ask_draw(canvas_t *c, const char *title, const char *text, int pressed) {
+/* Left-aligned, word-wrapped lines from x, at most w wide; returns the y below the last one. */
+static int ask_para_l(canvas_t *c, const sfont_t *f, int x, int y, int w, const char *s, uint32_t col, uint32_t under) {
+    char line[512] = "";
+    const char *p = s;
+    while (*p) {
+        const char *e = p;
+        while (*e && *e != ' ') e++;
+        char t[512];
+        snprintf(t, sizeof t, "%s%s%.*s", line, *line ? " " : "", (int)(e - p), p);
+        if (*line && text_w(f, t) > w) { text(c, f, x, y, line, col, under); y += f->h * 6 / 5; snprintf(line, sizeof line, "%.*s", (int)(e - p), p); }
+        else snprintf(line, sizeof line, "%s", t);
+        p = *e ? e + 1 : e;
+    }
+    if (*line) { text(c, f, x, y, line, col, under); y += f->h * 6 / 5; }
+    return y;
+}
+/* TEXT's lines: "- Heading" is a bold line with a bullet; a plain line is its text, indented under it; "~ note" is a small centred line at the end. */
+static void ask_draw(canvas_t *c, const char *title, const char *body, int pressed) {
     rect(c, 0, 0, c->w, c->h, BG);
     rrect(c, 120, 120, SCR_W - 240, 560, 28, PANEL, BG);
-    text_c(c, &sfont_l, SCR_W / 2, 170, title, TEXT, PANEL);
+    text_c(c, &sfont_l, SCR_W / 2, 150, title, TEXT, PANEL);
     char buf[600], *save = NULL;
-    snprintf(buf, sizeof buf, "%s", text);
-    int y = 250;   /* each '|' line is word-wrapped to the card (a long line used to run off both sides of the screen) */
-    for (char *l = strtok_r(buf, "|", &save); l && y < 500; l = strtok_r(NULL, "|", &save), y += 10) y = para_c(c, &sfont_m, SCR_W / 2, y, SCR_W - 320, l, SUBTEXT, PANEL);
+    snprintf(buf, sizeof buf, "%s", body);
+    const int X = 190, IND = 38, W = SCR_W - 2 * X;
+    int y = 240;
+    for (char *l = strtok_r(buf, "|", &save); l && y < 560; l = strtok_r(NULL, "|", &save)) {
+        if (l[0] == '-' && l[1] == ' ') {
+            if (y > 240) y += 30;   /* a gap before each new group */
+            rrect(c, X + 4, y + sfont_m.h / 2 - 5, 10, 10, 5, ACCENT, PANEL);
+            text(c, &sfont_m, X + IND, y, l + 2, TEXT, PANEL);
+            y += sfont_m.h + 4;
+        } else if (l[0] == '~' && l[1] == ' ') {
+            y += 34;
+            text_c(c, &sfont_s, SCR_W / 2, y, l + 2, SUBTEXT, PANEL);
+            y += sfont_s.h;
+        } else y = ask_para_l(c, &sfont_s, X + IND, y, W - IND, l, SUBTEXT, PANEL);
+    }
     for (int b = 0; b < 2; b++) {
         int bx = b ? SCR_W / 2 + 20 : SCR_W / 2 - 20 - ASK_BW;
         uint32_t bg = !b ? (pressed == 1 ? mix(ACCENT, TEXT, 90) : ACCENT) : (pressed == 2 ? mix(TRACK, TEXT, 60) : TRACK);

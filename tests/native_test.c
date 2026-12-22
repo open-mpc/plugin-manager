@@ -73,6 +73,35 @@ int main(void) {
     v.nrow = 0; v.pages = 1; v.apply = 0; v.updates = 0;
     native_draw(&u, &n, &v, 738);
     CHECK(!has(&n, "r1_open", NULL) && !has(&n, "page_next", NULL) && !has(&n, "apply", NULL), "an empty list has no rows, paging or APPLY");
+    /* a plugin's details */
+    memset(&v, 0, sizeof v);
+    v.det = 1;
+    strcpy(v.d.id, "has-tile"); strcpy(v.d.name, "Warpline"); strcpy(v.d.by, "by CLVRKE  \xc2\xb7  Instrument  \xc2\xb7  wavetable");
+    strcpy(v.d.ver, "1.6.0"); strcpy(v.d.chan, "Stable"); strcpy(v.d.size, "3.4 MB"); strcpy(v.d.released, "4 Oct 2026"); strcpy(v.d.downloads, "212");
+    strcpy(v.d.cpu, "8%  \xc2\xb7  PASS"); v.d.cpuk = 1; strcpy(v.d.tested, "MPC Live III (Gen2)"); v.d.tested_ok = 1;
+    strcpy(v.d.summary, "A wavetable synth with a morphing oscillator, two filters and an arpeggiator that fits the MPC's Q-Links and pads. It plays warm pads, plucks and aggressive leads, and every page has its own screen on the device so nothing needs a menu.");
+    v.d.wnk = 1; strcpy(v.d.wn_head, "WHAT'S NEW IN 1.6.0"); strcpy(v.d.wn, "Arpeggiator rate sync\nBetter filter curve on low notes\nFixes a click on preset change");
+    strcpy(v.d.tags_head, "TAGS  \xc2\xb7  TAP ONE TO FIND SIMILAR PLUGINS");
+    v.d.ntags = 3; strcpy(v.d.tag[0], "wavetable"); strcpy(v.d.tag[1], "arpeggiator"); strcpy(v.d.tag[2], "pads");
+    v.d.state = 2; v.d.installed = 1;
+    strcpy(v.status, "Ready.");
+    native_draw(&u, &n, &v, 738);
+    save(&u, "/tmp/native_detail.ppm");
+    CHECK(has(&n, "d_back", "1") && has(&n, "d_act", "1") && has(&n, "d_more", "1") && has(&n, "d_tag1", "1") && has(&n, "d_tag3", "1") && !has(&n, "d_tag4", NULL), "the details' hit areas");
+    CHECK(!has(&n, "r1_open", NULL) && !has(&n, "page_next", NULL) && !has(&n, "update_all", NULL) && !has(&n, "home_show", NULL), "the details have no list parts");
+    found = 0;
+    for (int yy = 80; yy < 340 && !found; yy++) found = px(&u, 200, yy) == 0x28c85a;
+    CHECK(found, "the details' big picture is drawn");
+    for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 740 && n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1281, "details hit area %s inside the screen", n.hit[i].key);
+    v.d.state = 8;   /* its menu is open */
+    native_draw(&u, &n, &v, 738);
+    CHECK(has(&n, "d_reinstall", "1") && has(&n, "d_remove", "1") && has(&n, "d_more", "1") && !has(&n, "d_act", NULL), "the open menu: REINSTALL, REMOVE and CLOSE");
+    v.d.state = 3; native_draw(&u, &n, &v, 738);
+    CHECK(!has(&n, "d_act", NULL) && has(&n, "d_more", "1"), "installed: no action, MORE");
+    v.d.state = 1; v.d.installed = 0; v.d.closed = 1; strcpy(v.d.closed1, "CLOSED SOURCE  \xc2\xb7  The code is private: nobody outside the developer can read or rebuild it."); strcpy(v.d.closed2, "It asks the system for: network");
+    native_draw(&u, &n, &v, 738);
+    save(&u, "/tmp/native_detail_closed.ppm");
+    CHECK(has(&n, "d_act", "1") && !has(&n, "d_more", NULL), "not installed: INSTALL, no MORE");
     free(u.fb);
     ui_free(&u);
     printf(bad ? "native_test: %d FAILED\n" : "native_test OK\n", bad);

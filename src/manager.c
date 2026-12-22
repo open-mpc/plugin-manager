@@ -15,6 +15,7 @@
  * the addin.manifest in each folder; a removal runs the uninstall.sh the folder carries. MPC.settings is not touched. */
 #define _GNU_SOURCE   /* dladdr */
 #include "tiles.h"
+#include <stddef.h>
 #include "nview.h"
 #include <dirent.h>
 #include <dlfcn.h>
@@ -5601,6 +5602,21 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     int al = apps_list(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     v->rev = m->rev;
     v->plain = m->loaded && m->tab == 0 && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
+    int di = detail_of(m);
+    v->det = m->loaded && m->tab == 0 && di >= 0 && !m->kb && !m->menu_open && (m->menu < 0 || m->menu == di) && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
+    if (v->det) {   /* the details of pkg di: what is not a ready string is copied here, the rest is asked below with the skin page's own d_* params */
+        const pkg_t *p = &m->pkg[di];
+        ndet_t *d = &v->d;
+        snprintf(d->id, sizeof d->id, "%s", p->id);
+        snprintf(d->summary, sizeof d->summary, "%s", p->closed ? "" : p->summary);
+        snprintf(d->wn, sizeof d->wn, "%s", p->whatsnew);
+        d->wnk = p->wn_kind;
+        d->state = card_state(m, di);
+        d->installed = installed(p) && !p->orphan;
+        d->closed = p->closed;
+        d->tested_ok = p->tested[0] != 0;
+        for (int k = 0; k < 8 && nth_tag(p, k, d->tag[d->ntags], sizeof d->tag[0]); k++) d->ntags++;
+    }
     v->home = shelf_on(m);
     v->kind = m->kindf;
     v->sort = m->sort;
@@ -5707,6 +5723,23 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     if (mgr_get_param(m, "status_kind", tmp, sizeof tmp) >= 0) v->status_kind = atoi(tmp);
     if (mgr_get_param(m, "apply_state", tmp, sizeof tmp) >= 0) v->apply = atoi(tmp);
     if (mgr_get_param(m, "progress", tmp, sizeof tmp) >= 0) v->busy = atoi(tmp);
+    if (v->det) {
+        ndet_t *d = &v->d;
+        static const struct { const char *key; size_t off, n; } f[] = {
+            { "d_name", offsetof(ndet_t, name), sizeof d->name }, { "d_by", offsetof(ndet_t, by), sizeof d->by },
+            { "d_f_version", offsetof(ndet_t, ver), sizeof d->ver }, { "d_f_channel", offsetof(ndet_t, chan), sizeof d->chan },
+            { "d_f_size", offsetof(ndet_t, size), sizeof d->size }, { "d_f_released", offsetof(ndet_t, released), sizeof d->released },
+            { "d_f_downloads", offsetof(ndet_t, downloads), sizeof d->downloads }, { "d_f_cpu", offsetof(ndet_t, cpu), sizeof d->cpu },
+            { "d_f_tested", offsetof(ndet_t, tested), sizeof d->tested }, { "d_closed1", offsetof(ndet_t, closed1), sizeof d->closed1 },
+            { "d_closed2", offsetof(ndet_t, closed2), sizeof d->closed2 }, { "d_wn_head", offsetof(ndet_t, wn_head), sizeof d->wn_head },
+            { "d_tags_head", offsetof(ndet_t, tags_head), sizeof d->tags_head } };
+        for (size_t i = 0; i < sizeof f / sizeof *f; i++) {
+            char *dst = (char *)d + f[i].off;
+            if (mgr_get_param(m, f[i].key, dst, (int)f[i].n) < 0) dst[0] = 0;
+            if (!strcmp(dst, " ")) dst[0] = 0;   /* the skin page's "blank" */
+        }
+        if (mgr_get_param(m, "d_cpuk", tmp, sizeof tmp) >= 0) d->cpuk = atoi(tmp);
+    }
 }
 
 static int mgr_get_param(void *inst, const char *key, char *b, int n) {

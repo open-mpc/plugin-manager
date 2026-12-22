@@ -63,7 +63,7 @@ run)
     sync
     systemctl stop acvs
     if first_run; then
-        "$D/openmpc-pm-splash" --ask "Install the display add-in?" "With the add-in: the Manager opens over MPC without stopping it (an OS mod).|Without it: MPC stops and restarts when you open the Manager (no mods).|OK restarts MPC once now."
+        "$D/openmpc-pm-splash" --ask "Install the display add-in?" "- With the add-in|Manager opens over MPC without stopping it. An OS mod.|- Without it|MPC stops and restarts to open the Manager. No mods.|~ OK installs it and restarts MPC once."
         case $? in
         0) first_run_install && exit 0 ;;   # ends: MPC starts again (ExecStopPost) with the add-in loaded
         1) : > "$P/declined" ;;

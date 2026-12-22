@@ -82,6 +82,35 @@ int main(void) {
     CHECK(tap_key("home_show") == 0, "tap SHELVES");
     draw(NULL);
     CHECK(V.home && V.kind == 0, "back on the shelf home");
+    /* a row opens that plugin's details, drawn natively; BACK returns to the list; a tag lists the plugins with it */
+    CHECK(tap_key("hk_open1") == 0, "tap the Instruments pad");
+    draw(NULL);
+    char rid[40]; snprintf(rid, sizeof rid, "%s", V.row[0].id);
+    char rname[72]; snprintf(rname, sizeof rname, "%s", V.row[0].name);
+    CHECK(tap_key("r1_open") == 0, "tap the first row");
+    draw("/tmp/native_eng_detail.ppm");
+    CHECK(V.det && !V.plain, "the details are up (det %d plain %d)", V.det, V.plain);
+    CHECK(!strcmp(V.d.id, rid) && !strcmp(V.d.name, rname), "its details are the row's plugin: %s / %s", V.d.id, V.d.name);
+    CHECK(V.d.by[0] == 'b' && V.d.ver[0] && V.d.chan[0] && V.d.size[0] && V.d.released[0] && V.d.cpu[0] && V.d.tested[0], "facts: '%s' v%s %s %s %s cpu '%s' tested '%s'", V.d.by, V.d.ver, V.d.chan, V.d.size, V.d.released, V.d.cpu, V.d.tested);
+    CHECK(V.d.state >= 1 && V.d.state <= 7 && V.d.summary[0], "state %d, summary '%.40s'", V.d.state, V.d.summary);
+    CHECK(!strcmp(V.d.closed1, "") == !V.d.closed, "closed text only for a closed plugin");
+    for (int i = 0; i < N.nhit; i++) CHECK(N.hit[i].y + N.hit[i].h <= 740 && N.hit[i].x + N.hit[i].w <= 1281, "details hit area %s inside the screen", N.hit[i].key);
+    if (V.d.ntags > 0) {
+        char t0[40]; snprintf(t0, sizeof t0, "%s", V.d.tag[0]);
+        CHECK(tap_key("d_tag1") == 0, "tap its first tag");
+        draw(NULL);
+        CHECK(V.plain && !V.det && !strcmp(V.tag, t0), "the tag '%s' lists plugins (tag '%s')", t0, V.tag);
+        CHECK(tap_key("filters_clear") == 0, "clear it");
+        draw(NULL);
+        CHECK(tap_key("r1_open") == 0, "open a row again");
+    }
+    draw(NULL);
+    CHECK(V.det, "details up again");
+    CHECK(tap_key("d_back") == 0, "tap BACK");
+    draw(NULL);
+    CHECK(V.plain && !V.det, "back on the list (plain %d det %d)", V.plain, V.det);
+    CHECK(tap_key("home_show") == 0, "tap SHELVES");
+    draw(NULL);
     /* search: the keyboard is the skin's, so the native screen steps aside */
     CHECK(tap_key("search_btn") == 0, "tap search");
     draw(NULL);

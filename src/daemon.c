@@ -104,7 +104,7 @@ static const uint8_t *n_tile(void *ud, const char *id, int large, int *w, int *h
 static int n_render(uint8_t *fb, int W, int H) {
     if (!P.ok || P.tab < 0 || P.tab >= P.ntabs || strcmp(P.tabname[P.tab], "DISCOVER") && strcmp(P.tabname[P.tab], "PLUGINS")) return 0;   /* PLUGINS: the name the skins of 2.x give the same tab */
     nview_fill(N_m, &N_v);
-    if (!N_v.plain) return 0;
+    if (!N_v.plain && !N_v.det) return 0;
     N_ui.fb = fb; N_ui.W = W; N_ui.H = H;
     N_H = H;
     N_Hc = content_h(H);

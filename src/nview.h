@@ -12,8 +12,20 @@ typedef struct {
     int cpu, old, closed, app;
 } nrow_t;
 typedef struct { char id[40], title[72], sub[100], badge[24]; int batch; } ntile_t;
+/* the details of one plugin (DESIGN.md "details view"): the strings are the ones the skin page shows for d_name, d_by, d_f_version ... */
+typedef struct {
+    char id[40], name[72], by[160], ver[24], chan[12], size[24], released[24], downloads[16], cpu[48], tested[60];
+    char summary[720], closed1[160], closed2[200], wn_head[48], wn[480], tags_head[80];
+    int state;       /* manager.c's S_*: 8 = its menu (REINSTALL, REMOVE) is open */
+    int installed;   /* 1: it is installed (the MORE menu is offered) */
+    int cpuk;        /* 1 pass, 2 warn, 3 fail, 4 no bench */
+    int tested_ok, closed, wnk;
+    int ntags; char tag[8][40];
+} ndet_t;
 typedef struct {
     int plain;       /* 1: the native screen may draw (no keyboard, menu, details, prompt or busy overlay); 0: the skin page draws */
+    int det;         /* 1: a plugin's details are up and the native screen draws them (d); 0: not */
+    ndet_t d;
     int home;        /* 1: the shelf home */
     int kind;        /* 0 all, 1 instruments, 2 effects, 3 addins, 4 MIDI, 5 apps */
     int kind_n[7];   /* counts per kind (the pads; [0] is all) */
