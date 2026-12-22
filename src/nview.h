@@ -1,0 +1,37 @@
+/* What the native screen needs from the engine to draw DISCOVER: a plain snapshot, filled under the engine's lock (manager.c nview_fill)
+ * and drawn without it (native.h). Strings are copies. */
+#ifndef PM_NVIEW_H
+#define PM_NVIEW_H
+#define NV_ROWS 9
+#define NV_CHIPS 16
+#define NV_TILES 3
+typedef struct {
+    char id[40], name[72], meta[200], ver[24], from[24], tested[40];
+    int state;       /* manager.c's S_*: 0 none, 1 install, 2 update, 3 installed, 4 queued install, 5 queued update, 6 queued removal, 7 disabled, 8 menu, 9 register, 10 queued register */
+    int chan;        /* 0 none, 1 stable, 2 beta */
+    int cpu, old, closed, app;
+} nrow_t;
+typedef struct { char id[40], title[72], sub[100], badge[24]; int batch; } ntile_t;
+typedef struct {
+    int plain;       /* 1: the native screen may draw (no keyboard, menu, details, prompt or busy overlay); 0: the skin page draws */
+    int home;        /* 1: the shelf home */
+    int kind;        /* 0 all, 1 instruments, 2 effects, 3 addins, 4 MIDI, 5 apps */
+    int kind_n[6];   /* counts per kind (the pads; [0] is all) */
+    int sort;        /* 0 name, 1 newest, 2 downloads, 3 updated (the engine's order) */
+    char query[64], style[32], tag[40];
+    struct { char label[48]; int count; int on; } styles[NV_CHIPS]; int nstyles;
+    struct { char label[48]; int count; int on; } tags[NV_CHIPS]; int ntags;
+    int total;       /* plugins in the list */
+    int updates;     /* updates available */
+    int page, pages, rows;
+    nrow_t row[NV_ROWS]; int nrow;
+    ntile_t news[NV_TILES]; int nnews; char news_head[100];
+    ntile_t picks[NV_TILES]; int npicks;
+    char status[200]; int status_kind;
+    int queued;      /* queued steps */
+    int apply;       /* 0 off, 1 apply, 2 preparing, 3 ready (restart), 4 retry */
+    int busy;        /* a download is running: 0..20 bar steps */
+    char drive[40];
+    unsigned rev;
+} nview_t;
+#endif

@@ -38,6 +38,7 @@ static void pg_set(void *inst, const char *key, const char *val) { mgr_set_param
 /* Find the Manager's installed skin, the page table (<skin>/openmpc_page.txt, made by vst/gen_page.py at build time) and
  * the fonts (PM_PAGE_SKIN, PM_PAGE_TABLE, PM_PAGE_FONTS override them), then start the page thread. Nothing happens without
  * a page table. */
+static void native_start(void *inst, const char *fonts);
 static void page_start(void *inst) {
     const char *off = getenv("PM_PAGE");
     if (off && !strcmp(off, "0")) return;
@@ -76,11 +77,79 @@ static void page_start(void *inst) {
         fprintf(stderr, "openmpc-pm-daemon: no mode-slot page (skin \"%s\", table %s, fonts %s)\n", skin, table, fonts);
         return;
     }
+    native_start(inst, fonts);
     pthread_t t;
     if (pthread_create(&t, NULL, page_thread, NULL) == 0) {
         pthread_detach(t);
         fprintf(stderr, "openmpc-pm-daemon: mode-slot page from %s\n", skin);
     }
+}
+
+/* ---- the native DISCOVER screen (src/native.h) on the page thread ----
+ * PM_NATIVE=1 turns it on (off by default until it has been seen on a device). It draws the DISCOVER tab when the engine is in a plain
+ * browsing state (no keyboard, menu, details, prompt or apply running); every other state, and every other tab, is still the skin page. */
+#include "native.h"
+static ui_t N_ui;
+static native_t N_nat;
+static nview_t N_v;
+static mgr_t *N_m;
+static int N_H, N_Hc;
+
+static const uint8_t *n_tile(void *ud, const char *id, int large, int *w, int *h) {
+    const tcache_ent_t *t = tile_get((mgr_t *)ud, id, large);
+    if (!t) return NULL;
+    *w = t->w; *h = t->h;
+    return t->rgb;
+}
+static int n_render(uint8_t *fb, int W, int H) {
+    if (!P.ok || P.tab < 0 || P.tab >= P.ntabs || strcmp(P.tabname[P.tab], "DISCOVER")) return 0;
+    nview_fill(N_m, &N_v);
+    if (!N_v.plain) return 0;
+    N_ui.fb = fb; N_ui.W = W; N_ui.H = H;
+    N_H = H;
+    N_Hc = content_h(H);
+    memset(fb, 0, (size_t)W * H * 3);
+    native_draw(&N_ui, &N_nat, &N_v, N_Hc);
+    if (P.tabbar) draw_tabbar(fb, W, H, N_Hc);
+    if (!N_v.home && N_nat.fit != N_v.rows) {   /* the engine pages by what fits under the chips: it redraws by itself when it has been told */
+        char r[8];
+        snprintf(r, sizeof r, "%d", N_nat.fit);
+        mgr_set_param(N_m, "rows", r);
+    }
+    return 1;
+}
+static int n_tap(int x, int y) {
+    if (P.tabbar && y >= N_Hc) {   /* the tab bar is the page's */
+        int t = x / TAB_W;
+        if (t < 0 || t >= P.ntabs || t >= 6 || t == P.tab) return 0;
+        P.tab = t;
+        announce_tab();
+        return 1;
+    }
+    const nhit_t *h = nat_at(&N_nat, x, y);
+    if (!h || !h->key[0]) return 0;
+    if (h->momentary) { mgr_set_param(N_m, h->key, "1"); mgr_set_param(N_m, h->key, "0"); }
+    else mgr_set_param(N_m, h->key, h->val);
+    return 1;
+}
+static uint64_t n_state(void) {
+    char b[24];
+    return mgr_get_param(N_m, "display_rev", b, sizeof b) >= 0 ? (uint64_t)strtoull(b, NULL, 10) : 0;
+}
+static const page_native_t N_hook = {n_render, n_tap, n_state};
+static void native_start(void *inst, const char *fonts) {
+    const char *on = getenv("PM_NATIVE");
+    if (!on || strcmp(on, "1")) return;
+    char a[600], b[600];
+    snprintf(a, sizeof a, "%s/TitilliumWeb-SemiBold.ttf", fonts);
+    snprintf(b, sizeof b, "%s/TitilliumWeb-Bold.ttf", fonts);
+    if (ui_font_load(&N_ui, a, b)) { fprintf(stderr, "openmpc-pm-daemon: native screen: no fonts in %s\n", fonts); return; }
+    N_m = inst;
+    N_nat.tile = n_tile;
+    N_nat.tile_ud = inst;
+    tiles_start(N_m);
+    page_native = &N_hook;
+    fprintf(stderr, "openmpc-pm-daemon: native DISCOVER screen on\n");
 }
 
 static void *g_inst;

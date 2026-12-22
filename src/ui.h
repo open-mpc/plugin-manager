@@ -8,7 +8,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef __STB_INCLUDE_STB_TRUETYPE_H__   /* page.c has it already, with the implementation */
 #include "vendor/stb_truetype.h"
+#endif
 
 typedef struct {
     uint8_t *fb;               /* W x H x 3, RGB */
@@ -39,7 +41,7 @@ static int ui_font_load(ui_t *u, const char *regular, const char *bold) {
     }
     return 0;
 }
-static void ui_free(ui_t *u) { for (int i = 0; i < 2; i++) { free(u->fdata[i]); u->fdata[i] = NULL; } u->fonts = 0; }
+__attribute__((unused)) static void ui_free(ui_t *u) { for (int i = 0; i < 2; i++) { free(u->fdata[i]); u->fdata[i] = NULL; } u->fonts = 0; }
 
 static void ui_fill(ui_t *u, int x, int y, int w, int h, uint32_t rgb) {
     for (int j = y < 0 ? 0 : y; j < y + h && j < u->H; j++)
@@ -204,7 +206,7 @@ static void ui_chips_draw(ui_t *u, const ui_chip_t *c, int n, int pad, float fs,
 }
 
 /* The shown chip at x, y, or -1 */
-static int ui_chip_at(const ui_chip_t *c, int n, int x, int y) {
+__attribute__((unused)) static int ui_chip_at(const ui_chip_t *c, int n, int x, int y) {
     for (int i = 0; i < n; i++)
         if (c[i].shown && x >= c[i].x && x < c[i].x + c[i].w && y >= c[i].y && y < c[i].y + c[i].h) return i;
     return -1;

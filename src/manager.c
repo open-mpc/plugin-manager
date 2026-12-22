@@ -14,6 +14,8 @@
  * flow. One installs to its own folder under ADDINS_DIR with the install.sh in its zip; what is installed is read from
  * the addin.manifest in each folder; a removal runs the uninstall.sh the folder carries. MPC.settings is not touched. */
 #define _GNU_SOURCE   /* dladdr */
+#include "tiles.h"
+#include "nview.h"
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -64,6 +66,9 @@ typedef struct {
 #define CATALOG_URL_FALLBACK ""
 #endif
 /* the device patches list (catalog/patches.json) is published beside the catalog */
+#ifndef TILES_BASE
+#define TILES_BASE "https://open-mpc.github.io/tiles/"   /* the thumbnail tiles (src/tiles.h): index.json and <id>.<s|l>.<hash>.pmt */
+#endif
 #ifndef DEVICE_APPS_URL
 #define DEVICE_APPS_URL "https://open-mpc.github.io/device_apps.json"   /* the MPC apps (Live OS ...): listed, not installed by the Manager */
 #endif
@@ -203,7 +208,12 @@ typedef struct {
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
-    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200]; } app[8]; int napp, appd;   /* the MPC apps (device_apps.json "systems", device "mpc"), loaded on each refresh */
+    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200]; } app[8]; int napp, appd;
+    /* the thumbnail tiles (tiles.h): the site's index, the requests the screen made, the converted tiles, and the thread that fetches them */
+    tile_idx_t tidx; time_t tidx_at; tcache_t *tc;
+    struct { char id[40]; int large; } tq[32]; int ntq; pthread_t tth; int tth_on; pthread_cond_t tcv;
+    struct { char key[80]; time_t at; } tfail[32]; int ntfail;
+    char tdir[300], tdir_base[260];   /* where the tiles are kept, and the drive that was resolved for */   /* the MPC apps (device_apps.json "systems", device "mpc"), loaded on each refresh */
     patch_t pt[8]; int npt, ptpage, ptidx, ptact, ptconf, ptweb; long long ptconf_t;   /* PATCHES; ptact: 1 apply, 2 undo (the job); ptconf: 1 + index*2 + undo of the row waiting for its second tap; ptweb: the same code for a patch the web page asked for, kept until the screen's tap (or CANCEL on the page) */
        /* PATCHES: the list (loaded on each refresh), the page shown (3 per page), the one being checked */
     int show_beta, web_pref;        /* SETTINGS (saved in <base>/.openmpcpm-settings): list beta plugins in Discover, serve the web page */
@@ -307,7 +317,15 @@ enum { CU_WRITEDATA = 10001, CU_URL = 10002, CU_USERAGENT = 10018, CU_CAINFO = 1
        CU_XFERINFOFUNCTION = 20219, CU_XFERINFODATA = 10057, CU_NOPROGRESS = 43, CU_FAILONERROR = 45,
        CU_FOLLOWLOCATION = 52, CU_CONNECTTIMEOUT = 78, CU_LOW_SPEED_LIMIT = 19, CU_LOW_SPEED_TIME = 20, CU_RESUME_FROM_LARGE = 30116 };
 
+static int curl_load_locked(void);
+static pthread_mutex_t cu_mu = PTHREAD_MUTEX_INITIALIZER;   /* the worker and the tile thread both start fetching at once: the second must wait for the first load, not see "tried" with nothing loaded */
 static int curl_load(void) {
+    pthread_mutex_lock(&cu_mu);
+    int r = curl_load_locked();
+    pthread_mutex_unlock(&cu_mu);
+    return r;
+}
+static int curl_load_locked(void) {
     if (cu.tried) return cu.ok;
     cu.tried = 1;
     void *h = dlopen("libcurl.so.4", RTLD_NOW | RTLD_LOCAL);
@@ -321,12 +339,13 @@ static int curl_load(void) {
     return cu.ok;
 }
 
-typedef struct { char *buf; size_t len, cap; FILE *f; } sink_t;
+typedef struct { char *buf; size_t len, cap; FILE *f; size_t max; } sink_t;   /* max: refuse more than this many bytes in memory (0 no limit) */
 
 static size_t on_data(char *p, size_t sz, size_t n, void *ud) {
     sink_t *s = ud;
     size_t k = sz * n;
     if (s->f) return fwrite(p, 1, k, s->f);
+    if (s->max && s->len + k > s->max) return 0;
     if (s->len + k + 1 > s->cap) {
         size_t cap = (s->len + k + 1) * 2;
         char *b = realloc(s->buf, cap);
@@ -3990,7 +4009,7 @@ static int local_twin(const mgr_t *m, const pkg_t *p) {
     return 0;
 }
 
-static int visible_core(const mgr_t *m, int *idx, int nostyle) {   /* nostyle: ignore the STYLE choice (the menu counts what each style would show) */
+static int visible_ex(const mgr_t *m, int *idx, int nostyle, int notag) {   /* nostyle: ignore the STYLE choice (the menu counts what each style would show); notag: ignore the tag choice (the tag chips count what each tag would show) */
     int n = 0;
     for (int i = 0; i < m->npkg; i++) {
         const pkg_t *p = &m->pkg[i];
@@ -4001,7 +4020,7 @@ static int visible_core(const mgr_t *m, int *idx, int nostyle) {   /* nostyle: i
         if (hidden_here(m, p)) continue;   /* made for other MPCs, or a beta with beta hidden */
         if (m->azf && name_initial(p) != m->azf) continue;
         if (m->tab == 0 && installed(p)) continue;   /* DISCOVER: what isn't on this MPC yet */
-        if (m->tag[0] && !has_tag(p, m->tag)) continue;
+        if (!notag && m->tag[0] && !has_tag(p, m->tag)) continue;
         if (m->q[0] && !matches(p, m->q)) continue;
         if (m->tab == 1 && (!installed(p) || local_twin(m, p))) continue;
         if (m->tab == 2 && !has_update(p)) continue;
@@ -4012,7 +4031,48 @@ static int visible_core(const mgr_t *m, int *idx, int nostyle) {   /* nostyle: i
     return n;
 }
 
+static int visible_core(const mgr_t *m, int *idx, int nostyle) { return visible_ex(m, idx, nostyle, 0); }
 static int visible_now(const mgr_t *m, int *idx) { return visible_core(m, idx, 0); }
+
+/* The tag chips: the tags of the plugins listed now (the tag choice itself ignored), the commonest first then by name, at most `max`; a tag on
+ * one plugin only is left out unless it is the chosen one. Returns how many. */
+#define TAG_CHIPS 14
+#define MAXTAGS_SEEN 400
+static int tag_list(const mgr_t *m, char names[][32], int *cnt, int max) {
+    int n = 0, all[MAXTAGS_SEEN];
+    int *idx = malloc(sizeof(int) * MAXPKG);
+    if (!idx) return 0;
+    int nv = visible_ex(m, idx, 0, 1);
+    static char seen[MAXTAGS_SEEN][32];
+    int ns = 0;
+    for (int j = 0; j < nv; j++) {
+        char t[40];
+        for (int k = 0; nth_tag(&m->pkg[idx[j]], k, t, sizeof t); k++) {
+            int q = 0;
+            if (strlen(t) > 31) continue;   /* a name the chip cannot hold whole is not offered */
+            while (q < ns && strcmp(seen[q], t)) q++;
+            if (q == ns) { if (ns == MAXTAGS_SEEN) continue; snprintf(seen[ns], 32, "%.31s", t); all[ns++] = 0; }
+            all[q]++;
+        }
+    }
+    free(idx);
+    for (int q = 0; q < ns; q++) {
+        if (all[q] < 2 && strcmp(seen[q], m->tag)) continue;
+        if (n < max) { snprintf(names[n], 32, "%.31s", seen[q]); cnt[n++] = all[q]; }
+        else {   /* keep the biggest: replace the smallest when this one is bigger */
+            int w = 0;
+            for (int k = 1; k < n; k++) if (cnt[k] < cnt[w]) w = k;
+            if (all[q] > cnt[w] && strcmp(names[w], m->tag)) { snprintf(names[w], 32, "%.31s", seen[q]); cnt[w] = all[q]; }
+        }
+    }
+    for (int a = 1; a < n; a++)
+        for (int b = a; b > 0 && (cnt[b] > cnt[b - 1] || (cnt[b] == cnt[b - 1] && strcmp(names[b], names[b - 1]) < 0)); b--) {
+            char t[32]; int c = cnt[b];
+            memcpy(t, names[b], 32); memcpy(names[b], names[b - 1], 32); memcpy(names[b - 1], t, 32);
+            cnt[b] = cnt[b - 1]; cnt[b - 1] = c;
+        }
+    return n;
+}
 
 /* The STYLE menu of the chosen kind: its styles with how many plugins each would list now, the biggest first. Returns how many. */
 #define STYLE_MAX 15
@@ -4327,6 +4387,152 @@ static void pi_mutex_init(pthread_mutex_t *mu) {
 }
 static void web_mu_init(void) { pi_mutex_init(&web_mu); }
 
+/* ---- the thumbnail tiles (DESIGN.md "The native screen for 3.0") ----
+ * The screen asks tile_get() for a plugin's picture. A tile on the drive is read, checked and converted; otherwise the request goes to the
+ * tile thread, which fetches the site's index (once an hour) and the tile, checks it and keeps it under the drive's cache folder (or the
+ * RAM disk), and the screen is told to redraw. Offline or unknown: NULL, and the screen shows initials. */
+#define TILES_MAX_MB 64
+#define TILE_FAIL_S 600
+#define TILE_FILE_MAX (8 + TILE_MAXDIM * TILE_MAXDIM * 2)
+static void tiles_dir(mgr_t *m, char *out, size_t n) {   /* resolved once per drive (the folder is made then), not on every lookup */
+    const char *base = m->dev && m->dev->base[0] && !getenv("PM_TILES_RAM") ? m->dev->base : "";
+    if (strcmp(m->tdir_base, base) || !m->tdir[0]) {
+        snprintf(m->tdir_base, sizeof m->tdir_base, "%s", base);
+        snprintf(m->tdir, sizeof m->tdir, "%s/tiles", WORK);
+        if (base[0] && is_dir(base)) {
+            char c[300], cmd[700];
+            snprintf(c, sizeof c, "%s/.openmpcpm-cache/tiles", base);
+            snprintf(cmd, sizeof cmd, "mkdir -p '%s' && [ -w '%s' ]", c, c);
+            if (sh(cmd) == 0) snprintf(m->tdir, sizeof m->tdir, "%s", c);
+        }
+        char cmd[400];
+        snprintf(cmd, sizeof cmd, "mkdir -p '%s'", m->tdir);
+        sh(cmd);
+    }
+    snprintf(out, n, "%s", m->tdir);
+}
+static void tile_name(char *out, size_t n, const tile_ent_t *e, int large) { snprintf(out, n, "%s.%c.%s.pmt", e->id, large ? 'l' : 's', e->h[large]); }
+
+/* the screen's side: a converted tile (valid until the next tile_get call), or NULL. Called with m->mu NOT held. */
+static const tcache_ent_t *tile_get(mgr_t *m, const char *id, int large) {
+    const tcache_ent_t *r = NULL;
+    pthread_mutex_lock(&m->mu);
+    const tile_ent_t *e = tiles_find(&m->tidx, id);
+    if (!e) { pthread_mutex_unlock(&m->mu); return NULL; }
+    char name[100], dir[300], path[420];
+    tile_name(name, sizeof name, e, large);
+    if (!m->tc) m->tc = calloc(1, sizeof *m->tc);
+    if (m->tc && (r = tcache_get(m->tc, name))) { pthread_mutex_unlock(&m->mu); return r; }
+    tiles_dir(m, dir, sizeof dir);
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        uint8_t *buf = malloc(TILE_FILE_MAX);
+        size_t n = buf ? fread(buf, 1, TILE_FILE_MAX, f) : 0;
+        fclose(f);
+        int w, h;
+        if (buf && !tile_valid(buf, n, &w, &h)) {
+            uint8_t *rgb = malloc((size_t)w * h * 3);
+            if (rgb && m->tc) { tile_to_rgb(buf, w, h, rgb); r = tcache_put(m->tc, name, w, h, rgb); }
+            else free(rgb);
+        } else unlink(path);   /* a damaged file is fetched again */
+        free(buf);
+        if (r) { pthread_mutex_unlock(&m->mu); return r; }
+    }
+    int queued = 0;
+    for (int i = 0; i < m->ntq; i++) queued |= !strcmp(m->tq[i].id, id) && m->tq[i].large == large;
+    time_t now = time(NULL);
+    for (int i = 0; i < m->ntfail; i++) if (!strcmp(m->tfail[i].key, name) && now - m->tfail[i].at < TILE_FAIL_S) queued = 1;   /* failed lately: not again yet */
+    if (!queued && m->ntq < 32) {
+        snprintf(m->tq[m->ntq].id, sizeof m->tq[0].id, "%s", id);
+        m->tq[m->ntq++].large = large;
+        pthread_cond_signal(&m->tcv);
+    }
+    pthread_mutex_unlock(&m->mu);
+    return NULL;
+}
+
+static void tiles_index_load(mgr_t *m) {
+    sink_t s = {0};
+    s.max = 1 << 20;
+    int ok = fetch(m, TILES_BASE "index.json", &s) == 0 && s.buf;
+    tile_idx_t x = {0};
+    int n = ok ? tiles_parse(s.buf, &x) : -1;
+    free(s.buf);
+    if (n < 0) { free(x.e); return; }
+    pthread_mutex_lock(&m->mu);
+    free(m->tidx.e);
+    m->tidx = x;
+    m->tidx_at = time(NULL);
+    m->rev++;   /* the screen asks again */
+    pthread_mutex_unlock(&m->mu);
+}
+
+static void tiles_prune(const char *dir) {   /* the oldest tiles go when the folder is over TILES_MAX_MB */
+    char cmd[700];
+    snprintf(cmd, sizeof cmd, "cd '%s' 2>/dev/null || exit 0; t=0; for f in $(ls -t *.pmt 2>/dev/null); do s=$(( $(wc -c < \"$f\") / 1024 )); t=$((t + s)); [ $t -gt %d ] && rm -f \"$f\"; done; rm -f *.part; exit 0", dir, TILES_MAX_MB * 1024);
+    sh(cmd);
+}
+
+static void *tile_thread(void *ud) {
+    mgr_t *m = ud;
+    tiles_index_load(m);
+    for (;;) {
+        pthread_mutex_lock(&m->mu);
+        while (!m->quit && !m->ntq) {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_sec += 600;
+            pthread_cond_timedwait(&m->tcv, &m->mu, &ts);
+            if (!m->quit && time(NULL) - m->tidx_at > 3600) { pthread_mutex_unlock(&m->mu); tiles_index_load(m); pthread_mutex_lock(&m->mu); }
+        }
+        if (m->quit) { pthread_mutex_unlock(&m->mu); return NULL; }
+        char id[40];
+        int large = m->tq[0].large;
+        snprintf(id, sizeof id, "%s", m->tq[0].id);
+        memmove(m->tq, m->tq + 1, (size_t)(--m->ntq) * sizeof m->tq[0]);
+        const tile_ent_t *e = tiles_find(&m->tidx, id);
+        char name[100] = "";
+        if (e) tile_name(name, sizeof name, e, large);
+        char dir[300];
+        tiles_dir(m, dir, sizeof dir);
+        pthread_mutex_unlock(&m->mu);
+        if (!name[0]) continue;
+        char url[300], path[420], tmp[430];
+        snprintf(url, sizeof url, "%s%s", TILES_BASE, name);
+        snprintf(path, sizeof path, "%s/%s", dir, name);
+        snprintf(tmp, sizeof tmp, "%s.part", path);
+        sink_t s = {0};
+        s.max = TILE_FILE_MAX;
+        int w, h, ok = fetch(m, url, &s) == 0 && s.buf && !tile_valid((const uint8_t *)s.buf, s.len, &w, &h);
+        if (ok) {
+            FILE *f = fopen(tmp, "wb");
+            ok = f && fwrite(s.buf, 1, s.len, f) == s.len;
+            if (f) ok = fclose(f) == 0 && ok;
+            ok = ok && rename(tmp, path) == 0;
+            if (!ok) unlink(tmp);
+        }
+        free(s.buf);
+        pthread_mutex_lock(&m->mu);
+        if (ok) m->rev++;
+        else {
+            logf_("tile %s: not fetched", name);
+            int k = m->ntfail < 32 ? m->ntfail++ : 0;
+            snprintf(m->tfail[k].key, sizeof m->tfail[k].key, "%s", name);
+            m->tfail[k].at = time(NULL);
+        }
+        pthread_mutex_unlock(&m->mu);
+        static int stored;
+        if (ok && ++stored % 64 == 0) tiles_prune(dir);
+    }
+}
+/* The daemon starts it (the plugin has no screen that draws pictures from tiles). */
+static void tiles_start(mgr_t *m) {
+    if (m->tth_on) return;
+    pthread_cond_init(&m->tcv, NULL);   /* the timed wait is on the real-time clock: the default */
+    m->tth_on = pthread_create(&m->tth, NULL, tile_thread, m) == 0;
+}
+
 static void *mgr_create(const char *data_dir) {
     (void)data_dir;
     mgr_t *m = calloc(1, sizeof *m);
@@ -4358,9 +4564,13 @@ static void mgr_destroy(void *inst) {
     pthread_mutex_lock(&m->mu);
     m->quit = 1;
     pthread_cond_signal(&m->cv);
+    if (m->tth_on) pthread_cond_signal(&m->tcv);
     pthread_mutex_unlock(&m->mu);
     pthread_join(m->th, NULL);
+    if (m->tth_on) pthread_join(m->tth, NULL);
     if (m->web_on) pthread_join(m->web, NULL);
+    if (m->tc) { tcache_free(m->tc); free(m->tc); }
+    free(m->tidx.e);
     free(m->dev);
     free(m);
 }
@@ -4955,6 +5165,21 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->menu_open = key[0] == 'k' ? 1 : 2;
     } else if (!strcmp(key, "src_btn")) m->menu_open = 5;
     else if (!strcmp(key, "style_btn")) { if (m->kindf >= 1 && m->kindf <= 4) m->menu_open = 6; }
+    else if (v >= 0.5 && !strncmp(key, "nv_kind", 7) && key[7] >= '0' && key[7] <= '5' && !key[8]) {   /* the native screen's kind chip: that kind's list (0: everything) */
+        int o = key[7] - '0';
+        if (m->kindf != o) { m->stylef[0] = 0; m->appd = 0; }
+        m->kindf = o; m->home = 0; m->page = 0; m->detail[0] = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
+    } else if (v >= 0.5 && !strncmp(key, "style_set", 9) && key[9] >= '1' && key[9] <= '9' && (!key[10] || (key[10] >= '0' && key[10] <= '9' && !key[11]))) {   /* a style chip (1 is All) */
+        char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), k = atoi(key + 9);
+        if (k >= 1 && k <= ns + 1) snprintf(m->stylef, sizeof m->stylef, "%s", k == 1 ? "" : nm[k - 2]);
+        m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
+    } else if (v >= 0.5 && !strncmp(key, "tag_set", 7) && key[7] >= '1' && key[7] <= '9' && (!key[8] || (key[8] >= '0' && key[8] <= '9' && !key[9]))) {   /* a tag chip: the tag, or none when it is the chosen one */
+        char nm[TAG_CHIPS][32]; int ct[TAG_CHIPS], nt = tag_list(m, nm, ct, TAG_CHIPS), k = atoi(key + 7);
+        if (k >= 1 && k <= nt) { if (!strcmp(m->tag, nm[k - 1])) m->tag[0] = 0; else snprintf(m->tag, sizeof m->tag, "%s", nm[k - 1]); }
+        m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
+    } else if (v >= 0.5 && !strcmp(key, "filters_clear")) {   /* the breadcrumb's x: the kind, style, tag and search go; the list stays */
+        m->kindf = 0; m->stylef[0] = 0; m->tag[0] = 0; m->q[0] = 0; m->kb = 0; m->appd = 0; m->page = 0; m->home = 0;
+    }
     else if (!strncmp(key, "style_pick", 10) && key[10] >= '1' && key[10] <= '9' && m->menu_open == 6) {   /* a row of the STYLE menu (1 is All) */
         char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), k = atoi(key + 10);
         if (k >= 1 && k <= ns + 1) snprintf(m->stylef, sizeof m->stylef, "%s", k == 1 ? "" : nm[k - 2]);   /* an empty row only closes the menu */
@@ -5102,6 +5327,123 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     }
     m->rev++;
     pthread_mutex_unlock(&m->mu);
+}
+
+static int mgr_get_param(void *inst, const char *key, char *b, int n);
+/* The native screen's snapshot of DISCOVER (nview.h): filled under the lock from the same rules the skin's keys use, plus the few texts
+ * that mgr_get_param builds (status, apply state, summary), asked for after the lock is let go. */
+static void nview_fill(mgr_t *m, nview_t *v) {
+    memset(v, 0, sizeof *v);
+    char tmp[200];
+    pthread_mutex_lock(&m->mu);
+    int idx[MAXPKG], nv = visible(m, idx);
+    int al = apps_list(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
+    v->rev = m->rev;
+    v->plain = m->loaded && m->tab == 0 && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
+    v->home = shelf_on(m);
+    v->kind = m->kindf;
+    v->sort = m->sort;
+    snprintf(v->query, sizeof v->query, "%s", m->q);
+    snprintf(v->style, sizeof v->style, "%s", m->stylef);
+    snprintf(v->tag, sizeof v->tag, "%s", m->tag);
+    for (int k = 1; k <= 4; k++) {
+        for (int i = 0; i < m->npkg; i++) if (home_ok(m, &m->pkg[i]) && kind_of(&m->pkg[i]) == k) v->kind_n[k]++;
+        v->kind_n[0] += v->kind_n[k];
+    }
+    v->kind_n[5] = m->napp;
+    v->total = al ? m->napp : nv;
+    v->updates = count_updates(m);
+    v->queued = count_queued(m);
+    v->rows = m->rows < NV_ROWS ? m->rows : NV_ROWS;
+    int n = al ? m->napp : nv;
+    v->pages = n ? (n + m->rows - 1) / m->rows : 1;
+    v->page = m->page < v->pages ? m->page : v->pages - 1;
+    if (!v->home && m->kindf >= 1 && m->kindf <= 4) {
+        char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), all = visible_ex(m, idx, 1, 0);
+        if (ns > 0) {
+            v->nstyles = 0;
+            snprintf(v->styles[0].label, sizeof v->styles[0].label, "All styles");
+            v->styles[0].count = all;
+            v->styles[0].on = !m->stylef[0];
+            v->nstyles = 1;
+            for (int i = 0; i < ns && v->nstyles < NV_CHIPS; i++) {
+                snprintf(v->styles[v->nstyles].label, sizeof v->styles[0].label, "%s", nm[i]);
+                v->styles[v->nstyles].count = ct[i];
+                v->styles[v->nstyles].on = !strcmp(nm[i], m->stylef);
+                v->nstyles++;
+            }
+        }
+        nv = visible(m, idx);   /* visible_ex above reused idx */
+    }
+    if (!v->home && !al && m->kindf <= 4) {
+        char nm[TAG_CHIPS][32]; int ct[TAG_CHIPS], nt = tag_list(m, nm, ct, TAG_CHIPS);
+        for (int i = 0; i < nt && i < NV_CHIPS; i++) {
+            snprintf(v->tags[i].label, sizeof v->tags[i].label, "%s", nm[i]);
+            v->tags[i].count = ct[i];
+            v->tags[i].on = !strcmp(nm[i], m->tag);
+            v->ntags++;
+        }
+        nv = visible(m, idx);
+    }
+    if (!v->home) {
+        for (int i = 0; i < v->rows; i++) {
+            int k = m->page * m->rows + i;
+            nrow_t *r = &v->row[v->nrow];
+            if (al) {
+                if (k >= m->napp) break;
+                snprintf(r->id, sizeof r->id, "%s", m->app[k].id);
+                snprintf(r->name, sizeof r->name, "%s", m->app[k].title);
+                app_card_field(m, k, "meta", r->meta, sizeof r->meta);
+                app_card_field(m, k, "ver", r->ver, sizeof r->ver);
+                r->app = 1;
+            } else {
+                if (k >= nv) break;
+                const pkg_t *p = &m->pkg[idx[k]];
+                snprintf(r->id, sizeof r->id, "%s", p->id);
+                snprintf(r->name, sizeof r->name, "%s", p->name);
+                card_field_any(m, idx[k], "meta", r->meta, sizeof r->meta);
+                card_field_any(m, idx[k], "ver", r->ver, sizeof r->ver);
+                card_field_any(m, idx[k], "from", r->from, sizeof r->from);
+                r->state = card_state(m, idx[k]);
+                r->chan = !strcmp(p->channel, "beta") ? 2 : 1;
+                r->cpu = !strcmp(p->cpu, "WARN") || !strcmp(p->cpu, "FAIL");
+                r->closed = p->closed;
+                snprintf(r->tested, sizeof r->tested, "%s", p->tested);
+            }
+            v->nrow++;
+        }
+    } else {
+        htile_t t[HOME_MAXT];
+        int total, top, nt = home_new(m, t, &total, &top);
+        snprintf(v->news_head, sizeof v->news_head, "NEW THIS WEEK  \xc2\xb7  %d plugin%s", total, total == 1 ? "" : "s");
+        for (int i = 0; i < HOME_TILES && m->hn_off + i < nt; i++) {
+            int k = m->hn_off + i;
+            const pkg_t *p = &m->pkg[t[k].lead];
+            ntile_t *x = &v->news[v->nnews++];
+            snprintf(x->id, sizeof x->id, "%s", p->id);
+            snprintf(x->title, sizeof x->title, "%s", t[k].n > 1 ? p->author : p->name);
+            char when[16];
+            home_when(t[k].day, top, p->added, when, sizeof when);
+            if (t[k].n > 1) snprintf(x->sub, sizeof x->sub, "%d plugins  \xc2\xb7  latest %s", t[k].n, when);
+            else snprintf(x->sub, sizeof x->sub, "by %s  \xc2\xb7  %s", p->author, when);
+            if (t[k].n > 1) snprintf(x->badge, sizeof x->badge, "%d NEW", t[k].n); else snprintf(x->badge, sizeof x->badge, "NEW");
+            x->batch = t[k].n > 1;
+        }
+        int pk[8], np = home_picks(m, pk, HOME_TILES);
+        for (int i = 0; i < np; i++) {
+            const pkg_t *p = &m->pkg[pk[i]];
+            ntile_t *x = &v->picks[v->npicks++];
+            snprintf(x->id, sizeof x->id, "%s", p->id);
+            snprintf(x->title, sizeof x->title, "%s", p->name);
+            snprintf(x->sub, sizeof x->sub, "by %s", p->author);
+        }
+    }
+    snprintf(v->drive, sizeof v->drive, "%s", m->dev ? m->dev->base : "");
+    pthread_mutex_unlock(&m->mu);
+    mgr_get_param(m, "status", v->status, sizeof v->status);
+    if (mgr_get_param(m, "status_kind", tmp, sizeof tmp) >= 0) v->status_kind = atoi(tmp);
+    if (mgr_get_param(m, "apply_state", tmp, sizeof tmp) >= 0) v->apply = atoi(tmp);
+    if (mgr_get_param(m, "progress", tmp, sizeof tmp) >= 0) v->busy = atoi(tmp);
 }
 
 static int mgr_get_param(void *inst, const char *key, char *b, int n) {
@@ -5467,7 +5809,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "src_btn") || (!strncmp(key, "src_pick", 8) && key[8]) || !strcmp(key, "style_btn") || (!strncmp(key, "style_pick", 10) && key[10]) ||
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
-               !strcmp(key, "app_back") ||
+               !strcmp(key, "app_back") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
                !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) ||
                !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");

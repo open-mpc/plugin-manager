@@ -196,6 +196,26 @@ for p in snap["plugins"]:
         v.update(stand)
         for a in (v.get("assets") or {}).values(): a.update(stand)
 json.dump(snap, open(os.path.join(out, "catalog-live.json"), "w"), indent=1)
+# the thumbnail tiles (src/tiles.h): an index and tiles for the first plugins of the snapshot: "tile-ok" ids with good tiles (a red small one
+# and a green large one), one whose file is cut short, one that has no file, and one with an id that must be ignored
+td = os.path.join(out, "tiles")
+os.makedirs(td, exist_ok=True)
+def pmt(w, h, v, cut=0):
+    b = b"PMT1" + w.to_bytes(2, "little") + h.to_bytes(2, "little") + v.to_bytes(2, "little") * (w * h)
+    return b[:len(b) - cut]
+tids = [p["id"] for p in snap["plugins"][:4]]
+tl = {}
+for i, tid in enumerate(tids):
+    hs, hl = "%012x" % (0x1000 + i), "%012x" % (0x2000 + i)
+    tl[tid] = [hs, hl]
+    if i < 2:
+        open(os.path.join(td, "%s.s.%s.pmt" % (tid, hs)), "wb").write(pmt(136, 68, 0xF800))
+        open(os.path.join(td, "%s.l.%s.pmt" % (tid, hl)), "wb").write(pmt(224, 112, 0x07E0))
+    elif i == 2:
+        open(os.path.join(td, "%s.s.%s.pmt" % (tid, hs)), "wb").write(pmt(136, 68, 0xF800, cut=10))   # cut short
+tl["bad id/../x"] = ["0" * 12, "0" * 12]
+json.dump({"format": "PMT1", "small": [136, 68], "large": [224, 112], "tiles": dict(sorted(tl.items()))}, open(os.path.join(td, "index.json"), "w"), separators=(",", ":"))
+open(os.path.join(out, "tile-ids.txt"), "w").write(" ".join(tids) + "\n")
 json.dump({"schema": 1, "patches": []}, open(os.path.join(out, "patches-live.json"), "w"))
 # a thumbnail pack (DESIGN 6c) for this PM_VERSION: two small skins "as released" (tests/run.sh copies them into the fake plugin folder) and the
 # pack vst/thumbs_pack.py makes against a rebuild that adds one id, changes TUI.json and adds an image
