@@ -208,7 +208,7 @@ typedef struct {
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
-    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200], dl[300], sha[68], folder[48], minos[16]; int tool; } app[8]; int napp, appd;
+    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200], dl[300], sha[68], folder[48], minos[16], conf[160]; int tool; } app[8]; int napp, appd;
     int tool_a, tool_op, tool_conf_a; long long tool_conf_ms;   /* a launcher app (kind "tool") being installed (op 1) or removed (op 2); the app whose REMOVE awaits a second tap */
     /* the thumbnail tiles (tiles.h): the site's index, the requests the screen made, the converted tiles, and the thread that fetches them */
     tile_idx_t tidx; time_t tidx_at; tcache_t *tc;
@@ -1257,7 +1257,8 @@ static void patches_load(mgr_t *m) {   /* the worker, on each refresh; nothing c
 }
 /* The MPC apps (Live OS ...): device_apps.json {"systems": [{id, device, title, summary, author, version, docs, ...}]}. Only the fields the
  * Apps shelf shows are kept, and only apps for an MPC. Offline keeps the list read before. */
-typedef struct { char id[40], device[12], title[72], author[48], version[24], summary[300], docs[200], kind[12], dl[300], sha[68], itype[12], folder[48], minos[16]; } appin_t;
+typedef struct { char id[40], device[12], title[72], author[48], version[24], summary[300], docs[200], kind[12], dl[300], sha[68], itype[12], folder[48], minos[16], conf[160]; } appin_t;
+static int ap_plain_id(const char *s);
 static const char *ap_dl(const char *key, const char *v, void *ud) {   /* "download": {url, sha256} */
     appin_t *x = ud;
     if (*v == '"' && !strcmp(key, "url")) return jstr(v, x->dl, sizeof x->dl);
@@ -1269,6 +1270,22 @@ static const char *ap_inst(const char *key, const char *v, void *ud) {   /* "ins
     if (*v == '"' && !strcmp(key, "type")) return jstr(v, x->itype, sizeof x->itype);
     if (*v == '"' && !strcmp(key, "folder")) return jstr(v, x->folder, sizeof x->folder);
     if (*v == '"' && !strcmp(key, "min_os")) return jstr(v, x->minos, sizeof x->minos);
+    if (*v == '[' && !strcmp(key, "conflicts")) {   /* add-in ids that must be gone first: kept as "id id id" */
+        const char *q = ws(v + 1);
+        size_t k = 0;
+        while (*q == '"') {
+            char id[48];
+            q = jstr(q, id, sizeof id);
+            if (!q) return NULL;
+            size_t l = strlen(id);
+            if (!ap_plain_id(id) || k + l + 2 > sizeof x->conf) { x->conf[0] = 0; k = sizeof x->conf; }   /* one bad id: not installable (ap_is_tool) */
+            else { if (k) x->conf[k++] = ' '; memcpy(x->conf + k, id, l + 1); k += l; }
+            q = ws(q);
+            if (*q == ',') q = ws(q + 1);
+        }
+        if (k >= sizeof x->conf) snprintf(x->itype, sizeof x->itype, "bad");
+        return *q == ']' ? q + 1 : NULL;
+    }
     return NULL;
 }
 static const char *ap_member(const char *key, const char *v, void *ud) {
@@ -1294,6 +1311,7 @@ static int ap_plain(const char *s, int dots) {
     for (; *s; s++) if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '-' || *s == '_' || *s == '+' || (dots && *s == '.'))) return 0;
     return 1;
 }
+static int ap_plain_id(const char *s) { return ap_plain(s, 0); }
 static int ap_is_tool(const appin_t *x) {
     if (strcmp(x->kind, "tool") || strcmp(x->itype, "launcher") || !ap_plain(x->folder, 0) || !ap_plain(x->version, 1) || !x->minos[0]) return 0;
     if (strlen(x->sha) != 64 || strspn(x->sha, "0123456789abcdef") != 64) return 0;
@@ -1342,6 +1360,7 @@ static void apps_load(mgr_t *m) {
         snprintf(m->app[i].sha, sizeof m->app[i].sha, "%s", m->app[i].tool ? tmp[i].sha : "");
         snprintf(m->app[i].folder, sizeof m->app[i].folder, "%s", m->app[i].tool ? tmp[i].folder : "");
         snprintf(m->app[i].minos, sizeof m->app[i].minos, "%s", m->app[i].tool ? tmp[i].minos : "");
+        snprintf(m->app[i].conf, sizeof m->app[i].conf, "%s", m->app[i].tool ? tmp[i].conf : "");
     }
     if (m->napp != l.n) m->rev++;
     m->napp = l.n;
@@ -3928,6 +3947,17 @@ static void do_tool(mgr_t *m) {
         if (!safe(root) || sh(cmd)) say(m, ERR, "%s: could not be removed", t.title);
         else say(m, OK, "%s removed. If it had added a library to MPC, that goes at the next restart of MPC.", t.title);
         return;
+    }
+    /* an add-in this app replaces (the 2.x Plugin Manager app): installing both would load two libraries into MPC. Refused until it is removed. */
+    {
+        const char *ad = getenv("PM_ADDINS");
+        char ids[sizeof t.conf], *sp = NULL;
+        snprintf(ids, sizeof ids, "%s", t.conf);
+        for (char *id = strtok_r(ids, " ", &sp); id; id = strtok_r(NULL, " ", &sp)) {
+            char dd[300];
+            snprintf(dd, sizeof dd, "%s/%s", ad && *ad ? ad : "/data/mpc-addins", id);
+            if (is_dir(dd)) { say(m, ERR, "%s: the add-in \"%s\" is installed and would load beside it. Remove it first (the Addins list), then install this.", t.title, id); return; }
+        }
     }
     say(m, OK, "Downloading %s\xe2\x80\xa6", t.title);
     stage_pick(m);

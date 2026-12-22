@@ -21,18 +21,19 @@ static void tap(int row) { char k[16]; snprintf(k, sizeof k, "r%d_act", row); mg
 static int exists(const char *p) { return access(p, F_OK) == 0; }
 static void status(char *b, size_t n) { mgr_get_param(M, "status", b, (int)n); }
 int main(void) {
-    system("rm -rf " L " /tmp/pm-tool-escaped.txt /tmp/pm-tool-uninstall-ran; mkdir -p /tmp/openmpc-pm");
+    system("rm -rf " L " /tmp/pm-addins-test /tmp/pm-tool-escaped.txt /tmp/pm-tool-uninstall-ran; mkdir -p /tmp/openmpc-pm /tmp/pm-addins-test/fx-old-addin");
+    setenv("PM_ADDINS", "/tmp/pm-addins-test", 1);
     setenv("PM_LAUNCHERS", L, 1);
     setenv("PM_TILES_RAM", "1", 1);
     M = mgr_create(NULL);
     CHECK(M != NULL, "engine");
     if (!M) return 1;
     for (int i = 0; i < 300 && !(M->napp && M->loaded); i++) usleep(100000);
-    CHECK(M->napp == 5, "five listed apps (%d)", M->napp);
+    CHECK(M->napp == 6, "six listed apps (%d)", M->napp);
     mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
     CHECK(state(1) == S_INSTALL && state(2) == S_INSTALL && state(3) == S_INSTALL && state(4) == S_INSTALL, "four launcher apps offer INSTALL (%d %d %d %d)", state(1), state(2), state(3), state(4));
-    CHECK(state(5) == S_NONE, "an app over plain http is listed only (%d)", state(5));
-    CHECK(M->app[4].tool == 0 && M->app[0].tool == 1, "tool flags");
+    CHECK(state(5) == S_INSTALL, "the fifth offers INSTALL (%d)", state(5));
+    CHECK(M->app[5].tool == 0 && M->app[0].tool == 1 && M->app[4].tool == 1, "an app over plain http is listed only (the sixth, on the next page)");
     /* refused: a name that climbs out, the wrong folder, a wrong sha256: nothing is installed, nothing escapes */
     tap(2);
     CHECK(!exists(L "/tool-evil") && !exists("/tmp/pm-tool-escaped.txt") && state(2) == S_INSTALL, "a zip with a name that climbs out is refused");
@@ -43,9 +44,15 @@ int main(void) {
     char st[300];
     status(st, sizeof st);
     CHECK(st[0], "a status line says so");
-    /* a plain http app has no button */
+    /* an add-in it replaces is still there: refused, with the reason; gone: installed */
     tap(5);
-    CHECK(!exists(L "/tool-http"), "no install over plain http");
+    status(st, sizeof st);
+    CHECK(!exists(L "/tool-conf") && state(5) == S_INSTALL && strstr(st, "fx-old-addin"), "refused while the old add-in is installed (%s)", st);
+    system("rmdir /tmp/pm-addins-test/fx-old-addin");
+    tap(5);
+    CHECK(exists(L "/tool-conf/launcher.json") && state(5) == S_INSTALLED, "installed once the add-in is gone");
+    system("rm -rf " L "/tool-conf");
+    CHECK(!exists(L "/tool-http"), "nothing from the plain http app");
     /* install */
     tap(1);
     CHECK(exists(L "/tool-good/launcher.json") && exists(L "/tool-good/start.sh") && exists(L "/tool-good/sub/data.txt"), "installed: its files");
@@ -71,7 +78,7 @@ int main(void) {
     system("mkdir -p " L "/tool-good && echo '{}' > " L "/tool-good/launcher.json");
     CHECK(state(1) == S_INSTALLED, "a hand-made folder is INSTALLED (%d)", state(1));
     mgr_destroy(M);
-    system("rm -rf " L " /tmp/pm-tool-uninstall-ran");
+    system("rm -rf " L " /tmp/pm-addins-test /tmp/pm-tool-uninstall-ran");
     printf(bad ? "tools_engine_test: %d FAILED\n" : "tools_engine_test OK\n", bad);
     return bad != 0;
 }
