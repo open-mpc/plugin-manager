@@ -66,8 +66,8 @@ fi
 systemctl stop "$U" 2>/dev/null
 systemctl reset-failed "$U" 2>/dev/null
 if command -v systemd-run >/dev/null 2>&1; then
-    systemd-run --unit="$U" --collect --quiet --setenv=PM_PAGE_SKIN="$R/Plugin Skins" "$BIN" && log "started $BIN"
+    systemd-run --unit="$U" --collect --quiet --setenv=PM_PAGE_SKIN="$R/Plugin Skins" --setenv=PM_NATIVE=1 --setenv=PM_PAGE_FONTS="$D" "$BIN" && log "started $BIN"
 else
-    PM_PAGE_SKIN="$R/Plugin Skins" nohup "$BIN" >/dev/null 2>&1 &
+    PM_PAGE_SKIN="$R/Plugin Skins" PM_NATIVE=1 PM_PAGE_FONTS="$D" nohup "$BIN" >/dev/null 2>&1 &
     log "started $BIN (no systemd-run)"
 fi

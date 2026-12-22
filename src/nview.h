@@ -4,7 +4,7 @@
 #define PM_NVIEW_H
 #define NV_ROWS 9
 #define NV_CHIPS 16
-#define NV_TILES 3
+#define NV_TILES 12   /* tiles per shelf the screen can swipe through */
 typedef struct {
     char id[40], name[72], meta[200], ver[24], from[24], tested[40];
     int state;       /* manager.c's S_*: 0 none, 1 install, 2 update, 3 installed, 4 queued install, 5 queued update, 6 queued removal, 7 disabled, 8 menu, 9 register, 10 queued register */
@@ -36,6 +36,7 @@ typedef struct {
     int total;       /* plugins in the list */
     int updates;     /* updates available */
     int page, pages, rows;
+    int first;       /* the list: the number of row[0] among all the rows (the window the screen asked for with nfirst) */
     nrow_t row[NV_ROWS]; int nrow;
     ntile_t news[NV_TILES]; int nnews; char news_head[100];
     ntile_t picks[NV_TILES]; int npicks;

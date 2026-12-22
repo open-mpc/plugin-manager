@@ -94,6 +94,9 @@ static native_t N_nat;
 static nview_t N_v;
 static mgr_t *N_m;
 static int N_H, N_Hc;
+static int N_sy, N_sx[2];                  /* the scroll offsets, in pixels */
+static int N_reg, N_moved, N_x0, N_y0, N_lx, N_ly;   /* a touch: what it started on (1 list or details, 2 and 3 the shelves), whether it became a scroll */
+static unsigned long long N_sig;           /* what the list or page shows: when it changes the scroll starts again at the top */
 
 static const uint8_t *n_tile(void *ud, const char *id, int large, int *w, int *h) {
     const tcache_ent_t *t = tile_get((mgr_t *)ud, id, large);
@@ -101,21 +104,54 @@ static const uint8_t *n_tile(void *ud, const char *id, int large, int *w, int *h
     *w = t->w; *h = t->h;
     return t->rgb;
 }
+static unsigned long long n_signature(const nview_t *v) {
+    unsigned long long h = 1469598103934665603ull;
+    const char *parts[5] = { v->d.id, v->style, v->tag, v->query, "" };
+    for (int i = 0; i < 4; i++) for (const char *c = parts[i]; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ull;
+    int ints[5] = { v->det, v->home, v->kind, v->sort, v->plain };
+    for (int i = 0; i < 5; i++) h = (h ^ (unsigned)ints[i]) * 1099511628211ull;
+    return h;
+}
+static int n_clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
 static int n_render(uint8_t *fb, int W, int H) {
     if (!P.ok || P.tab < 0 || P.tab >= P.ntabs || strcmp(P.tabname[P.tab], "DISCOVER") && strcmp(P.tabname[P.tab], "PLUGINS")) return 0;   /* PLUGINS: the name the skins of 2.x give the same tab */
+    char fr[16];
+    snprintf(fr, sizeof fr, "%d", N_sy > N_nat.hdr_h ? (N_sy - N_nat.hdr_h) / NAT_RH : 0);
+    mgr_set_param(N_m, "nfirst", fr);   /* the engine sends the rows from here */
     nview_fill(N_m, &N_v);
     if (!N_v.plain && !N_v.det) return 0;
+    unsigned long long sig = n_signature(&N_v);
+    if (sig != N_sig) {   /* another list or page: back to the top */
+        N_sig = sig; N_sy = N_sx[0] = N_sx[1] = 0;
+        mgr_set_param(N_m, "nfirst", "0");
+        nview_fill(N_m, &N_v);
+    }
     N_ui.fb = fb; N_ui.W = W; N_ui.H = H;
     N_H = H;
     N_Hc = content_h(H);
     memset(fb, 0, (size_t)W * H * 3);
+    N_nat.sy = N_sy = n_clamp(N_sy, N_nat.max_y); N_nat.sx[0] = N_sx[0]; N_nat.sx[1] = N_sx[1];
     native_draw(&N_ui, &N_nat, &N_v, N_Hc);
+    N_sy = n_clamp(N_sy, N_nat.max_y); N_sx[0] = n_clamp(N_sx[0], N_nat.max_sx[0]); N_sx[1] = n_clamp(N_sx[1], N_nat.max_sx[1]);
     if (P.tabbar) draw_tabbar(fb, W, H, N_Hc);
-    if (!N_v.home && N_nat.fit != N_v.rows) {   /* the engine pages by what fits under the chips: it redraws by itself when it has been told */
-        char r[8];
-        snprintf(r, sizeof r, "%d", N_nat.fit);
-        mgr_set_param(N_m, "rows", r);
+    return 1;
+}
+/* a finger down or dragging: a drag that starts in the list (or the details) scrolls it up and down, one that starts on a shelf of tiles swipes that shelf sideways */
+static int n_touch(int ev, int x, int y) {
+    if (ev == 0) {
+        N_x0 = N_lx = x; N_y0 = N_ly = y; N_moved = 0; N_reg = 0;
+        if (N_nat.vp_y1 > 0 && y >= N_nat.vp_y0 && y < N_nat.vp_y1) N_reg = 1;
+        for (int s = 0; s < 2; s++) if (N_nat.shelf_y0[s] > 0 && y >= N_nat.shelf_y0[s] && y < N_nat.shelf_y1[s]) N_reg = 2 + s;
+        return 0;
     }
+    if (!N_reg) return 0;
+    int moved = (N_reg == 1 ? abs(y - N_y0) : abs(x - N_x0)) >= 16;   /* below that it is still a tap */
+    if (!N_moved && !moved) return 0;
+    if (!N_moved) { N_moved = 1; N_lx = N_x0; N_ly = N_y0; }
+    int dx = x - N_lx, dy = y - N_ly;
+    N_lx = x; N_ly = y;
+    if (N_reg == 1) N_sy = n_clamp(N_sy - dy, N_nat.max_y);
+    else N_sx[N_reg - 2] = n_clamp(N_sx[N_reg - 2] - dx, N_nat.max_sx[N_reg - 2]);
     return 1;
 }
 static int n_tap(int x, int y) {
@@ -126,8 +162,10 @@ static int n_tap(int x, int y) {
         announce_tab();
         return 1;
     }
+    if (N_moved) { N_moved = 0; N_reg = 0; return 1; }   /* the finger scrolled: that was no tap */
     const nhit_t *h = nat_at(&N_nat, x, y);
     if (!h || !h->key[0]) return 0;
+    if (!strcmp(h->key, "scroll_top")) { N_sy = 0; return 1; }
     if (h->momentary) { mgr_set_param(N_m, h->key, "1"); mgr_set_param(N_m, h->key, "0"); }
     else mgr_set_param(N_m, h->key, h->val);
     return 1;
@@ -136,7 +174,7 @@ static uint64_t n_state(void) {
     char b[24];
     return mgr_get_param(N_m, "display_rev", b, sizeof b) >= 0 ? (uint64_t)strtoull(b, NULL, 10) : 0;
 }
-static const page_native_t N_hook = {n_render, n_tap, n_state};
+static const page_native_t N_hook = {n_render, n_tap, n_state, n_touch};
 static void native_start(void *inst, const char *fonts) {
     const char *on = getenv("PM_NATIVE");
     if (!on || strcmp(on, "1")) return;

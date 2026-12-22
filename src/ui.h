@@ -18,7 +18,11 @@ typedef struct {
     stbtt_fontinfo font[2];    /* 0 regular (SemiBold), 1 bold */
     unsigned char *fdata[2];
     int fonts;
+    int clip, cx0, cy0, cx1, cy1;   /* clip: draw only inside [cx0,cx1) x [cy0,cy1) (a scrolling area); 0: the whole picture */
 } ui_t;
+#define UI_IN(u, x, y) (!(u)->clip || ((x) >= (u)->cx0 && (x) < (u)->cx1 && (y) >= (u)->cy0 && (y) < (u)->cy1))
+static void ui_clip(ui_t *u, int x, int y, int w, int h) { u->clip = 1; u->cx0 = x; u->cy0 = y; u->cx1 = x + w; u->cy1 = y + h; }
+static void ui_noclip(ui_t *u) { u->clip = 0; }
 
 static int ui_read_file(const char *path, unsigned char **out) {
     FILE *f = fopen(path, "rb");
@@ -44,8 +48,10 @@ static int ui_font_load(ui_t *u, const char *regular, const char *bold) {
 __attribute__((unused)) static void ui_free(ui_t *u) { for (int i = 0; i < 2; i++) { free(u->fdata[i]); u->fdata[i] = NULL; } u->fonts = 0; }
 
 static void ui_fill(ui_t *u, int x, int y, int w, int h, uint32_t rgb) {
-    for (int j = y < 0 ? 0 : y; j < y + h && j < u->H; j++)
-        for (int i = x < 0 ? 0 : x; i < x + w && i < u->W; i++) {
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + w < u->W ? x + w : u->W, y1 = y + h < u->H ? y + h : u->H;
+    if (u->clip) { if (x0 < u->cx0) x0 = u->cx0; if (y0 < u->cy0) y0 = u->cy0; if (x1 > u->cx1) x1 = u->cx1; if (y1 > u->cy1) y1 = u->cy1; }
+    for (int j = y0; j < y1; j++)
+        for (int i = x0; i < x1; i++) {
             uint8_t *d = u->fb + ((size_t)j * u->W + i) * 3;
             d[0] = (uint8_t)(rgb >> 16); d[1] = (uint8_t)(rgb >> 8); d[2] = (uint8_t)rgb;
         }
@@ -53,7 +59,7 @@ static void ui_fill(ui_t *u, int x, int y, int w, int h, uint32_t rgb) {
 
 /* A pixel blended over what is there, a = 0..255 */
 static void ui_px(ui_t *u, int x, int y, uint32_t rgb, unsigned a) {
-    if (x < 0 || y < 0 || x >= u->W || y >= u->H || !a) return;
+    if (x < 0 || y < 0 || x >= u->W || y >= u->H || !a || !UI_IN(u, x, y)) return;
     uint8_t *d = u->fb + ((size_t)y * u->W + x) * 3;
     d[0] = (uint8_t)((((rgb >> 16) & 255) * a + d[0] * (255 - a)) / 255);
     d[1] = (uint8_t)((((rgb >> 8) & 255) * a + d[1] * (255 - a)) / 255);
@@ -217,7 +223,7 @@ static void ui_blit_rgb(ui_t *u, const uint8_t *src, int w, int h, int x, int y,
     for (int j = 0; j < dh; j++)
         for (int i = 0; i < dw; i++) {
             int xx = x + i, yy = y + j;
-            if (xx < 0 || yy < 0 || xx >= u->W || yy >= u->H) continue;
+            if (xx < 0 || yy < 0 || xx >= u->W || yy >= u->H || !UI_IN(u, xx, yy)) continue;
             const uint8_t *s = src + ((size_t)(j * h / dh) * w + (size_t)(i * w / dw)) * 3;
             memcpy(u->fb + ((size_t)yy * u->W + xx) * 3, s, 3);
         }

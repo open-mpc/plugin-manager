@@ -189,6 +189,7 @@ typedef struct {
     char q[28];                   /* the search (typed on the drawn keyboard), "" none */
     int view;                     /* the skin tab up: 0 DISCOVER, 1 MANAGE (tab_shown) */
     int hn_off;                   /* New this week: the first tile shown (3 a page) */
+    int nfirst;                   /* the native list: the first row of the window it asked for (it scrolls by pixels, not by pages) */
     int home;                     /* DISCOVER shows its shelf home (kinds, New this week, Picks) until a filter, a search or a sort is chosen */
     long long discover_ms, manage_ms;   /* when wsel/qpage's name, and mwsel/mqpage's, was last asked (tab_shown) */
     int disc_pend;                /* DISCOVER's name was asked and no MANAGE name has followed yet: the tab is not settled */
@@ -5222,7 +5223,11 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     if (!strcmp(key, "mwsel")) key = "wsel";   /* MANAGE's own Q-Link params (tab_shown): the same wheel and page */
     else if (!strcmp(key, "mqpage")) key = "qpage";
     pthread_mutex_lock(&m->mu);
-    if (!strcmp(key, "rows")) {   /* cards per page, for a taller screen (the mode-slot page); the first card shown stays in view */
+    if (!strcmp(key, "nfirst")) {   /* the native screen scrolls its list: the first row it needs (nview_fill gives it a window from there) */
+        int f = (int)v;
+        if (f < 0) f = 0;
+        if (f != m->nfirst) { m->nfirst = f; m->rev++; }
+    } else if (!strcmp(key, "rows")) {   /* cards per page, for a taller screen (the mode-slot page); the first card shown stays in view */
         int r = (int)v;
         if (r >= 1 && r <= ROWS_MAX && r != m->rows) {
             int first = m->page * m->rows;
@@ -5345,7 +5350,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->detail[0] = 0;
     } else if (v >= 0.5 && !strcmp(key, "app_back")) {
         m->appd = 0;
-    } else if (v >= 0.5 && (!strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) ||
+    } else if (v >= 0.5 && (!strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) ||
                             !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev"))) {   /* the shelf home's taps */
         if (!strcmp(key, "home_show")) home_reset(m);
         else if (!m->loaded || busy) {}
@@ -5365,6 +5370,19 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
             m->sort = !strcmp(key, "hn_all") ? 1 : m->sort;
             m->home = 0;
             m->page = 0;
+        } else if ((!strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4)) && key[4] >= '1' && key[4] <= '9') {   /* the native screen's tiles: hn_t<N> / hp_t<N>, N counted from the first tile of the shelf */
+            int k = atoi(key + 4) - 1;
+            if (key[1] == 'n') {
+                htile_t t[HOME_MAXT];
+                int total, top, nt = home_new(m, t, &total, &top);
+                if (k >= 0 && k < nt && t[k].n > 1) {
+                    snprintf(m->q, sizeof m->q, "%s", m->pkg[t[k].lead].author);
+                    m->sort = 1; m->home = 0; m->page = 0;
+                } else if (k >= 0 && k < nt) { m->sel = t[k].lead; snprintf(m->detail, sizeof m->detail, "%s", m->pkg[t[k].lead].id); }
+            } else {
+                int pk[8], np = home_picks(m, pk, 8);
+                if (k >= 0 && k < np) { m->sel = pk[k]; snprintf(m->detail, sizeof m->detail, "%s", m->pkg[pk[k]].id); }
+            }
         } else if (!strncmp(key, "hn_open", 7) && key[7] >= '1' && key[7] <= '0' + HOME_TILES) {
             htile_t t[HOME_MAXT];
             int total, top, nt = home_new(m, t, &total, &top), k = key[7] - '1' + m->hn_off;
@@ -5566,9 +5584,12 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (!strcmp(key, "apply") && !busy) {
         if (m->ready) m->confirm = 1;   /* restart only from the prompt */
         else if (can_apply(m)) post_prepare(m);
-    } else if (key[0] == 'r' && key[1] >= '1' && key[1] <= '0' + m->rows && key[2] == '_' && !m->detail[0]) {
-        int k = m->page * m->rows + key[1] - '1';
-        const char *f = key + 3;
+    } else if (!m->detail[0] && ((key[0] == 'r' && key[1] >= '1' && key[1] <= '0' + m->rows && key[2] == '_') ||
+                                 (!strncmp(key, "row", 3) && key[3] >= '1' && key[3] <= '9' && strchr(key + 3, '_')))) {
+        /* r<N>_open / r<N>_act: the Nth card of the page; row<N>_open / row<N>_act: the native screen's, N counted from the top of the whole list */
+        int abs_ = key[1] == 'o';
+        int k = abs_ ? atoi(key + 3) - 1 : m->page * m->rows + key[1] - '1';
+        const char *f = abs_ ? strchr(key + 3, '_') + 1 : key + 3;
         if (al) {   /* an app's row: its page; a launcher app (catalog kind "tool") also has INSTALL / UPDATE, and REMOVE on a second tap */
             if (k < nv && !strcmp(f, "open")) m->appd = k + 1;
             else if (k < nv && !strcmp(f, "act") && APPS(m)[k].tool && !busy && !m->job) {
@@ -5644,7 +5665,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     v->total = al ? NAPPS(m) : nv;
     v->updates = count_updates(m);
     v->queued = count_queued(m);
-    v->rows = m->rows < NV_ROWS ? m->rows : NV_ROWS;
+    v->rows = NV_ROWS;
     int n = al ? NAPPS(m) : nv;
     v->pages = n ? (n + m->rows - 1) / m->rows : 1;
     v->page = m->page < v->pages ? m->page : v->pages - 1;
@@ -5676,8 +5697,10 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         nv = visible(m, idx);
     }
     if (!v->home) {
+        int n0 = al ? NAPPS(m) : nv;
+        v->first = m->nfirst < n0 ? m->nfirst : (n0 > 0 ? n0 - 1 : 0);
         for (int i = 0; i < v->rows; i++) {
-            int k = m->page * m->rows + i;
+            int k = v->first + i;
             nrow_t *r = &v->row[v->nrow];
             if (al) {
                 if (k >= NAPPS(m)) break;
@@ -5707,8 +5730,8 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         htile_t t[HOME_MAXT];
         int total, top, nt = home_new(m, t, &total, &top);
         snprintf(v->news_head, sizeof v->news_head, "NEW THIS WEEK  \xc2\xb7  %d plugin%s", total, total == 1 ? "" : "s");
-        for (int i = 0; i < HOME_TILES && m->hn_off + i < nt; i++) {
-            int k = m->hn_off + i;
+        for (int i = 0; i < NV_TILES && i < nt; i++) {
+            int k = i;
             const pkg_t *p = &m->pkg[t[k].lead];
             ntile_t *x = &v->news[v->nnews++];
             snprintf(x->id, sizeof x->id, "%s", p->id);
@@ -5720,8 +5743,8 @@ static void nview_fill(mgr_t *m, nview_t *v) {
             if (t[k].n > 1) snprintf(x->badge, sizeof x->badge, "%d NEW", t[k].n); else snprintf(x->badge, sizeof x->badge, "NEW");
             x->batch = t[k].n > 1;
         }
-        int pk[8], np = home_picks(m, pk, HOME_TILES);
-        for (int i = 0; i < np; i++) {
+        int pk[8], np = home_picks(m, pk, 8);
+        for (int i = 0; i < np && i < NV_TILES; i++) {
             const pkg_t *p = &m->pkg[pk[i]];
             ntile_t *x = &v->picks[v->npicks++];
             snprintf(x->id, sizeof x->id, "%s", p->id);
@@ -6120,7 +6143,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
                !strcmp(key, "app_back") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
-               !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) ||
+               !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) ||
                !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");
     else ok = 0;

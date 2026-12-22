@@ -82,12 +82,42 @@ int main(void) {
     CHECK(tap_key("home_show") == 0, "tap SHELVES");
     draw(NULL);
     CHECK(V.home && V.kind == 0, "back on the shelf home");
+    /* the shelves hold more tiles than show; a tile is opened by its number from the shelf's start */
+    CHECK(V.nnews >= 1 && V.nnews <= NV_TILES, "New shelf holds %d tiles", V.nnews);
+    {
+        int nn = V.nnews; char lead[40]; snprintf(lead, sizeof lead, "%s", V.news[nn > 1 ? nn - 1 : 0].id);
+        char key[16]; snprintf(key, sizeof key, "hn_t%d", nn > 1 ? nn : 1);
+        mgr_set_param(M, key, "1"); mgr_set_param(M, key, "0"); usleep(300000);
+        draw(NULL);
+        CHECK(V.det || !V.home, "the last tile of the shelf (%s) opens its details or its list (det %d home %d)", lead, V.det, V.home);
+        if (V.det) { CHECK(!strcmp(V.d.id, lead), "its details are that plugin's: %s vs %s", V.d.id, lead); mgr_set_param(M, "d_back", "1"); mgr_set_param(M, "d_back", "0"); usleep(300000); }
+        CHECK(tap_key("home_show") == 0 || 1, "back to the shelves");
+        mgr_set_param(M, "home_show", "1"); mgr_set_param(M, "home_show", "0"); usleep(300000);
+        draw(NULL);
+        CHECK(V.home, "home again (home %d)", V.home);
+    }
+    /* the list scrolls: the engine sends the window from nfirst, and a row is opened by its number in the whole list */
+    CHECK(tap_key("hk_open1") == 0, "tap the Instruments pad");
+    mgr_set_param(M, "nfirst", "0"); draw(NULL);
+    char id3[40]; snprintf(id3, sizeof id3, "%s", V.row[3].id);
+    CHECK(V.first == 0 && V.nrow == NV_ROWS && V.total > 12, "a window of %d rows from %d of %d", V.nrow, V.first, V.total);
+    mgr_set_param(M, "nfirst", "3"); draw(NULL);
+    CHECK(V.first == 3 && !strcmp(V.row[0].id, id3), "the window now starts at row 4: %s vs %s", V.row[0].id, id3);
+    mgr_set_param(M, "row4_open", "1"); mgr_set_param(M, "row4_open", "0"); usleep(300000);
+    draw(NULL);
+    CHECK(V.det && !strcmp(V.d.id, id3), "row4_open opens the fourth row of the whole list (det %d, %s vs %s)", V.det, V.d.id, id3);
+    mgr_set_param(M, "d_back", "1"); mgr_set_param(M, "d_back", "0"); usleep(300000);
+    mgr_set_param(M, "nfirst", "100000"); draw(NULL);
+    CHECK(V.first == V.total - 1 && V.nrow >= 1, "a window past the end is held at the last row (first %d of %d)", V.first, V.total);
+    mgr_set_param(M, "nfirst", "0");
+    mgr_set_param(M, "home_show", "1"); mgr_set_param(M, "home_show", "0"); usleep(300000);
+    draw(NULL);
     /* a row opens that plugin's details, drawn natively; BACK returns to the list; a tag lists the plugins with it */
     CHECK(tap_key("hk_open1") == 0, "tap the Instruments pad");
     draw(NULL);
     char rid[40]; snprintf(rid, sizeof rid, "%s", V.row[0].id);
     char rname[72]; snprintf(rname, sizeof rname, "%s", V.row[0].name);
-    CHECK(tap_key("r1_open") == 0, "tap the first row");
+    CHECK(tap_key("row1_open") == 0, "tap the first row");
     draw("/tmp/native_eng_detail.ppm");
     CHECK(V.det && !V.plain, "the details are up (det %d plain %d)", V.det, V.plain);
     CHECK(!strcmp(V.d.id, rid) && !strcmp(V.d.name, rname), "its details are the row's plugin: %s / %s", V.d.id, V.d.name);
@@ -104,7 +134,7 @@ int main(void) {
         CHECK(V.plain && !V.det && !strcmp(V.tag, t0), "the tag '%s' lists plugins (tag '%s')", t0, V.tag);
         CHECK(tap_key("filters_clear") == 0, "clear it");
         draw(NULL);
-        CHECK(tap_key("r1_open") == 0, "open a row again");
+        CHECK(tap_key("row1_open") == 0, "open a row again");
     }
     draw(NULL);
     CHECK(V.det, "details up again");

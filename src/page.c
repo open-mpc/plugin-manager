@@ -759,7 +759,7 @@ static int page_write_png(const char *path, const uint8_t *fb, int W, int H) {
 
 /* The native screen (src/native.h, wired in daemon.c) draws some of the page itself: render returns 1 when it drew the frame (0: the skin page draws),
  * tap returns 1 when it took a tap at x, y, and state is a number that changes when what it shows changes. */
-typedef struct { int (*render)(uint8_t *fb, int W, int H); int (*tap)(int x, int y); uint64_t (*state)(void); } page_native_t;
+typedef struct { int (*render)(uint8_t *fb, int W, int H); int (*tap)(int x, int y); uint64_t (*state)(void); int (*touch)(int ev, int x, int y); } page_native_t;   /* touch: ev 0 down, 1 drag (scrolling); 1 returned: redraw */
 static const page_native_t *page_native;
 static int native_drawn;   /* the last frame was the native screen's: taps go to it */
 
@@ -799,6 +799,8 @@ __attribute__((unused)) static void *page_thread(void *arg) {
                 else if (sscanf(buf, "size %d %d", &x, &y) == 2) {
                     if (x > 0 && y > 0 && x <= 1280 && y <= 800 && (x != W || y != H)) { W = x; H = y; dirty = 1; }
                     shown = 1;
+                } else if ((sscanf(buf, "down %d %d", &x, &y) == 2 || sscanf(buf, "drag %d %d", &x, &y) == 2) && native_drawn && page_native && page_native->touch) {
+                    if (page_native->touch(buf[0] == 'd' && buf[1] == 'o' ? 0 : 1, x, y)) dirty = 1;
                 } else if (sscanf(buf, "up %d %d", &x, &y) == 2) { if ((native_drawn && page_native && page_native->tap(x, y)) || (!native_drawn && page_tap(x, y))) dirty = 1; }
             }
         }

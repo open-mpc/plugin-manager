@@ -32,9 +32,9 @@ int main(void) {
     strcpy(v.status, "Ready  \xc2\xb7  catalog from 5 minutes ago");
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_home.ppm");
-    CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hk_open6", "1") && has(&n, "hn_open3", "1") && has(&n, "hp_open2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1"), "the home's hit areas");
+    CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hk_open6", "1") && has(&n, "hn_t3", "1") && has(&n, "hp_t2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1"), "the home's hit areas");
     CHECK(!has(&n, "home_show", NULL) && !has(&n, "sort", NULL), "no SHELVES or sort on the home");
-    const nhit_t *h = nat_at(&n, 24 + 3 * 207 + 100, 100);   /* six pads, 195 wide, 12 apart */
+    const nhit_t *h = nat_at(&n, 24 + 3 * 207 + 100, 140);   /* six pads, 195 wide, 12 apart */
     CHECK(h && !strcmp(h->key, "hk_open3"), "a tap on the fourth pad is Addins, engine kind 3: got %s", h ? h->key : "none");
     int found = 0;
     for (int yy = 250; yy < 450 && !found; yy++) found = px(&u, 60, yy) == 0x28c85a;   /* the has-tile picture's green */
@@ -62,17 +62,52 @@ int main(void) {
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_list.ppm");
     CHECK(has(&n, "home_show", "1") && has(&n, "sort", "2") && has(&n, "nv_kind2", "1") && has(&n, "style_set2", "1") && has(&n, "tag_set1", "1") && has(&n, "filters_clear", "1"), "the list's hit areas");
-    CHECK(has(&n, "r1_open", "1") && has(&n, "r1_act", "1") && has(&n, "r5_act", "1") && has(&n, "page_prev", "1") && has(&n, "page_next", "1") && has(&n, "update_all", "1") && has(&n, "apply", "1"), "rows and the footer");
-    h = nat_at(&n, 1100, 260);
-    CHECK(h != NULL, "something at a row's action button");
+    CHECK(has(&n, "row1_open", "1") && has(&n, "row1_act", "1") && has(&n, "row4_act", "1") && !has(&n, "page_next", NULL) && has(&n, "update_all", "1") && has(&n, "apply", "1"), "rows and the footer");
+    for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "row1_act")) { h = nat_at(&n, n.hit[i].x + n.hit[i].w / 2, n.hit[i].y + n.hit[i].h / 2); break; }
+    CHECK(h && !strcmp(h->key, "row1_act"), "a tap on a row's action button is that button");
     int rows_drawn = 0;
-    for (int i = 0; i < n.nhit; i++) rows_drawn += n.hit[i].key[0] == 'r' && !strcmp(n.hit[i].key + 2, "_open");
-    CHECK(rows_drawn == 5, "five rows fit under the chips: %d", rows_drawn);
+    for (int i = 0; i < n.nhit; i++) rows_drawn += !strncmp(n.hit[i].key, "row", 3) && strstr(n.hit[i].key, "_open") && n.hit[i].h > 0;
+    CHECK(rows_drawn >= 4 && rows_drawn <= 5, "four rows and the top of a fifth show: %d", rows_drawn);
+    CHECK(n.pos_n == 30 && n.pos_a == 1 && n.pos_b >= 4 && n.pos_b <= 5, "the footer says rows %d-%d of %d", n.pos_a, n.pos_b, n.pos_n);
+    CHECK(n.max_y == n.hdr_h + 30 * NAT_RH - (n.vp_y1 - n.vp_y0) && !has(&n, "scroll_top", NULL), "scrolls %d, no TOP at the top", n.max_y);
     for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 740 && n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1281, "hit area %s inside the screen", n.hit[i].key);
     /* an empty list says so */
-    v.nrow = 0; v.pages = 1; v.apply = 0; v.updates = 0;
+    v.nrow = 0; v.total = 0; v.pages = 1; v.apply = 0; v.updates = 0;
     native_draw(&u, &n, &v, 738);
-    CHECK(!has(&n, "r1_open", NULL) && !has(&n, "page_next", NULL) && !has(&n, "apply", NULL), "an empty list has no rows, paging or APPLY");
+    CHECK(!has(&n, "row1_open", NULL) && n.pos_n == 0 && !has(&n, "apply", NULL), "an empty list has no rows, position or APPLY");
+    /* scrolling the list: rows move up by sy, the ones scrolled off cannot be tapped, TOP appears; a window further down draws from v.first */
+    {
+        memset(&v, 0, sizeof v);
+        v.plain = 1; v.kind = 2; v.kind_n[2] = 40; v.total = 40; v.first = 0; v.nrow = 9;
+        for (int i = 0; i < 9; i++) { nrow_t *r = &v.row[i]; snprintf(r->id, 40, "q%d", i); snprintf(r->name, 72, "Row %d", i + 1); strcpy(r->meta, "by x"); strcpy(r->ver, "v1"); r->state = 1; }
+        n.sy = 0; native_draw(&u, &n, &v, 738);
+        int y0 = 0; for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "row1_open")) y0 = n.hit[i].y;
+        n.sy = n.hdr_h + 2 * NAT_RH + 30; v.first = 2;   /* the host asked the engine for rows from 2 */
+        for (int i = 0; i < 9; i++) snprintf(v.row[i].name, 72, "Row %d", i + 3);
+        native_draw(&u, &n, &v, 738);
+        int y3 = 0; for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "row3_open")) y3 = n.hit[i].y;
+        CHECK(has(&n, "scroll_top", "1") && !has(&n, "row1_open", NULL) && y3 && y3 < y0 + 2 * NAT_RH, "scrolled: TOP offered, row 3 moved up (%d vs %d)", y3, y0);
+        CHECK(n.pos_a == 3 && n.pos_n == 40, "footer position starts at row %d of %d", n.pos_a, n.pos_n);
+        for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h == 0 || (n.hit[i].y >= 0 && n.hit[i].y + n.hit[i].h <= 740), "scrolled hit area %s inside the screen", n.hit[i].key);
+        n.sy = 99999; native_draw(&u, &n, &v, 738);   /* the host clamps by max_y; the draw itself never goes past the end */
+        n.sy = 0;
+    }
+    /* the shelves swipe sideways: more tiles than fit, shifted by sx, each tile keeps its own number */
+    {
+        memset(&v, 0, sizeof v);
+        v.plain = 1; v.home = 1; v.nnews = 8; v.npicks = 2;
+        for (int i = 0; i < 8; i++) { snprintf(v.news[i].id, 40, "n%d", i); snprintf(v.news[i].title, 72, "New %d", i); strcpy(v.news[i].sub, "by x"); }
+        for (int i = 0; i < 2; i++) { snprintf(v.picks[i].id, 40, "p%d", i); snprintf(v.picks[i].title, 72, "Pick %d", i); strcpy(v.picks[i].sub, "by y"); }
+        n.sx[0] = 0; native_draw(&u, &n, &v, 738);
+        CHECK(n.max_sx[0] == 8 * 416 - 16 - 1232 && n.max_sx[1] == 0 && n.shelf_y0[0] > 0 && n.shelf_y0[1] > n.shelf_y1[0], "the New shelf swipes (%d), Picks does not (%d)", n.max_sx[0], n.max_sx[1]);
+        int x1 = -1; for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "hn_t1")) x1 = n.hit[i].x;
+        CHECK(x1 == 24 && has(&n, "hn_t3", "1") && !has(&n, "hn_t4", NULL), "three tiles show at rest: first at %d", x1);
+        n.sx[0] = 416 * 2; native_draw(&u, &n, &v, 738);
+        int moved1 = 1; for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "hn_t1") && n.hit[i].w > 0) moved1 = 0;
+        CHECK(moved1 && has(&n, "hn_t3", "1") && has(&n, "hn_t5", "1"), "swiped two tiles: tile 1 gone, tile 3 in front, tile 5 coming in");
+        for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].w == 0 || (n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1281), "swiped hit area %s inside the screen", n.hit[i].key);
+        n.sx[0] = 0;
+    }
     /* a plugin's details */
     memset(&v, 0, sizeof v);
     v.det = 1;
@@ -88,7 +123,7 @@ int main(void) {
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_detail.ppm");
     CHECK(has(&n, "d_back", "1") && has(&n, "d_act", "1") && has(&n, "d_more", "1") && has(&n, "d_tag1", "1") && has(&n, "d_tag3", "1") && !has(&n, "d_tag4", NULL), "the details' hit areas");
-    CHECK(!has(&n, "r1_open", NULL) && !has(&n, "page_next", NULL) && !has(&n, "update_all", NULL) && !has(&n, "home_show", NULL), "the details have no list parts");
+    CHECK(!has(&n, "row1_open", NULL) && n.pos_n == 0 && !has(&n, "update_all", NULL) && !has(&n, "home_show", NULL), "the details have no list parts");
     found = 0;
     for (int yy = 80; yy < 340 && !found; yy++) found = px(&u, 200, yy) == 0x28c85a;
     CHECK(found, "the details' big picture is drawn");
