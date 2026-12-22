@@ -1,0 +1,270 @@
+/* dispswap.c: show the Plugin Manager's page on MPC's own screen without stopping MPC (3.0, DESIGN.md "The display swap shim").
+ *
+ * Preloaded into MPC with the rest of modeslot.so (the app's add-in .so), so installing the app enables it. It needs no per-build
+ * profile: it works on the DRM ioctl MPC already makes, like force-shadow on the Force.
+ *
+ *   - It hooks ioctl(). MPC flips its picture with DRM_IOCTL_MODE_ATOMIC on one thread. On the first such commit the shim finds the
+ *     primary plane (type property = Primary, with an FB_ID), makes one dumb buffer the size of the framebuffer in that commit, and
+ *     wraps it as a framebuffer of its own. Nothing is changed by this.
+ *   - While the app holds the display it touches <dir>/open (default /run/openmpc-page/open) about once a second. While that file is
+ *     fresh (3 s) the shim swaps FB_ID in each commit for its own framebuffer, for the length of that call, and puts MPC's value back
+ *     after it: MPC never sees a difference. A commit that changes the mode (ALLOW_MODESET) is never touched. When the file goes stale
+ *     (the app died, or let go) the next commit is MPC's own, and MPC's picture is back within one commit (~8 a second idle).
+ *   - A thread draws <dir>/frame.png (the daemon's frame, src/page.c) into that buffer through the panel's rotation (src/pmframe.h).
+ *   - Any failure while setting up turns the shim off for good (logged once to stderr): MPC then runs as if it were not there.
+ * Touch is the next step (EVIOCGRAB while the display is held, forwarded to <dir>/input.sock as screen.c does); until then a page can
+ * be shown but not used.
+ * The pure parts (finding an object's property in an atomic request, the swap and restore) are tested on the host: tests/dispswap_test.c. */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <time.h>
+#include "../../src/pmframe.h"
+
+#define DS_W 1280   /* the page, landscape (the daemon's frame) */
+#define DS_H 800
+#define DS_FRESH_S 3
+#define DRM_MODE_ATOMIC_ALLOW_MODESET 0x400
+
+struct drm_mode_atomic { uint32_t flags, count_objs; uint64_t objs_ptr, count_props_ptr, props_ptr, prop_values_ptr, reserved, user_data; };
+struct ds_get_plane_res { uint64_t plane_id_ptr; uint32_t count_planes, pad; };
+struct ds_obj_props { uint64_t props_ptr, prop_values_ptr; uint32_t count_props, obj_id, obj_type, pad; };
+struct ds_get_property { uint64_t values_ptr, enum_blob_ptr; uint32_t prop_id, flags; char name[32]; uint32_t count_values, count_enum_blobs; };
+struct ds_getfb { uint32_t fb_id, width, height, pitch, bpp, depth, handle; };
+struct ds_create_dumb { uint32_t height, width, bpp, flags, handle, pitch; uint64_t size; };
+struct ds_map_dumb { uint32_t handle, pad; uint64_t offset; };
+struct ds_fb2 { uint32_t fb_id, width, height, pixel_format, flags, handles[4], pitches[4], offsets[4]; uint64_t modifier[4]; };
+
+#define IOC_ATOMIC _IOWR('d', 0xBC, struct drm_mode_atomic)
+#define IOC_PLANERES _IOWR('d', 0xB5, struct ds_get_plane_res)
+#define IOC_OBJPROPS _IOWR('d', 0xB9, struct ds_obj_props)
+#define IOC_GETPROP _IOWR('d', 0xAA, struct ds_get_property)
+#define IOC_GETFB _IOWR('d', 0xAD, struct ds_getfb)
+#define IOC_CREATE _IOWR('d', 0xB2, struct ds_create_dumb)
+#define IOC_MAP _IOWR('d', 0xB3, struct ds_map_dumb)
+#define IOC_ADDFB2 _IOWR('d', 0xB8, struct ds_fb2)
+#define FOURCC_XR24 0x34325258u
+
+typedef int (*ioctl_fn)(int, unsigned long, ...);
+static ioctl_fn real_ioctl;
+
+typedef struct {
+    int ready, dead, rot, w, h;
+    uint32_t plane, fbprop, clipsprop, fb, pitch;
+    uint8_t *map;
+    char dir[200], gate[240], frame[240];
+} ds_t;
+static ds_t D;
+
+/* ---- the pure part: an atomic request's value for (object, property) ---- */
+
+/* The address of the value the request sets for property `prop` of object `obj`, or NULL. The request is MPC's own arrays in its memory:
+ * objs[count_objs] object ids, count_props[count_objs] counts, then props[] and values[] for all of them in order. */
+static uint64_t *ds_find(const struct drm_mode_atomic *a, uint32_t obj, uint32_t prop) {
+    const uint32_t *objs = (const uint32_t *)(uintptr_t)a->objs_ptr, *cnt = (const uint32_t *)(uintptr_t)a->count_props_ptr;
+    const uint32_t *props = (const uint32_t *)(uintptr_t)a->props_ptr;
+    uint64_t *vals = (uint64_t *)(uintptr_t)a->prop_values_ptr;
+    if (!objs || !cnt || !props || !vals) return NULL;
+    size_t at = 0;
+    for (uint32_t i = 0; i < a->count_objs; i++) {
+        if (objs[i] == obj)
+            for (uint32_t k = 0; k < cnt[i]; k++)
+                if (props[at + k] == prop) return &vals[at + k];
+        at += cnt[i];
+    }
+    return NULL;
+}
+
+/* Swap: set the plane's FB_ID (and zero its damage clips) to ours; fills `undo` so ds_restore puts MPC's values back. 1 if swapped. */
+typedef struct { uint64_t *fb, *clips, fb0, clips0; } ds_undo_t;
+static int ds_swap(const struct drm_mode_atomic *a, const ds_t *d, ds_undo_t *u) {
+    memset(u, 0, sizeof *u);
+    if (a->flags & DRM_MODE_ATOMIC_ALLOW_MODESET) return 0;
+    u->fb = ds_find(a, d->plane, d->fbprop);
+    if (!u->fb || *u->fb == d->fb) { u->fb = NULL; return 0; }
+    u->fb0 = *u->fb;
+    *u->fb = d->fb;
+    if (d->clipsprop && (u->clips = ds_find(a, d->plane, d->clipsprop))) { u->clips0 = *u->clips; *u->clips = 0; }
+    return 1;
+}
+static void ds_restore(const ds_undo_t *u) {
+    if (u->fb) *u->fb = u->fb0;
+    if (u->clips) *u->clips = u->clips0;
+}
+
+/* ---- the live part ---- */
+
+static void ds_log(const char *fmt, ...) {
+    char b[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "dispswap: %s\n", b);
+}
+
+static int ds_gate_open(void) {
+    struct stat st;
+    return !stat(D.gate, &st) && time(NULL) - st.st_mtime <= DS_FRESH_S;
+}
+
+static int prop_named(int fd, uint32_t id, char *name, size_t n) {
+    struct ds_get_property g;
+    memset(&g, 0, sizeof g);
+    g.prop_id = id;
+    if (real_ioctl(fd, IOC_GETPROP, &g) < 0) return -1;
+    snprintf(name, n, "%.32s", g.name);
+    return 0;
+}
+
+/* The primary plane: a plane with FB_ID whose "type" is 1 (Primary). Fills D.plane, D.fbprop, D.clipsprop. */
+static int ds_find_plane(int fd) {
+    struct ds_get_plane_res pr;
+    memset(&pr, 0, sizeof pr);
+    if (real_ioctl(fd, IOC_PLANERES, &pr) < 0 || !pr.count_planes || pr.count_planes > 64) return -1;
+    uint32_t ids[64];
+    pr.plane_id_ptr = (uintptr_t)ids;
+    if (real_ioctl(fd, IOC_PLANERES, &pr) < 0) return -1;
+    for (uint32_t i = 0; i < pr.count_planes && i < 64; i++) {
+        uint32_t pid[64];
+        uint64_t pv[64];
+        struct ds_obj_props op;
+        memset(&op, 0, sizeof op);
+        op.obj_id = ids[i];
+        op.obj_type = 0xeeeeeeeeu;   /* DRM_MODE_OBJECT_PLANE */
+        if (real_ioctl(fd, IOC_OBJPROPS, &op) < 0 || !op.count_props || op.count_props > 64) continue;
+        op.props_ptr = (uintptr_t)pid;
+        op.prop_values_ptr = (uintptr_t)pv;
+        if (real_ioctl(fd, IOC_OBJPROPS, &op) < 0) continue;
+        uint32_t fbp = 0, clips = 0;
+        int primary = 0;
+        for (uint32_t k = 0; k < op.count_props; k++) {
+            char nm[40];
+            if (prop_named(fd, pid[k], nm, sizeof nm)) continue;
+            if (!strcmp(nm, "FB_ID")) fbp = pid[k];
+            else if (!strcmp(nm, "FB_DAMAGE_CLIPS")) clips = pid[k];
+            else if (!strcmp(nm, "type")) primary = pv[k] == 1;
+        }
+        if (fbp && primary) { D.plane = ids[i]; D.fbprop = fbp; D.clipsprop = clips; return 0; }
+    }
+    return -1;
+}
+
+static int ds_panel_rot(int bw, int bh) {
+    const char *e = getenv("PM_SPLASH_ROT");
+    if (e && *e) { int r = atoi(e); if (r == 0 || r == 90 || r == 180 || r == 270) return r; }
+    if (bh <= bw) return 0;
+    static const char *const prop[] = { "inmusic,panel-rotation", "dsi@fde20000/panel@0/rotation" };   /* as splash.c panel_rotation() */
+    int deg = 0;
+    for (unsigned i = 0; i < sizeof prop / sizeof *prop && !deg; i++) {
+        char path[256];
+        unsigned char b[4];
+        snprintf(path, sizeof path, "/proc/device-tree/%s", prop[i]);
+        FILE *f = fopen(path, "rb");
+        if (!f) continue;
+        if (fread(b, 1, 4, f) == 4) deg = (int)((uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3]);
+        fclose(f);
+    }
+    return deg == 90 ? 270 : 90;
+}
+
+/* One-time setup on the first real commit: the plane, and a buffer the size of the framebuffer that commit shows. */
+static int ds_setup(int fd, const struct drm_mode_atomic *a) {
+    if (ds_find_plane(fd)) { ds_log("no primary plane with FB_ID: off"); return -1; }
+    uint64_t *cur = ds_find(a, D.plane, D.fbprop);
+    if (!cur || !*cur) return 1;   /* this commit does not show the plane: try the next one */
+    struct ds_getfb g;
+    memset(&g, 0, sizeof g);
+    g.fb_id = (uint32_t)*cur;
+    if (real_ioctl(fd, IOC_GETFB, &g) < 0 || g.bpp != 32 || g.width < 64 || g.height < 64 || g.width > 4096 || g.height > 4096) { ds_log("framebuffer not usable: off"); return -1; }
+    struct ds_create_dumb c;
+    memset(&c, 0, sizeof c);
+    c.width = g.width; c.height = g.height; c.bpp = 32;
+    if (real_ioctl(fd, IOC_CREATE, &c) < 0) { ds_log("no dumb buffer (%s): off", strerror(errno)); return -1; }
+    struct ds_fb2 f;
+    memset(&f, 0, sizeof f);
+    f.width = g.width; f.height = g.height; f.pixel_format = FOURCC_XR24; f.handles[0] = c.handle; f.pitches[0] = c.pitch;
+    if (real_ioctl(fd, IOC_ADDFB2, &f) < 0) { ds_log("no framebuffer for it (%s): off", strerror(errno)); return -1; }
+    struct ds_map_dumb m;
+    memset(&m, 0, sizeof m);
+    m.handle = c.handle;
+    if (real_ioctl(fd, IOC_MAP, &m) < 0) { ds_log("cannot map it: off"); return -1; }
+    void *p = mmap(NULL, c.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)m.offset);
+    if (p == MAP_FAILED) { ds_log("cannot map it: off"); return -1; }
+    memset(p, 0, c.size);
+    D.map = p; D.fb = f.fb_id; D.pitch = c.pitch; D.w = (int)g.width; D.h = (int)g.height;
+    D.rot = ds_panel_rot(D.w, D.h);
+    ds_log("ready: plane %u FB_ID %u, %dx%d buffer, rotation %d", D.plane, D.fbprop, D.w, D.h, D.rot);
+    return 0;
+}
+
+static void *ds_draw(void *arg) {
+    (void)arg;
+    uint32_t *px = malloc((size_t)DS_W * DS_H * 4);
+    time_t seen_s = 0;
+    long seen_ns = 0;
+    int was = 0;
+    while (px) {
+        struct timespec ts = {0, 25 * 1000 * 1000};
+        nanosleep(&ts, NULL);
+        int open = ds_gate_open();
+        struct stat st;
+        if (!open) { was = 0; continue; }
+        if (stat(D.frame, &st) || (was && st.st_mtim.tv_sec == seen_s && st.st_mtim.tv_nsec == seen_ns)) continue;
+        if (!pm_frame_read(D.frame, px, DS_W, DS_H)) {
+            pm_fill(px, DS_W, DS_H, D.rot, D.map, (int)D.pitch, D.w, D.h);
+            seen_s = st.st_mtim.tv_sec; seen_ns = st.st_mtim.tv_nsec; was = 1;
+        }
+    }
+    return NULL;
+}
+
+static int ds_atomic(int fd, struct drm_mode_atomic *a) {
+    if (D.dead) return real_ioctl(fd, IOC_ATOMIC, a);
+    if (!D.ready) {
+        int r = ds_setup(fd, a);
+        if (r < 0) D.dead = 1;
+        else if (!r) {
+            pthread_t th;
+            if (pthread_create(&th, NULL, ds_draw, NULL)) { ds_log("no thread: off"); D.dead = 1; }
+            else { pthread_detach(th); D.ready = 1; }
+        }
+        return real_ioctl(fd, IOC_ATOMIC, a);
+    }
+    ds_undo_t u;
+    int swapped = ds_gate_open() && ds_swap(a, &D, &u);
+    int r = real_ioctl(fd, IOC_ATOMIC, a);
+    if (swapped) ds_restore(&u);
+    return r;
+}
+
+#ifndef DS_TEST
+__attribute__((constructor)) static void ds_init(void) {
+    char exe[256] = {0};
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    const char *base = n > 0 ? strrchr(exe, '/') : NULL;
+    if (!base || strcmp(base + 1, "MPC") || getenv("OMM_DISABLE") || getenv("OMM_NO_SWAP")) { D.dead = 1; return; }
+    real_ioctl = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl");
+    const char *d = getenv("OMM_PAGE_DIR");
+    snprintf(D.dir, sizeof D.dir, "%s", d && *d ? d : "/run/openmpc-page");
+    snprintf(D.gate, sizeof D.gate, "%s/open", D.dir);
+    snprintf(D.frame, sizeof D.frame, "%s/frame.png", D.dir);
+    if (!real_ioctl) D.dead = 1;
+}
+
+__attribute__((visibility("default"))) int ioctl(int fd, unsigned long req, ...) {
+    va_list ap;
+    va_start(ap, req);
+    void *arg = va_arg(ap, void *);
+    va_end(ap);
+    if (!real_ioctl) { real_ioctl = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl"); if (!real_ioctl) { errno = ENOSYS; return -1; } }
+    if (req == IOC_ATOMIC && arg && !D.dead) return ds_atomic(fd, arg);
+    return real_ioctl(fd, req, arg);
+}
+#endif

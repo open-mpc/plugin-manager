@@ -13,6 +13,8 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 
+#include "pmframe.h"
+
 #define SCR_W 1280
 #define SCR_H 800
 #define BACK_X 1092
@@ -68,39 +70,8 @@ static void touch_point(const touch_t *t, const canvas_t *c, int *x, int *y) {
     }
 }
 
-static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
-/* The daemon's frame (page.c page_write_png: 8-bit RGB, one IDAT of stored blocks, no filters) into px. Anything else is refused. */
-static int frame_read(const char *path, uint32_t *px, int w, int h) {
-    size_t row = 1 + (size_t)w * 3, raw = row * (size_t)h, max = raw + raw / 65535 * 5 + 1024, n = 0;
-    uint8_t *b = malloc(max), *out = NULL;
-    int fd = open(path, O_RDONLY | O_CLOEXEC), ret = -1;
-    if (fd < 0 || !b) goto done;
-    for (ssize_t r; n < max && (r = read(fd, b + n, max - n)) > 0;) n += (size_t)r;
-    if (n < 57 || memcmp(b, "\x89PNG\r\n\x1a\n", 8) || rd32(b + 16) != (uint32_t)w || rd32(b + 20) != (uint32_t)h || b[24] != 8 || b[25] != 2) goto done;
-    size_t zn = rd32(b + 33), o = 43, got = 0;   /* 33: the IDAT's length; 41: its data, a 2-byte zlib header first */
-    if (memcmp(b + 37, "IDAT", 4) || zn > n - 41 || !(out = malloc(raw))) goto done;
-    for (int last = 0; !last;) {
-        if (o + 5 > 41 + zn || b[o] > 1) goto done;
-        size_t k = b[o + 1] | (size_t)b[o + 2] << 8;
-        last = b[o];
-        o += 5;
-        if (o + k > 41 + zn || got + k > raw) goto done;
-        memcpy(out + got, b + o, k);
-        got += k; o += k;
-    }
-    if (got != raw) goto done;
-    for (int y = 0; y < h; y++) {
-        const uint8_t *s = out + (size_t)y * row;
-        if (*s++) goto done;
-        for (int x = 0; x < w; x++, s += 3) px[y * w + x] = (uint32_t)s[0] << 16 | (uint32_t)s[1] << 8 | s[2];
-    }
-    ret = 0;
-done:
-    if (fd >= 0) close(fd);
-    free(b); free(out);
-    return ret;
-}
+static int frame_read(const char *path, uint32_t *px, int w, int h) { return pm_frame_read(path, px, w, h); }
 
 static void back_button(canvas_t *c, int pressed) {
     uint32_t bg = pressed ? ACCENT : TRACK;
