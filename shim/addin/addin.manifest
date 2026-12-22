@@ -1,0 +1,10 @@
+ADDIN_ID=pm-shim
+ADDIN_NAME="Plugin Manager display shim"
+ADDIN_SO=openmpc-pm-shim.so
+ADDIN_CONF=""
+ADDIN_FILES="pm-shim-start.sh pm-app-remove.sh icon.png"
+ADDIN_REMOVE=pm-app-remove.sh
+ADDIN_NETWORK=1
+ADDIN_WEB_PORT=8790
+ADDIN_WEB_PATH=/openmpc/
+ADDIN_DONE="The Plugin Manager app (a launcher app) can now open over MPC's own screen, and EXIT brings MPC back, instead of stopping MPC. It also starts the Manager's web page (port 8790, and https://<device>/openmpc/ with MPC Gateway) whenever MPC starts. Install Addin Restore too (PATCHES in the Plugin Manager), or this is gone after a reboot until the installer is run again. Remove the 2.x Plugin Manager app first (it has its own uninstaller): its library would load beside this one."

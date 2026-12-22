@@ -5,9 +5,9 @@
  * hooks of the 2.x app (modeslot.so) are gone. It needs no per-build profile: it works on the DRM ioctl MPC already makes, like force-shadow
  * on the Force.
  *
- *   - When MPC starts it runs pm-app-start.sh from the folder the library was loaded from (detached, without LD_PRELOAD), which starts the
- *     daemon: the web page on port 8790 is up whenever MPC is. The script sees OMM_SLOT=refused (there is no tile of ours inside MPC; the
- *     launcher is the way in).
+ *   - When MPC starts it runs pm-shim-start.sh from the folder the library was loaded from (detached, without LD_PRELOAD), which starts the
+ *     daemon: the web page on port 8790 is up whenever MPC is. (It is a small stub, pm-shim-start.sh, that
+ *     finds the app's launcher folder; nothing happens if there is none.)
  *   - It hooks ioctl(). MPC flips its picture with DRM_IOCTL_MODE_ATOMIC on one thread. On the first such commit the shim finds the
  *     primary plane (type property = Primary, with an FB_ID), makes one dumb buffer the size of the framebuffer in that commit, and
  *     wraps it as a framebuffer of its own. Nothing is changed by this.
@@ -341,7 +341,7 @@ static void so_dir(char *out, size_t n) {
 static void start_app(const char *dir) {
     char script[600];
     if (getenv("OMM_NO_APP") || !dir[0]) return;
-    snprintf(script, sizeof script, "%s/pm-app-start.sh", dir);
+    snprintf(script, sizeof script, "%s/pm-shim-start.sh", dir);
     if (access(script, R_OK) != 0) return;
     pid_t pid = fork();
     if (pid < 0) return;
@@ -349,7 +349,6 @@ static void start_app(const char *dir) {
         if (fork() == 0) {
             setsid();
             unsetenv("LD_PRELOAD");
-            setenv("OMM_SLOT", "refused", 1);
             int fd = open("/dev/null", O_RDWR);
             if (fd >= 0) { dup2(fd, 0); if (fd > 2) close(fd); }
             execl("/bin/sh", "sh", script, (char *)NULL);

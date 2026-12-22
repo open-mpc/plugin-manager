@@ -1,10 +1,10 @@
 #!/bin/sh
-# Host test of shim/app/pm-screen.sh's first run: the card, install.sh -y -n, the Addin Restore patch on a Gen2 (only if not installed, only
+# Host test of shim/app/pm-screen.sh's first run: the card, addin/install.sh -y -n, the Addin Restore patch on a Gen2 (only if not installed, only
 # the pinned file), NOT NOW, and the cases where nothing is asked. Stand-ins for systemctl, the splash, install.sh and the patch script.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-mkdir -p "$W/app" "$W/bin" "$W/page"
+mkdir -p "$W/app/addin" "$W/bin" "$W/page" "$W/shimstate"; export PM_STATE="$W/shimstate"
 cp "$here/shim/app/pm-screen.sh" "$W/app/"
 printf '#!/bin/sh\nexit 0\n' > "$W/app/pm-app-start.sh"
 cat > "$W/app/openmpc-pm-splash" <<'EOF'
@@ -13,7 +13,7 @@ echo "splash $1" >> "$W/calls"
 [ "$1" = --ask ] && exit "$(cat "$W/answer" 2>/dev/null || echo 0)"
 exit 0
 EOF
-cat > "$W/app/install.sh" <<'EOF'
+cat > "$W/app/addin/install.sh" <<'EOF'
 #!/bin/sh
 echo "install.sh $*" >> "$W/calls"
 [ -f "$W/installfails" ] && exit 1
@@ -32,7 +32,7 @@ echo "systemctl $*" >> "$W/calls"
 case "$1" in show) case "$*" in *Environment*) cat "$W/env" 2>/dev/null ;; esac ;; esac
 exit 0
 EOF
-chmod +x "$W/app/openmpc-pm-splash" "$W/app/install.sh" "$W/app/addin-restore-patch.sh" "$W/bin/systemctl"
+chmod +x "$W/app/openmpc-pm-splash" "$W/app/addin/install.sh" "$W/app/addin-restore-patch.sh" "$W/bin/systemctl"
 export W PATH="$W/bin:$PATH" PM_NO_APPLY_CHECK=1 PM_PAGE_DIR="$W/page" PM_UNAME=aarch64
 fail=0
 check() { if eval "$2"; then :; else echo "FAIL: $1"; echo "--- calls:"; cat "$W/calls" 2>/dev/null; fail=1; fi; }
@@ -68,11 +68,13 @@ check "NOT NOW is remembered" '[ -e "$W/page/declined" ]'
 : > "$W/calls"; sh "$W/app/pm-screen.sh" run >/dev/null 2>&1
 check "declined: not asked again" '! grep -q "splash --ask" "$W/calls" && grep -q "splash --page" "$W/calls"'
 # 8. the add-in is already in the preload: not asked
-echo 0 > "$W/answer"; echo "LD_PRELOAD=/data/mpc-addins/pm-app/openmpc-pm-shim.so" > "$W/env"; run
+echo 0 > "$W/answer"; echo "LD_PRELOAD=/data/mpc-addins/pm-shim/openmpc-pm-shim.so" > "$W/env"; run
 check "preloaded: not asked" '! grep -q "splash --ask" "$W/calls" && grep -q "splash --page" "$W/calls"'
 : > "$W/env"
-# 9. no install.sh in the folder: not asked
-rm -f "$W/app/install.sh"; run
+# 9. no installer in the folder: not asked
+rm -f "$W/app/addin/install.sh"; run
 check "no installer here: not asked" '! grep -q "splash --ask" "$W/calls" && grep -q "splash --page" "$W/calls"'
+# 10. the first run records the app folder for the shim's stub before the add-in installs
+check "app.dir names this folder" '[ "$(cat "$W/shimstate/app.dir")" = "$W/app" ]'
 [ $fail = 0 ] && echo "first_run_script_test OK"
 exit $fail

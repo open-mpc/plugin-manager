@@ -634,21 +634,22 @@ printf "pid\t99999\nbegin\tthumbs\t/tmp/own\tPlugin Skins.dark\n" > /tmp/thumbs.
 sh /p/src/recover.sh /tmp/thumbs.journal /tmp/thumbs.res | grep -q "thumbnails (Plugin Skins.dark): the skin was put back" && [ -f "/tmp/own/Plugin Skins.dark/.theme" ] && [ ! -e /tmp/own/.thumbs.old ] && [ ! -e /tmp/own/.thumbs.new ] \
   || { ls -la /tmp/own; echo "FAIL: recover.sh and a cut-off thumbnail step"; exit 1; }
 # the Plugin Manager app (DESIGN 6c phase 4): APPLY also keeps the pack in the app folder, and pm-app-start.sh lays it over the app skin
-A=/data/mpc-addins/pm-app; rm -rf "$A" /run/openmpc-pm-app; mkdir -p "$A" /tmp/appskin
-printf "#!/bin/sh\nexit 0\n" > "$A/openmpc-pm-daemon"; chmod +x "$A/openmpc-pm-daemon"; cp /p/shim/app/pm-app-start.sh "$A/"
-rm -rf "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; tar -C /tmp/appskin -cf "$A/pm-skin.tar" "Plugin Skins"
+A=/data/mpc-addins/pm-shim; AF=/tmp/pm-launcher/plugin-manager   # the shim add-in folder keeps the state; the launcher app folder has the program
+rm -rf "$A" /tmp/pm-launcher /run/openmpc-pm-app; mkdir -p "$A" "$AF" /tmp/appskin; echo "$AF" > "$A/app.dir"
+printf "#!/bin/sh\nexit 0\n" > "$AF/openmpc-pm-daemon"; chmod +x "$AF/openmpc-pm-daemon"; cp /p/shim/app/pm-app-start.sh "$AF/"
+rm -rf "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; tar -C /tmp/appskin -cf "$AF/pm-skin.tar" "Plugin Skins"
 thumbs_reset
 /tmp/drive_addins thumbs > /tmp/thumbs-app.out; sh /tmp/openmpc-pm/apply.sh
 [ "$(cat "$A/thumbs/rev")" = 202611300001 ] && [ -f "$A/thumbs/light/.thumbs-manifest" ] && [ -f "$A/thumbs/common/sh_shot_beta.png" ] && [ -f "/tmp/own/Plugin Skins.dark/sh_new_beta.png" ] \
   && [ ! -e "$A/thumbs.new" ] || { cat /tmp/thumbs-app.out; ls -la "$A"; echo "FAIL: APPLY keeps the pack for the app and updates the plugin"; exit 1; }
-sh "$A/pm-app-start.sh" 2> /tmp/app-start.out
+sh "$AF/pm-app-start.sh" 2> /tmp/app-start.out
 grep -q "thumbnail pack 202611300001 laid over the skin" /tmp/app-start.out && [ -f "/run/openmpc-pm-app/Plugin Skins/sh_new_beta.png" ] && [ -f "/run/openmpc-pm-app/Plugin Skins/sh_shot_beta.png" ] \
   && [ "$(cat "/run/openmpc-pm-app/Plugin Skins/.thumbs-rev")" = 202611300001 ] || { cat /tmp/app-start.out; echo "FAIL: pm-app-start.sh and the pack"; exit 1; }
-sh "$A/pm-app-start.sh" 2> /tmp/app-start2.out
+sh "$AF/pm-app-start.sh" 2> /tmp/app-start2.out
 ! grep -q "thumbnail pack" /tmp/app-start2.out || { cat /tmp/app-start2.out; echo "FAIL: the pack is laid again with nothing changed"; exit 1; }
 # a pack that does not fit the app skin (made for another build): the packaged skin, logged once, not tried at every start
 echo 202611300009 > "$A/thumbs/rev"; echo other > "$A/thumbs/light/sh_new_beta.png"
-sh "$A/pm-app-start.sh" 2> /tmp/app-start3.out; sh "$A/pm-app-start.sh" 2> /tmp/app-start4.out
+sh "$AF/pm-app-start.sh" 2> /tmp/app-start3.out; sh "$AF/pm-app-start.sh" 2> /tmp/app-start4.out
 grep -q "does not fit this skin" /tmp/app-start3.out && ! grep -q "thumbnail pack" /tmp/app-start4.out && [ ! -e "/run/openmpc-pm-app/Plugin Skins/sh_new_beta.png" ] \
   && [ -f "/run/openmpc-pm-app/Plugin Skins/TUI.json" ] && [ ! -e /run/openmpc-pm-app/thumbs.new ] || { cat /tmp/app-start3.out /tmp/app-start4.out; echo "FAIL: a pack that does not fit"; exit 1; }
 # the app alone (its engine has no theme skins in its folder): the pack is offered for the app and only its store changes
@@ -658,44 +659,41 @@ grep -qF "start: can=1 |1 NEW|" /tmp/thumbs-app2.out && [ "$(cat "$A/thumbs/rev"
 rm -rf "$A/thumbs" "$A/theme" /run/openmpc-pm-app /tmp/openmpc-pm /tmp/appskin; mkdir -p /tmp/appskin
 cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.dark" "/tmp/appskin/Plugin Skins.dark"
 echo light > "/tmp/appskin/Plugin Skins/.theme"; echo dark > "/tmp/appskin/Plugin Skins.dark/.theme"
-tar -C /tmp/appskin -cf "$A/pm-skin.tar" "Plugin Skins" "Plugin Skins.dark"; rm -f /run/openmpc-pm-app/skin.ok
-S="/run/openmpc-pm-app/Plugin Skins"; sh "$A/pm-app-start.sh" 2> /tmp/app-t1.out
+tar -C /tmp/appskin -cf "$AF/pm-skin.tar" "Plugin Skins" "Plugin Skins.dark"; rm -f /run/openmpc-pm-app/skin.ok
+S="/run/openmpc-pm-app/Plugin Skins"; sh "$AF/pm-app-start.sh" 2> /tmp/app-t1.out
 [ "$(cat "$S/.theme")" = light ] && [ -d "$S.dark" ] || { cat /tmp/app-t1.out; echo "FAIL: the app starts light with the dark skin beside it"; exit 1; }
-echo dark > "$A/theme"; sh "$A/pm-app-start.sh" 2> /tmp/app-t2.out
+echo dark > "$A/theme"; sh "$AF/pm-app-start.sh" 2> /tmp/app-t2.out
 [ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t2.out; echo "FAIL: the saved dark theme is laid out"; exit 1; }
-rm -rf /run/openmpc-pm-app; sh "$A/pm-app-start.sh" 2> /tmp/app-t3.out
+rm -rf /run/openmpc-pm-app; sh "$AF/pm-app-start.sh" 2> /tmp/app-t3.out
 [ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t3.out; echo "FAIL: dark survives a reboot"; exit 1; }
-rm -f "$A/theme"; sh "$A/pm-app-start.sh" 2> /tmp/app-t4.out
+rm -f "$A/theme"; sh "$AF/pm-app-start.sh" 2> /tmp/app-t4.out
 [ "$(cat "$S/.theme")" = light ] || { cat /tmp/app-t4.out; echo "FAIL: back to light"; exit 1; }
 rm -f /tmp/openmpc-pm/apply.sh; PM_OWN="$A" PM_PAGE_SKIN="$S" /tmp/drive_addins apptheme > /tmp/app-t5.out
 grep -q "^APPTHEME can=1 now=LIGHT" /tmp/app-t5.out && grep -q "^APPTHEME ready=3" /tmp/app-t5.out || { cat /tmp/app-t5.out; echo "FAIL: the app engine offers the theme"; exit 1; }
 sh /tmp/openmpc-pm/apply.sh > /tmp/app-t6.out 2>&1
 [ "$(cat "$A/theme")" = dark ] && [ "$(cat "$S/.theme")" = light ] || { cat /tmp/app-t6.out; echo "FAIL: APPLY saves the choice and leaves the running skin"; exit 1; }
-sh "$A/pm-app-start.sh" 2> /tmp/app-t7.out
+sh "$AF/pm-app-start.sh" 2> /tmp/app-t7.out
 [ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t7.out; echo "FAIL: the start after APPLY is dark"; exit 1; }
 PM_OWN="$A" PM_PAGE_SKIN="$S" /tmp/drive_addins themeshow2 > /tmp/app-t8.out
 grep -q "^APPTHEME can=1 now=DARK\r\?$" /tmp/app-t8.out || { cat /tmp/app-t8.out; echo "FAIL: nothing left to apply"; exit 1; }
 find /media /sdcard /nvme /data -name .openmpcpm-theme -delete 2>/dev/null || true
-# one tile in MENU: openmpc-pm-shim.so says in OMM_SLOT whether it made its own. Refused, on an MPC that knows launchers: a launcher is
-# added. Not set (the launcher was pressed): it stays. Installed: a leftover one is removed, on any drive, and nothing else there
-LA="/nvme/MPC Documents/Launchers/OpenMPC Plugin Manager"; LB="/media/acvs-content/MPC Documents/Launchers/OpenMPC Plugin Manager"
-mkdir -p "/nvme/MPC Documents/Launchers/Other" "$LB"; echo icon > "$A/icon.png"; echo old > "$LB/launcher.json"
-[ ! -e /usr/bin/MPC ] || { echo "FAIL: the container has an MPC"; exit 1; }
-printf "ELF\0no such feature\0" > /usr/bin/MPC
-lwait() { i=0; while [ -e /run/openmpc-pm-app/launcher.busy ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; }   # the launcher is added in the background
-OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l1.out; lwait
-[ ! -e "$LA" ] || { echo "FAIL: a launcher on an MPC without launchers"; exit 1; }
-printf "ELF\0Enhancements.Launchers\0more" > /usr/bin/MPC
-sh "$A/pm-app-start.sh" 2> /tmp/app-l2.out
-[ ! -e "$LA" ] || { echo "FAIL: a launcher although openmpc-pm-shim.so did not say refused"; exit 1; }
-OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l3.out; lwait
-[ -f "$LA/launcher.json" ] && [ -f "$LA/launch.sh" ] && cmp -s "$A/icon.png" "$LA/button.png" || { cat /tmp/app-l3.out; ls -laR /nvme; echo "FAIL: no launcher where the slot is refused"; exit 1; }
-sh "$A/pm-app-start.sh" 2> /tmp/app-l4.out
-[ -f "$LA/launcher.json" ] || { echo "FAIL: pressing the launcher removed it"; exit 1; }
-OMM_SLOT=installed sh "$A/pm-app-start.sh" 2> /tmp/app-l5.out
-[ ! -e "$LA" ] && [ ! -e "$LB" ] && [ -d "/nvme/MPC Documents/Launchers/Other" ] && grep -q "removed the launcher" /tmp/app-l5.out || { cat /tmp/app-l5.out; echo "FAIL: two tiles: the launcher stays beside the mode slot"; exit 1; }
-rm -rf /usr/bin/MPC "/nvme/MPC Documents/Launchers" "/media/acvs-content/MPC Documents/Launchers"
-rm -rf "$A" /run/openmpc-pm-app
+# the launcher app: the app folder is the launcher, so the start script makes no tile (whatever OMM_SLOT says), and it records its folder in app.dir
+mkdir -p "/nvme/MPC Documents"; echo wrong > "$A/app.dir"
+OMM_SLOT=refused sh "$AF/pm-app-start.sh" 2> /tmp/app-l1.out
+[ "$(cat "$A/app.dir")" = "$AF" ] && [ ! -e "/nvme/MPC Documents/Launchers" ] || { cat /tmp/app-l1.out; echo "FAIL: the start script records its folder and makes no tile"; exit 1; }
+# the state stays in the add-in folder when the app folder is replaced by an update
+echo dark > "$A/theme"; rm -rf "$AF"; mkdir -p "$AF"; printf "#!/bin/sh\nexit 0\n" > "$AF/openmpc-pm-daemon"; chmod +x "$AF/openmpc-pm-daemon"
+cp /p/shim/app/pm-app-start.sh "$AF/"; tar -C /tmp/appskin -cf "$AF/pm-skin.tar" "Plugin Skins" "Plugin Skins.dark"; rm -rf /run/openmpc-pm-app
+sh "$AF/pm-app-start.sh" 2> /tmp/app-l2.out
+[ "$(cat "$S/.theme")" = dark ] && [ "$(cat "$A/theme")" = dark ] || { cat /tmp/app-l2.out; echo "FAIL: an updated app folder keeps the saved theme"; exit 1; }
+# the stub of the shim starts the app from the folder app.dir names, and does nothing when it is gone
+ST=/tmp/stubtest; SA=/tmp/stubapp; rm -rf "$ST" "$SA"; mkdir -p "$ST" "$SA"; cp /p/shim/addin/pm-shim-start.sh "$ST/"
+printf "#!/bin/sh\necho started > /tmp/stub.out\n" > "$SA/pm-app-start.sh"; rm -f /tmp/stub.out
+sh "$ST/pm-shim-start.sh"; [ ! -e /tmp/stub.out ] || { echo "FAIL: the stub started an app that was never run"; exit 1; }
+echo "$SA" > "$ST/app.dir"; sh "$ST/pm-shim-start.sh"; [ "$(cat /tmp/stub.out)" = started ] || { echo "FAIL: the stub did not start the app"; exit 1; }
+rm -f /tmp/stub.out; echo /tmp/no-such-app > "$ST/app.dir"; sh "$ST/pm-shim-start.sh" && [ ! -e /tmp/stub.out ] || { echo "FAIL: the stub with the app gone"; exit 1; }
+rm -rf "$ST" "$SA" "/nvme/MPC Documents"
+rm -rf "$A" /tmp/pm-launcher /run/openmpc-pm-app
 unset PM_OWN
 echo "theme OK"
 fi # theme

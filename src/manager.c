@@ -1982,8 +1982,19 @@ static int bg_stale(const mgr_t *m) {
 
 /* The Plugin Manager app (an addin: the mode slot plus this daemon, shim/app) runs the background server itself, in the
  * same unit; while it is installed this plugin leaves the server alone: one daemon only (port 8790, one work folder). */
-#define APP_DIR "/data/mpc-addins/pm-app"
-static int app_installed(void) { return access(APP_DIR "/openmpc-pm-daemon", X_OK) == 0; }
+#define APP_DIR "/data/mpc-addins/pm-shim"   /* the shim add-in's folder: what the app keeps (theme, thumbs) and app.dir, the app's own folder in Launchers/ */
+static int app_installed(void) {   /* the launcher app has run (its start script wrote app.dir) and its daemon is still there */
+    char d[320], p[400];
+    FILE *f = fopen(APP_DIR "/app.dir", "r");
+    if (!f) return 0;
+    d[0] = 0;
+    if (!fgets(d, sizeof d, f)) d[0] = 0;
+    fclose(f);
+    d[strcspn(d, "\r\n")] = 0;
+    if (d[0] != '/') return 0;
+    snprintf(p, sizeof p, "%s/openmpc-pm-daemon", d);
+    return access(p, X_OK) == 0;
+}
 
 static long long rev_in(const char *path) {   /* a pack revision kept in a file; 0: none */
     long long r = 0;

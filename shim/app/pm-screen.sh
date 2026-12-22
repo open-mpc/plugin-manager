@@ -1,13 +1,13 @@
 #!/bin/sh
-# Plugin Manager app, MPC OS 3.11 and later: the Manager full screen, with MPC stopped meanwhile. The "Plugin Manager" launcher
-# tile in MENU (pm-app-start.sh puts it there) runs this. Akai's launchers get no screen while MPC runs, so:
+# Plugin Manager app, MPC OS 3.11 and later: the Manager full screen. This is the launcher's program (launcher.json of this folder, a
+# folder in <drive>/Launchers/): the tile in MENU runs it. Akai's launchers get no screen while MPC runs, so:
 #   pm-screen.sh        check that the Manager's daemon runs, then start the next one in a unit of its own (openmpc-pm-screen: one at a time).
 #                       If this MPC has the display swap (the shim's dispswap.c wrote <dir>/swap with MPC's pid), MPC is not stopped: the
 #                       unit openmpc-pm-swap only keeps <dir>/open fresh and the shim shows the page over MPC's screen
 #   pm-screen.sh swap   keep <dir>/open fresh, once a second, until the file is gone (EXIT on the page removes it); then remove it for good
-#   pm-screen.sh run    stop MPC and draw the Manager until EXIT. First run (the display add-in is not in MPC's preload, install.sh is
+#   pm-screen.sh run    stop MPC and draw the Manager until EXIT. First run (the display add-in is not in MPC's preload, addin/install.sh is
 #                       here, and the user has not said NOT NOW since the boot): first a card asks to install it; on OK it runs
-#                       install.sh -y -n, on a Gen2 also the Addin Restore patch if not installed (else the add-in is lost at the next
+#                       addin/install.sh -y -n, on a Gen2 also the Addin Restore patch if not installed (else the add-in is lost at the next
 #                       reboot), and ends, so MPC starts again with the add-in. NOT NOW goes on to the page as before
 #   pm-screen.sh back   start MPC again. systemd runs it whenever "run" ends, also when it crashed or was killed
 D=$(cd "$(dirname "$0")" && pwd)
@@ -27,9 +27,9 @@ shim_ready() {
     [ -n "$pid" ] && [ "$pid" = "$(systemctl show -p MainPID --value acvs 2>/dev/null)" ] && [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$MPC_EXE" ]
 }
 
-# First run: is the add-in (openmpc-pm-shim.so) in the preload of acvs? install.sh comes with the app folder, also from a Launchers/ folder.
+# First run: is the add-in (openmpc-pm-shim.so) in the preload of acvs? Its installer comes with the app folder (addin/install.sh).
 preloaded() { systemctl show -p Environment --value acvs 2>/dev/null | grep -q '/openmpc-pm-shim\.so'; }
-first_run() { [ -f "$D/install.sh" ] && [ ! -e "$P/declined" ] && ! preloaded; }
+first_run() { [ -f "$D/addin/install.sh" ] && [ ! -e "$P/declined" ] && ! preloaded; }
 # The Addin Restore patch (Gen2): the script is in this folder, pinned by addin-restore.sha256 (written when the app was packaged from the
 # entry in patches.json). Installed only if its status says it is not, and only if the file is the pinned one.
 restore_gen2() {
@@ -46,7 +46,9 @@ restore_gen2() {
     esac
 }
 first_run_install() {
-    sh "$D/install.sh" -y -n >/dev/null 2>&1 || { log "the display add-in did not install"; return 1; }
+    ST=${PM_STATE:-/data/mpc-addins/pm-shim}   # the add-in folder keeps app.dir, where the shim's stub finds this app after the restart
+    mkdir -p "$ST" && echo "$D" > "$ST/app.dir" || return 1
+    sh "$D/addin/install.sh" -y -n >/dev/null 2>&1 || { log "the display add-in did not install"; return 1; }
     restore_gen2 || log "the add-in is installed, but will not survive a reboot: Install Addin Restore in the Plugin Manager (PATCHES)"
     return 0
 }
