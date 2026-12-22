@@ -137,22 +137,22 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
 
     if (v->home) {
         /* kind pads */
-        static const char *kn[5] = { "Instruments", "Effects", "MIDI", "Addins", "Apps" };
-        static const int kk[5] = { 1, 2, 4, 3, 5 };
-        static const uint32_t kc[5] = { 0xe0342c, 0xf0a830, 0x7fd6a8, 0xc3a6ff, 0x7fb5ff };
+        static const char *kn[6] = { "Instruments", "Effects", "MIDI", "Addins", "Apps", "Controllers" };
+        static const int kk[6] = { 1, 2, 4, 3, 5, 6 };
+        static const uint32_t kc[6] = { 0xe0342c, 0xf0a830, 0x7fd6a8, 0xc3a6ff, 0x7fb5ff, 0xff8fb8 };
         ui_text(u, 24, y, 15, 1, C_DIM, "BROWSE BY KIND", 0, 0);
         y += 24;
-        for (int i = 0; i < 5; i++) {
-            int px = 24 + i * (234 + 15);
+        for (int i = 0; i < 6; i++) {
+            int px = 24 + i * (195 + 12);
             char key[24], cnt[16];
-            ui_rrect(u, px, y, 234, 54, 10, C_PANEL, 0);
-            ui_rrect(u, px, y, 234, 54, 10, 0x222326, 2);
-            ui_fill(u, px + 12, y + 48, 210, 4, kc[i]);
-            ui_text(u, px + 20, y + 12, 22, 1, C_INK, kn[i], 150, 0);
+            ui_rrect(u, px, y, 195, 54, 10, C_PANEL, 0);
+            ui_rrect(u, px, y, 195, 54, 10, 0x222326, 2);
+            ui_fill(u, px + 12, y + 48, 171, 4, kc[i]);
+            ui_text(u, px + 14, y + 14, 19, 1, C_INK, kn[i], 120, 0);
             snprintf(cnt, sizeof cnt, "%d", v->kind_n[kk[i]]);
-            ui_text(u, px + 234 - 16 - 56, y + 14, 22, 1, kc[i], cnt, 56, 2);
+            ui_text(u, px + 195 - 12 - 40, y + 14, 19, 1, kc[i], cnt, 40, 2);
             snprintf(key, sizeof key, "hk_open%d", kk[i]);
-            nat_hit(n, px, y, 234, 54, key, "1", 1);
+            nat_hit(n, px, y, 195, 54, key, "1", 1);
         }
         y += 54 + 24;
         for (int sec = 0; sec < 2; sec++) {
@@ -177,13 +177,13 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         }
     } else {
         /* kind chips, then the styles and tags of what is listed */
-        static const char *kn[6] = { "All", "Instruments", "Effects", "Addins", "MIDI", "Apps" };
-        static const int ko[6] = { 0, 1, 2, 4, 3, 5 };   /* the order shown; ko is the engine's kind number */
-        ui_chip_t kc[6];
-        for (int i = 0; i < 6; i++) { memset(&kc[i], 0, sizeof kc[i]); snprintf(kc[i].label, sizeof kc[i].label, "%s", kn[i]); kc[i].count = v->kind_n[ko[i]]; kc[i].on = v->kind == ko[i]; }
+        static const char *kn[7] = { "All", "Instruments", "Effects", "Addins", "MIDI", "Apps", "Controllers" };
+        static const int ko[7] = { 0, 1, 2, 4, 3, 5, 6 };   /* the order shown; ko is the engine's kind number */
+        ui_chip_t kc[7];
+        for (int i = 0; i < 7; i++) { memset(&kc[i], 0, sizeof kc[i]); snprintf(kc[i].label, sizeof kc[i].label, "%s", kn[i]); kc[i].count = v->kind_n[ko[i]]; kc[i].on = v->kind == ko[i]; }
         int ky = y;
-        int sh = ui_chips_layout(u, kc, 6, 24, ky, 1232, 38, 16, 8, 20, 1);
-        ui_chips_draw(u, kc, 6, 16, 20, C_PANEL, C_LINE, C_AMBER, C_INK, C_DIM);
+        int sh = ui_chips_layout(u, kc, 7, 24, ky, 1232, 38, 16, 8, 20, 1);
+        ui_chips_draw(u, kc, 7, 16, 20, C_PANEL, C_LINE, C_AMBER, C_INK, C_DIM);
         for (int i = 0; i < sh; i++) { char key[24]; snprintf(key, sizeof key, "nv_kind%d", ko[i]); nat_hit(n, kc[i].x, kc[i].y, kc[i].w, kc[i].h, key, "1", 1); }
         y += 38 + 8;
         if (v->nstyles > 0) {
@@ -199,7 +199,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         /* the breadcrumb of what is chosen, with one tap to clear it */
         if (v->kind || v->style[0] || v->tag[0] || v->query[0]) {
             char crumb[400] = "";
-            static const char *kl[6] = { "All", "Instruments", "Effects", "Addins", "MIDI", "Apps" };
+            static const char *kl[7] = { "All", "Instruments", "Effects", "Addins", "MIDI", "Apps", "Controllers" };
             snprintf(crumb, sizeof crumb, "%s%s%s%s%s%s%s", kl[v->kind], v->style[0] ? "  \xe2\x80\xba  " : "", v->style, v->tag[0] ? "  \xe2\x80\xba  #" : "", v->tag,
                      v->query[0] ? "  \xe2\x80\xba  \xe2\x80\x9c" : "", v->query[0] ? v->query : "");
             if (v->query[0]) strncat(crumb, "\xe2\x80\x9d", sizeof crumb - strlen(crumb) - 1);

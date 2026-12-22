@@ -36,7 +36,7 @@ if want devices; then
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/tiles_engine_test.c -lpthread -ldl -o /tmp/tiles_engine && /tmp/tiles_engine   # the engine fetches, keeps and serves the thumbnail tiles (fixture over file://)
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/native_engine_test.c -lpthread -ldl -lm -o /tmp/native_engine && /tmp/native_engine   # the native screen against the engine: snapshot, picture, taps
-gcc $SAN -DFS_ANY=1 $LIVE -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_tools.json\" -std=gnu11 -w tests/tools_engine_test.c -lpthread -ldl -lm -o /tmp/tools_engine && /tmp/tools_engine   # launcher apps from the Apps shelf: install, update, remove, refusals
+gcc $SAN -DFS_ANY=1 $LIVE -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_tools.json\" -DCONTROLLERS_URL=\"file:///p/vst/build/tests/controllers.json\" -std=gnu11 -w tests/tools_engine_test.c -lpthread -ldl -lm -o /tmp/tools_engine && /tmp/tools_engine   # launcher apps from the Apps shelf: install, update, remove, refusals
 SHARD=; case "$ONLY" in devices:*/*) SHARD="${ONLY#devices:}";; esac
 n=0
 for dev in tests/devices/${DEV:-*}.sh; do

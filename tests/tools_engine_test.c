@@ -5,6 +5,7 @@
 static int bad;
 #define CHECK(c, ...) do { if (!(c)) { bad++; printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); fflush(stdout); } } while (0)
 #define L "/tmp/pm-launchers-test"
+#define C "/tmp/pm-devices-test"
 static mgr_t *M;
 static void settle(void) {   /* the job thread has taken the job and finished it */
     usleep(300000);
@@ -21,9 +22,10 @@ static void tap(int row) { char k[16]; snprintf(k, sizeof k, "r%d_act", row); mg
 static int exists(const char *p) { return access(p, F_OK) == 0; }
 static void status(char *b, size_t n) { mgr_get_param(M, "status", b, (int)n); }
 int main(void) {
-    system("rm -rf " L " /tmp/pm-addins-test /tmp/pm-tool-escaped.txt /tmp/pm-tool-uninstall-ran; mkdir -p /tmp/openmpc-pm /tmp/pm-addins-test/fx-old-addin");
+    system("rm -rf " L " " C " /tmp/pm-ctl-escaped.txt /tmp/pm-addins-test /tmp/pm-tool-escaped.txt /tmp/pm-tool-uninstall-ran; mkdir -p /tmp/openmpc-pm /tmp/pm-addins-test/fx-old-addin");
     setenv("PM_ADDINS", "/tmp/pm-addins-test", 1);
     setenv("PM_LAUNCHERS", L, 1);
+    setenv("PM_DEVICES", C, 1);
     setenv("PM_TILES_RAM", "1", 1);
     M = mgr_create(NULL);
     CHECK(M != NULL, "engine");
@@ -77,8 +79,32 @@ int main(void) {
     /* a folder put there by hand counts as installed, version unknown */
     system("mkdir -p " L "/tool-good && echo '{}' > " L "/tool-good/launcher.json");
     CHECK(state(1) == S_INSTALLED, "a hand-made folder is INSTALLED (%d)", state(1));
+    /* the Controllers shelf: kind 6, its own list, installed into Devices (PM_DEVICES) */
+    mgr_set_param(M, "nv_kind6", "1"); mgr_set_param(M, "nv_kind6", "0");
+    CHECK(M->nctl == 5 && M->ctl[0].tool && M->ctl[0].script[0], "five controller scripts listed (%d)", M->nctl);
+    CHECK(strstr(M->ctl[0].works, "Pad One") && strstr(M->ctl[0].works, "Pad Two"), "works_with kept (%s)", M->ctl[0].works);
+    CHECK(M->kindf == 6 && state(1) == S_INSTALL && state(2) == S_INSTALL, "the shelf shows the controllers (%d %d)", state(1), state(2));
+    tap(2);
+    CHECK(!exists(C "/CtlNoLua") && state(2) == S_INSTALL, "a zip without the named .lua is refused");
+    tap(3);
+    CHECK(!exists(C "/CtlNoIni") && state(3) == S_INSTALL, "a zip without a .ini is refused");
+    tap(4);
+    CHECK(!exists(C "/CtlEvil") && !exists("/tmp/pm-ctl-escaped.txt"), "a zip that climbs out is refused");
+    tap(5);
+    CHECK(!exists(C "/CtlBad") && state(5) == S_INSTALL, "a wrong sha256 is refused");
+    tap(1);
+    CHECK(exists(C "/CtlGood/pad.ini") && exists(C "/CtlGood/pad.lua") && state(1) == S_INSTALLED, "installed into Devices");
+    status(st, sizeof st);
+    CHECK(strstr(st, "UNVERIFIED CONTROLLER SCRIPTS") != NULL, "it says what MPC needs (%s)", st);
+    CHECK(!exists(L "/CtlGood") && !exists(C "/.pm-new-CtlGood"), "nothing in Launchers, no staging folder");
+    tap(1);
+    CHECK(exists(C "/CtlGood/pad.ini"), "the first tap on INSTALLED does not remove");
+    tap(1);
+    CHECK(!exists(C "/CtlGood") && state(1) == S_INSTALL, "removed");
+    mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
+    CHECK(M->kindf == 5 && state(1) == S_INSTALLED, "the Apps shelf is the Apps shelf again (the hand-made launcher folder)");
     mgr_destroy(M);
-    system("rm -rf " L " /tmp/pm-addins-test /tmp/pm-tool-uninstall-ran");
+    system("rm -rf " L " " C " /tmp/pm-addins-test /tmp/pm-tool-uninstall-ran");
     printf(bad ? "tools_engine_test: %d FAILED\n" : "tools_engine_test OK\n", bad);
     return bad != 0;
 }

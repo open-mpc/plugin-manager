@@ -16,7 +16,7 @@ typedef struct {
     int plain;       /* 1: the native screen may draw (no keyboard, menu, details, prompt or busy overlay); 0: the skin page draws */
     int home;        /* 1: the shelf home */
     int kind;        /* 0 all, 1 instruments, 2 effects, 3 addins, 4 MIDI, 5 apps */
-    int kind_n[6];   /* counts per kind (the pads; [0] is all) */
+    int kind_n[7];   /* counts per kind (the pads; [0] is all) */
     int sort;        /* 0 name, 1 newest, 2 downloads, 3 updated (the engine's order) */
     char query[64], style[32], tag[40];
     struct { char label[48]; int count; int on; } styles[NV_CHIPS]; int nstyles;

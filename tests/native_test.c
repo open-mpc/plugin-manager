@@ -32,9 +32,9 @@ int main(void) {
     strcpy(v.status, "Ready  \xc2\xb7  catalog from 5 minutes ago");
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_home.ppm");
-    CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hn_open3", "1") && has(&n, "hp_open2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1"), "the home's hit areas");
+    CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hk_open6", "1") && has(&n, "hn_open3", "1") && has(&n, "hp_open2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1"), "the home's hit areas");
     CHECK(!has(&n, "home_show", NULL) && !has(&n, "sort", NULL), "no SHELVES or sort on the home");
-    const nhit_t *h = nat_at(&n, 24 + 3 * 249 + 100, 100);
+    const nhit_t *h = nat_at(&n, 24 + 3 * 207 + 100, 100);   /* six pads, 195 wide, 12 apart */
     CHECK(h && !strcmp(h->key, "hk_open3"), "a tap on the fourth pad is Addins, engine kind 3: got %s", h ? h->key : "none");
     int found = 0;
     for (int yy = 250; yy < 450 && !found; yy++) found = px(&u, 60, yy) == 0x28c85a;   /* the has-tile picture's green */

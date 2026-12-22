@@ -203,6 +203,19 @@ cu, cs = tzip("tool-conf.zip", [("tool-conf/launcher.json", "{}\n")])
 json.dump({"schema": 1, "systems": [tool("tl-good", "tool-good", "1.2.0", gu, gs), tool("tl-evil", "tool-evil", "1.0.0", eu, es), tool("tl-wrong", "tool-wrong", "1.0.0", wu, ws_),
                                     tool("tl-badsha", "tool-nosha", "1.0.0", nu, "00" * 32), tool("tl-conf", "tool-conf", "1.0.0", cu, cs, ["fx-old-addin"]), tool("tl-http", "tool-http", "1.0.0", "http://example.invalid/x.zip", hs)]},
           open(os.path.join(out, "device_tools.json"), "w"), indent=1)
+# controllers.json (tests/tools_engine_test.c): a good script, one without its .lua, one without a .ini, one that climbs out, one with a wrong sha256
+def ctl(i, folder, script, version, url, sha):
+    return {"id": i, "title": i + " title", "summary": i + " summary", "author": "Fixture", "version": version, "works_with": ["Pad One", "Pad Two"],
+            "download": {"url": url, "sha256": sha}, "install": {"type": "controller", "folder": folder, "script": script, "min_os": "3.11"}}
+cgu, cgs = tzip("ctl-good.zip", [("CtlGood/pad.ini", "[info]\ndevice=Pad One\nscript=pad.lua\nscriptVersion=1.0\n"), ("CtlGood/pad.lua", "pad = {}\n")])
+cnl, cns = tzip("ctl-nolua.zip", [("CtlNoLua/pad.ini", "[info]\ndevice=X\n")])
+cni, cnis = tzip("ctl-noini.zip", [("CtlNoIni/pad.lua", "pad = {}\n")])
+cev, cevs = tzip("ctl-evil.zip", [("CtlEvil/pad.ini", "x\n"), ("CtlEvil/pad.lua", "x\n"), ("../pm-ctl-escaped.txt", "x\n")])
+cbs, _ = tzip("ctl-badsha.zip", [("CtlBad/pad.ini", "x\n"), ("CtlBad/pad.lua", "x\n")])
+json.dump({"schema": 1, "controllers": [ctl("ct-good", "CtlGood", "pad", "1.2.0", cgu, cgs), ctl("ct-nolua", "CtlNoLua", "pad", "1.0.0", cnl, cns),
+                                         ctl("ct-noini", "CtlNoIni", "pad", "1.0.0", cni, cnis), ctl("ct-evil", "CtlEvil", "pad", "1.0.0", cev, cevs),
+                                         ctl("ct-badsha", "CtlBad", "pad", "1.0.0", cbs, "00" * 32)]},
+          open(os.path.join(out, "controllers.json"), "w"), indent=1)
 # the catalog the device runs browse: tests/catalog-snapshot.json (a frozen extract of the live one, tests/snapshot_catalog.py) with every
 # download pointed at one stand-in package, so no test reads the network
 sz = os.path.join(out, "Standin-1.0.0.zip")
