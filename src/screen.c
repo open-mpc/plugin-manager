@@ -138,8 +138,8 @@ static void ask_draw(canvas_t *c, const char *title, const char *text, int press
     text_c(c, &sfont_l, SCR_W / 2, 170, title, TEXT, PANEL);
     char buf[600], *save = NULL;
     snprintf(buf, sizeof buf, "%s", text);
-    int y = 280;
-    for (char *l = strtok_r(buf, "|", &save); l && y < 520; l = strtok_r(NULL, "|", &save), y += sfont_m.h + 14) text_c(c, &sfont_m, SCR_W / 2, y, l, SUBTEXT, PANEL);
+    int y = 250;   /* each '|' line is word-wrapped to the card (a long line used to run off both sides of the screen) */
+    for (char *l = strtok_r(buf, "|", &save); l && y < 500; l = strtok_r(NULL, "|", &save), y += 10) y = para_c(c, &sfont_m, SCR_W / 2, y, SCR_W - 320, l, SUBTEXT, PANEL);
     for (int b = 0; b < 2; b++) {
         int bx = b ? SCR_W / 2 + 20 : SCR_W / 2 - 20 - ASK_BW;
         uint32_t bg = !b ? (pressed == 1 ? mix(ACCENT, TEXT, 90) : ACCENT) : (pressed == 2 ? mix(TRACK, TEXT, 60) : TRACK);
