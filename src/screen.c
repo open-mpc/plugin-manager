@@ -122,3 +122,69 @@ static int page_screen(const char *dir) {
     close(s); close(t.fd); free(px);
     return ret;
 }
+
+/* openmpc-pm-splash --ask TITLE TEXT: a card with OK and NOT NOW, for the first run (modeslot/app/pm-screen.sh asks to install the display add-in).
+ * TEXT's lines are split at '|'. MPC must be stopped. Exit 0: OK, 1: NOT NOW, 3: it cannot show (no display or touchscreen), 4: MPC runs. */
+#define ASK_BW 300
+#define ASK_BH 90
+#define ASK_BY 560
+static int ask_in(int which, int x, int y) {   /* 0 OK (left), 1 NOT NOW (right) */
+    int bx = which ? SCR_W / 2 + 20 : SCR_W / 2 - 20 - ASK_BW;
+    return x >= bx && x < bx + ASK_BW && y >= ASK_BY && y < ASK_BY + ASK_BH;
+}
+static void ask_draw(canvas_t *c, const char *title, const char *text, int pressed) {
+    rect(c, 0, 0, c->w, c->h, BG);
+    rrect(c, 120, 120, SCR_W - 240, 560, 28, PANEL, BG);
+    text_c(c, &sfont_l, SCR_W / 2, 170, title, TEXT, PANEL);
+    char buf[600], *save = NULL;
+    snprintf(buf, sizeof buf, "%s", text);
+    int y = 280;
+    for (char *l = strtok_r(buf, "|", &save); l && y < 520; l = strtok_r(NULL, "|", &save), y += sfont_m.h + 14) text_c(c, &sfont_m, SCR_W / 2, y, l, SUBTEXT, PANEL);
+    for (int b = 0; b < 2; b++) {
+        int bx = b ? SCR_W / 2 + 20 : SCR_W / 2 - 20 - ASK_BW;
+        uint32_t bg = !b ? (pressed == 1 ? mix(ACCENT, TEXT, 90) : ACCENT) : (pressed == 2 ? mix(TRACK, TEXT, 60) : TRACK);
+        rrect(c, bx, ASK_BY, ASK_BW, ASK_BH, 12, bg, PANEL);
+        text_c(c, &sfont_m, bx + ASK_BW / 2, ASK_BY + (ASK_BH - sfont_m.h) / 2, b ? "NOT NOW" : "OK", TEXT, bg);
+    }
+}
+static int ask_screen(const char *title, const char *text) {
+    signal(SIGTERM, on_sig); signal(SIGINT, on_sig); signal(SIGHUP, on_sig);
+    if (mpc_running()) { fprintf(stderr, "screen: MPC is running, not drawing\n"); return 4; }
+    disp_t d;
+    int r = -1;
+    for (int i = 0; i < 20 && !stop && r; i++) {
+        if (have_splashctl()) { pid_t p = fork(); if (!p) { execl(ctl_path(), ctl_path(), "drop-display", (char *)NULL); _exit(127); } if (p > 0) waitpid(p, NULL, 0); }
+        if ((r = disp_open(&d))) nap(250);
+    }
+    if (r) return 3;
+    touch_t t;
+    if (touch_find(&t) || d.c.w < SCR_W || d.c.h < SCR_H) { fprintf(stderr, "screen: no touchscreen, or a %dx%d display: not asking\n", d.c.w, d.c.h); disp_close(&d); return 3; }
+    int down = 0, ret = 3, lx = 0, ly = 0;
+    ask_draw(&d.c, title, text, 0);
+    if (disp_show(&d)) { disp_close(&d); close(t.fd); return 3; }
+    while (!stop) {
+        if (mpc_running()) { ret = 4; break; }
+        struct pollfd pf = { .fd = t.fd, .events = POLLIN };
+        if (poll(&pf, 1, 200) <= 0) continue;
+        if (pf.revents & (POLLERR | POLLHUP | POLLNVAL)) break;
+        struct input_event e;
+        int done = 0;
+        while (!done && read(t.fd, &e, sizeof e) == (ssize_t)sizeof e)
+            if (pm_touch_feed(&t, &e)) {
+                int x, y;
+                pm_touch_point(&t, d.c.rot, d.c.bw, d.c.bh, &x, &y);
+                if (t.down && !t.was) { down = ask_in(0, x, y) ? 1 : ask_in(1, x, y) ? 2 : 0; ask_draw(&d.c, title, text, down); disp_show(&d); }
+                else if (!t.down && t.was) {
+                    int up = ask_in(0, x, y) ? 1 : ask_in(1, x, y) ? 2 : 0;
+                    if (down && up == down) { ret = down == 1 ? 0 : 1; done = 1; }
+                    else { down = 0; ask_draw(&d.c, title, text, 0); disp_show(&d); }
+                }
+                t.was = t.down; lx = x; ly = y;
+            }
+        (void)lx; (void)ly;
+        if (done) break;
+    }
+    disp_close(&d);
+    close(t.fd);
+    return ret;
+}

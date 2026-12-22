@@ -2,6 +2,7 @@
  *
  *   openmpc-pm-splash PROGRESS [NAMES]                     draw on the display until apply.sh stops it
  *   openmpc-pm-splash --page [DIR]                         the Manager itself, full screen (src/screen.c)
+ *   openmpc-pm-splash --ask TITLE TEXT                     a card with OK / NOT NOW: exit 0 OK, 1 NOT NOW, 3 cannot show, 4 MPC runs
  *   openmpc-pm-splash --ppm OUT[.png] [--size WxH] [--rot R] [--tick N] [--state LINE] [--names FILE]    one frame to a PPM
  *
  * PROGRESS is apply.sh's progress file: one line "step<TAB>of<TAB>act<TAB>id<TAB>version" (act: install, remove,
@@ -574,6 +575,7 @@ static int on_display(const char *prog_path, const char *names) {
 
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--page")) return page_screen(argc > 2 ? argv[2] : NULL);
+    if (argc > 3 && !strcmp(argv[1], "--ask")) return ask_screen(argv[2], argv[3]);
     if (argc > 1 && argv[1][0] == '-') return offline(argc, argv);
     if (argc < 2) { fprintf(stderr, "usage: %s PROGRESS [NAMES] | --ppm OUT[.png] ...\n", argv[0]); return 2; }
     parent = getppid(); t0 = time(NULL);

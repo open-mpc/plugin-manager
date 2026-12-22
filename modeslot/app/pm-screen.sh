@@ -5,7 +5,10 @@
 #                       If this MPC has the display swap (modeslot.so's dispswap.c wrote <dir>/swap with MPC's pid), MPC is not stopped: the
 #                       unit openmpc-pm-swap only keeps <dir>/open fresh and the shim shows the page over MPC's screen
 #   pm-screen.sh swap   keep <dir>/open fresh, once a second, until the file is gone (EXIT on the page removes it); then remove it for good
-#   pm-screen.sh run    stop MPC and draw the Manager until EXIT
+#   pm-screen.sh run    stop MPC and draw the Manager until EXIT. First run (the display add-in is not in MPC's preload, install.sh is
+#                       here, and the user has not said NOT NOW since the boot): first a card asks to install it; on OK it runs
+#                       install.sh -y -n, on a Gen2 also the Addin Restore patch if not installed (else the add-in is lost at the next
+#                       reboot), and ends, so MPC starts again with the add-in. NOT NOW goes on to the page as before
 #   pm-screen.sh back   start MPC again. systemd runs it whenever "run" ends, also when it crashed or was killed
 D=$(cd "$(dirname "$0")" && pwd)
 U=openmpc-pm-screen
@@ -24,6 +27,30 @@ shim_ready() {
     [ -n "$pid" ] && [ "$pid" = "$(systemctl show -p MainPID --value acvs 2>/dev/null)" ] && [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$MPC_EXE" ]
 }
 
+# First run: is the add-in (modeslot.so) in the preload of acvs? install.sh comes with the app folder, also from a Launchers/ folder.
+preloaded() { systemctl show -p Environment --value acvs 2>/dev/null | grep -q '/modeslot\.so'; }
+first_run() { [ -f "$D/install.sh" ] && [ ! -e "$P/declined" ] && ! preloaded; }
+# The Addin Restore patch (Gen2): the script is in this folder, pinned by addin-restore.sha256 (written when the app was packaged from the
+# entry in patches.json). Installed only if its status says it is not, and only if the file is the pinned one.
+restore_gen2() {
+    [ "${PM_UNAME:-$(uname -m)}" = aarch64 ] || return 0
+    R="$D/addin-restore-patch.sh"
+    [ -f "$R" ] || { log "no addin restore script in this folder: not installed"; return 1; }
+    want=$(cat "$D/addin-restore.sha256" 2>/dev/null); have=$(sha256sum "$R" | cut -d' ' -f1)
+    [ -n "$want" ] && [ "$want" = "$have" ] || { log "the addin restore script is not the pinned one: not run"; return 1; }
+    state=$(sh "$R" status 2>/dev/null | sed -n 's/^STATE state=\([a-z-]*\).*/\1/p' | head -n 1)
+    case "$state" in
+    patched) return 0 ;;
+    stock|old-patch) sh "$R" install --confirmed >/dev/null 2>&1 || { log "addin restore: the install failed"; return 1; } ;;
+    *) log "addin restore: state '$state': not installed"; return 1 ;;
+    esac
+}
+first_run_install() {
+    sh "$D/install.sh" -y -n >/dev/null 2>&1 || { log "the display add-in did not install"; return 1; }
+    restore_gen2 || log "the add-in is installed, but will not survive a reboot: Install Addin Restore in the Plugin Manager (PATCHES)"
+    return 0
+}
+
 case "${1:-}" in
 swap)
     : > "$P/open" || exit 1
@@ -33,6 +60,13 @@ swap)
 run)
     sync
     systemctl stop acvs
+    if first_run; then
+        "$D/openmpc-pm-splash" --ask "Install the display add-in?" "The Plugin Manager can then open over MPC without stopping it.|MPC is stopped now, so this is one restart of MPC, which starts again by itself.|Say NOT NOW to keep using the full-screen Manager."
+        case $? in
+        0) first_run_install && exit 0 ;;   # ends: MPC starts again (ExecStopPost) with the add-in loaded
+        1) : > "$P/declined" ;;
+        esac
+    fi
     exec "$D/openmpc-pm-splash" --page
     ;;
 back)
