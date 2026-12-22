@@ -203,7 +203,7 @@ typedef struct {
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
-    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200]; } app[8]; int napp;   /* the MPC apps (device_apps.json "systems", device "mpc"), loaded on each refresh */
+    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200]; } app[8]; int napp, appd;   /* the MPC apps (device_apps.json "systems", device "mpc"), loaded on each refresh */
     patch_t pt[8]; int npt, ptpage, ptidx, ptact, ptconf, ptweb; long long ptconf_t;   /* PATCHES; ptact: 1 apply, 2 undo (the job); ptconf: 1 + index*2 + undo of the row waiting for its second tap; ptweb: the same code for a patch the web page asked for, kept until the screen's tap (or CANCEL on the page) */
        /* PATCHES: the list (loaded on each refresh), the page shown (3 per page), the one being checked */
     int show_beta, web_pref;        /* SETTINGS (saved in <base>/.openmpcpm-settings): list beta plugins in Discover, serve the web page */
@@ -4285,6 +4285,25 @@ static void card_field_any(const mgr_t *m, int i, const char *f, char *b, int n)
     else snprintf(b, n, "0");   /* the triggers */
 }
 
+/* The Apps list (kind pad 5): the same card rows as the plugins, one per app, paged by m->rows (so a taller page shows more rows too).
+ * An app is not a package: nothing to install, remove or queue; a tap on the row opens its page (info only). */
+static int apps_list(const mgr_t *m) { return m->kindf == 5 && m->tab == 0 && m->loaded && !shelf_on(m); }
+
+static void app_card_field(const mgr_t *m, int a, const char *f, char *b, int n) {   /* a: the app's number, -1 none */
+    const typeof(m->app[0]) *p = a >= 0 && a < m->napp && !m->appd ? &m->app[a] : NULL;
+    if (!p) snprintf(b, n, !strcmp(f, "vis") || !strcmp(f, "state") || !strcmp(f, "inst") || !strcmp(f, "chan") || !strcmp(f, "cpu") ||
+                           !strcmp(f, "old") || !strcmp(f, "tested") || !strcmp(f, "shot") || !strcmp(f, "src") ? "0" : " ");
+    else if (!strcmp(f, "vis")) snprintf(b, n, "1");
+    else if (!strcmp(f, "init")) { pkg_t t; memset(&t, 0, sizeof t); snprintf(t.name, sizeof t.name, "%s", p->title); initials(t.name, b); }
+    else if (!strcmp(f, "meta")) snprintf(b, n, "by %s%s%s", p->author[0] ? p->author : "unknown", p->version[0] ? "  \xc2\xb7  v" : "", p->version);
+    else if (!strcmp(f, "info")) snprintf(b, n, "%s", p->summary[0] ? p->summary : " ");
+    else if (!strcmp(f, "ver")) snprintf(b, n, "%s%s", p->version[0] ? "v" : " ", p->version);
+    else if (!strcmp(f, "from") || !strcmp(f, "size") || !strcmp(f, "tested_txt") || !strcmp(f, "kindtxt")) snprintf(b, n, !strcmp(f, "kindtxt") ? "APP" : " ");
+    else if (!strcmp(f, "state") || !strcmp(f, "inst") || !strcmp(f, "chan") || !strcmp(f, "cpu") || !strcmp(f, "old") || !strcmp(f, "tested") ||
+             !strcmp(f, "shot") || !strcmp(f, "src")) snprintf(b, n, "0");
+    else snprintf(b, n, "0");
+}
+
 /* a row's field as the list shows it: with the shelf home up the rows are empty (every row field reads as no plugin) */
 static void card_field(const mgr_t *m, int i, const char *f, char *b, int n) {
     card_field_any(m, shelf_on(m) ? -1 : i, f, b, n);
@@ -4614,7 +4633,23 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
         snprintf(b, n, "%d", shelf_on(m) ? 1 : m->tab == 0 && m->loaded && !m->detail[0] && !m->kb ? 2 : 0);
         return 1;
     }
-    if (strncmp(key, "hk_n", 4) && strncmp(key, "hn", 2) && strncmp(key, "hp", 2) && strncmp(key, "app_", 4)) return 0;
+    if (strncmp(key, "hk_n", 4) && strncmp(key, "hn", 2) && strncmp(key, "hp", 2) && strncmp(key, "app", 3)) return 0;
+    if (!strcmp(key, "apps")) {   /* 0: not the Apps list; 1: the list of apps; 2: one app's page (info only: an app is not a package) */
+        snprintf(b, n, "%d", m->kindf == 5 && m->tab == 0 && m->loaded && !m->detail[0] && !m->kb && !m->menu_open ? (m->appd > 0 && m->appd <= m->napp ? 2 : 1) : 0);
+        return 1;
+    }
+    if (!strncmp(key, "app_d", 5) && m->appd > 0 && m->appd <= m->napp) {   /* the open app: app_dt title, app_db "by", app_dv version, app_d1-4 summary, app_dl docs, app_dn note */
+        const typeof(m->app[0]) *a = &m->app[m->appd - 1];
+        if (!strcmp(key, "app_dt")) snprintf(b, n, "%s", a->title);
+        else if (!strcmp(key, "app_db")) snprintf(b, n, "by %s", a->author[0] ? a->author : "unknown");
+        else if (!strcmp(key, "app_dv")) snprintf(b, n, "%s%s", a->version[0] ? "Version " : "", a->version);
+        else if (key[5] >= '1' && key[5] <= '4' && !key[6]) wrap_line(a->summary, key[5] - '1', 4, 100, b, n);
+        else if (!strcmp(key, "app_dl")) snprintf(b, n, "%s", a->docs[0] ? a->docs : " ");
+        else if (!strcmp(key, "app_dn")) snprintf(b, n, "The Plugin Manager only lists apps for now: install it from its own page.");
+        else return 0;
+        return 1;
+    }
+    if (!strncmp(key, "app_d", 5)) { snprintf(b, n, " "); return 1; }   /* no app open */
     if (!strcmp(key, "hk_n5")) { snprintf(b, n, "%d", m->napp); return 1; }   /* the Apps pad's count: apps are not packages */
     if (!strncmp(key, "app_", 4) && key[4] >= 'a' && key[5] >= '1' && key[5] <= '8' && !key[6]) {   /* app_t<N> title, app_b<N> author, app_v<N> version, app_s<N> summary */
         int i = key[5] - '1';
@@ -4702,7 +4737,7 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
 }
 
 static void home_reset(mgr_t *m) {   /* back to the shelf home: nothing filtered, searched or open */
-    m->kindf = m->srcf = 0;
+    m->kindf = m->srcf = m->appd = 0;
     m->stylef[0] = 0;
     m->azf = 0;
     m->q[0] = m->tag[0] = 0;
@@ -4736,6 +4771,8 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         return;
     }
     int idx[MAXPKG], nv = visible(m, idx), pages = nv ? (nv + m->rows - 1) / m->rows : 1;
+    int al = apps_list(m);
+    if (al) { nv = m->napp; pages = nv ? (nv + m->rows - 1) / m->rows : 1; }   /* the Apps list pages its own rows */
     int busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     if (v >= 0.5 && is_button(key)) {   /* the same button twice within 250 ms is one tap */
         if (!strcmp(key, m->tap_key) && repeated(&m->tap_t, 250)) { pthread_mutex_unlock(&m->mu); return; }
@@ -4843,6 +4880,8 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->menu = -1;
         m->menu_open = 0;
         m->detail[0] = 0;
+    } else if (v >= 0.5 && !strcmp(key, "app_back")) {
+        m->appd = 0;
     } else if (v >= 0.5 && (!strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) ||
                             !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev"))) {   /* the shelf home's taps */
         if (!strcmp(key, "home_show")) home_reset(m);
@@ -4855,6 +4894,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         }
         else if (!strncmp(key, "hk_open", 7) && key[7] >= '1' && key[7] <= '5') {   /* a kind pad: that kind's list */
             m->kindf = key[7] - '0';
+            m->appd = 0;
             m->stylef[0] = 0;
             m->home = 0;
             m->page = 0;
@@ -4884,7 +4924,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (!strcmp(key, "tab") || !strcmp(key, "kind") || !strcmp(key, "sort")) {   /* option params: the index as a number
                                                                                        * (and how the host restores them) */
         int o = (int)(v + 0.5);
-        if (key[0] == 't') m->tab = o; else if (key[0] == 'k') { if (m->kindf != o) m->stylef[0] = 0; m->kindf = o; } else m->sort = o < 0 || o > 3 ? 0 : o;
+        if (key[0] == 't') m->tab = o; else if (key[0] == 'k') { if (m->kindf != o) { m->stylef[0] = 0; m->appd = 0; } m->kindf = o; } else m->sort = o < 0 || o > 3 ? 0 : o;
         m->page = 0;
         m->wsel = m->wsel_on = m->wsel_half = 0;
         m->menu = -1;
@@ -4934,7 +4974,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->wsel = m->wsel_on = m->wsel_half = 0;
     } else if ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9] >= '1' && key[9] <= (key[0] == 'k' ? '6' : '4') &&
                m->menu_open == (key[0] == 'k' ? 1 : 2)) {   /* a row of the open menu */
-        if (key[0] == 'k') { if (m->kindf != key[9] - '1') m->stylef[0] = 0; m->kindf = key[9] - '1'; } else m->sort = key[9] - '1';
+        if (key[0] == 'k') { if (m->kindf != key[9] - '1') { m->stylef[0] = 0; m->appd = 0; } m->kindf = key[9] - '1'; } else m->sort = key[9] - '1';
         m->home = 0;
         m->menu_open = 0;
         m->page = 0;
@@ -5051,7 +5091,9 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (key[0] == 'r' && key[1] >= '1' && key[1] <= '0' + m->rows && key[2] == '_' && !m->detail[0]) {
         int k = m->page * m->rows + key[1] - '1';
         const char *f = key + 3;
-        if (k < nv && !strcmp(f, "open")) {   /* the thumbnail */
+        if (al) {   /* an app's row: its page, nothing else (no action button, nothing to queue) */
+            if (k < nv && !strcmp(f, "open")) m->appd = k + 1;
+        } else if (k < nv && !strcmp(f, "open")) {   /* the thumbnail */
             m->sel = idx[k];
             m->wsel = k; m->wsel_on = 1; m->wsel_half = 0;
             m->menu = -1;
@@ -5075,6 +5117,8 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     if (kl > 3 && !strcmp(key + kl - 3, "_on") && !(!strncmp(key, "card", 4) && key[4] >= '1' && key[4] <= '0' + m->rows)) return 0;
     pthread_mutex_lock(&m->mu);
     int idx[MAXPKG], nv = visible(m, idx), pages = nv ? (nv + m->rows - 1) / m->rows : 1, ok = 1;
+    int al = apps_list(m);
+    if (al) { nv = m->napp; pages = nv ? (nv + m->rows - 1) / m->rows : 1; }
     if (m->page >= pages) m->page = pages - 1;
     int upd = count_updates(m), q = count_queued(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     int d = detail_of(m);
@@ -5265,11 +5309,11 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "problem")) snprintf(b, n, "%d", m->dev->problem[0] != 0);
     else if (!strcmp(key, "problem_txt"))
         problem_words(m->dev, b, n);
-    else if (!strcmp(key, "empty")) snprintf(b, n, "%d", d >= 0 || shelf_on(m) ? 0 : !m->loaded ? (m->online || m->busy == J_REFRESH ? 0 : 1) : nv == 0 ? 2 : 0);
+    else if (!strcmp(key, "empty")) snprintf(b, n, "%d", d >= 0 || shelf_on(m) ? 0 : m->kindf == 5 && m->tab == 0 ? m->napp == 0 && m->loaded : !m->loaded ? (m->online || m->busy == J_REFRESH ? 0 : 1) : nv == 0 ? 2 : 0);
     else if (!strcmp(key, "empty_txt")) {
         int addins = 0;
         for (int i = 0; i < m->npkg; i++) addins += is_addin(&m->pkg[i]) && m->pkg[i].url[0];
-        snprintf(b, n, "%s", !m->online ? "Offline, and no zips in local-plugins yet"
+        snprintf(b, n, "%s", m->kindf == 5 ? "No MPC apps listed yet" : !m->online ? "Offline, and no zips in local-plugins yet"
                              : m->tab == 2 ? "Everything is up to date" : m->srcf == 2 && m->tab == 0 ? "No closed-source plugins to install here"
                              : m->tab == 1 ? "No catalog plugins installed yet"
                              : m->kindf == 3 && !addins ? "No addins in the catalog yet" : "Everything here is already installed");
@@ -5282,6 +5326,8 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "summary") && m->tag[0])
         snprintf(b, n, "%d %s%s tagged \xe2\x80\x9c%s\xe2\x80\x9d  \xc2\xb7  %d update%s available", nv, m->kindf == 3 ? "addin" : "plugin",
                  nv == 1 ? "" : "s", m->tag, upd, upd == 1 ? "" : "s");
+    else if (!strcmp(key, "summary") && m->kindf == 5 && m->tab == 0)
+        snprintf(b, n, "%d MPC app%s  \xc2\xb7  listed here, installed from their own pages", m->napp, m->napp == 1 ? "" : "s");
     else if (!strcmp(key, "summary"))
         snprintf(b, n, "%d %s%s %s  \xc2\xb7  %d update%s available", nv, m->kindf == 3 ? "addin" : "plugin", nv == 1 ? "" : "s",
                  m->tab == 1 ? "installed" : m->tab == 2 ? "to update" : "available", upd, upd == 1 ? "" : "s");
@@ -5299,12 +5345,14 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "apply_state"))   /* 0 off, 1 apply, 2 preparing, 3 ready (restart), 4 retry */
         snprintf(b, n, "%d", busy ? 2 : m->ready ? 3 : m->failed && q && can_apply(m) ? 4 : can_apply(m) ? 1 : 0);
     else if (!strncmp(key, "card", 4) && key[4] >= '1' && key[4] <= '0' + m->rows) {   /* card<r>_1: the name, and its selection */
-        int k = m->page * m->rows + key[4] - '1', i = k < nv && d < 0 ? idx[k] : -1;
-        if (strstr(key, "_on")) snprintf(b, n, "%d", i >= 0 && i == m->sel);
+        int k = m->page * m->rows + key[4] - '1', i = k < nv && d < 0 && !al ? idx[k] : -1;
+        if (al) snprintf(b, n, "%s", k < nv && !m->appd && !strstr(key, "_on") ? m->app[k].title : strstr(key, "_on") ? "0" : " ");
+        else if (strstr(key, "_on")) snprintf(b, n, "%d", i >= 0 && i == m->sel);
         else snprintf(b, n, "%s", i >= 0 ? m->pkg[i].name : " ");
     } else if (key[0] == 'r' && key[1] >= '1' && key[1] <= '0' + m->rows && key[2] == '_') {
         int k = m->page * m->rows + key[1] - '1';
-        card_field(m, k < nv && d < 0 ? idx[k] : -1, key + 3, b, n);
+        if (al) app_card_field(m, k < nv ? k : -1, key + 3, b, n);
+        else card_field(m, k < nv && d < 0 ? idx[k] : -1, key + 3, b, n);
     } else if (home_field(m, key, b, n)) {
     } else if (!strcmp(key, "view")) snprintf(b, n, "%d", d >= 0);
     else if (!strcmp(key, "confirm")) snprintf(b, n, "%d", m->confirm && m->ready && !busy);
@@ -5419,6 +5467,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "src_btn") || (!strncmp(key, "src_pick", 8) && key[8]) || !strcmp(key, "style_btn") || (!strncmp(key, "style_pick", 10) && key[10]) ||
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
+               !strcmp(key, "app_back") ||
                !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) ||
                !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");

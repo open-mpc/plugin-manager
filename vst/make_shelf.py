@@ -29,13 +29,23 @@ def layout():
     a("art file=images/shelf_bg.svg x=24 y=210 w=1232 h=420 when=home:on")
     # the way back from a list, left of the search in the header
     a('button cx=104 cy=178 label="" key=home_show img=images/shelves_btn.svg w=150 h=44 when=home:list')
-    PW = 296   # four pads a row: Instruments, Effects, MIDI, Addins (the engine's kind numbers 1, 2, 4, 3)
-    for i, (k, col, img) in enumerate(((1, "ff9a93", 1), (2, "f0b44a", 2), (4, "7fd6a8", 4), (3, "c3a6ff", 3))):
-        x = X0 + i * (PW + TG)
+    PW, PG = 234, 15   # five pads a row: Instruments, Effects, MIDI, Addins, Apps (the engine's kind numbers 1, 2, 4, 3, 5)
+    for i, (k, col, img) in enumerate(((1, "ff9a93", 1), (2, "f0b44a", 2), (4, "7fd6a8", 4), (3, "c3a6ff", 3), (5, "7fb5ff", 5))):
+        x = X0 + i * (PW + PG)
         a("art file=images/pad_%d.svg x=%d y=%d w=%d h=54 when=home:on" % (img, x, PAD_Y, PW))
-        a('readout box=0 w=100 h=30 cx=%d cy=%d label="" key=hk_n%d tsize=22 tweight=bold tcolor=%s talign=right tpad=0 when=home:on'
-          % (x + PW - 20 - 50, PAD_Y + 26, k, col))
+        a('readout box=0 w=70 h=30 cx=%d cy=%d label="" key=hk_n%d tsize=22 tweight=bold tcolor=%s talign=right tpad=0 when=home:on'
+          % (x + PW - 16 - 35, PAD_Y + 26, k, col))
         a('button cx=%d cy=%d label="" key=hk_open%d img=images/hit_pad.svg w=%d h=54 when=home:on' % (x + PW // 2, PAD_Y + 27, k, PW))
+    # an app's page (info only; the Apps list itself is the card rows): over the list, back left of the title
+    a("art file=images/app_panel.svg x=24 y=210 w=1232 h=420 when=apps:detail")
+    a('button cx=100 cy=250 label="" key=app_back img=images/btn_back.svg w=120 h=48 when=apps:detail')
+    a('readout box=0 w=900 h=50 cx=%d cy=248 label="" key=app_dt tsize=46 tweight=bold tcolor=ececed talign=left tpad=0 when=apps:detail' % (190 + 450))
+    a('readout box=0 w=900 h=26 cx=%d cy=286 label="" key=app_db tsize=24 tweight=regular tcolor=b4b7bc talign=left tpad=0 when=apps:detail' % (190 + 450))
+    a('readout box=0 w=900 h=26 cx=%d cy=316 label="" key=app_dv tsize=22 tweight=bold tcolor=9da1a7 talign=left tpad=0 when=apps:detail' % (190 + 450))
+    for j in range(4):
+        a('readout box=0 w=1100 h=30 cx=%d cy=%d label="" key=app_d%d tsize=28 tweight=regular tcolor=d6d8db talign=left tpad=0 when=apps:detail' % (60 + 550, 380 + j * 32, j + 1))
+    a('readout box=0 w=1100 h=26 cx=%d cy=520 label="" key=app_dl tsize=22 tweight=regular tcolor=7fb5ff talign=left tpad=0 when=apps:detail' % (60 + 550))
+    a('readout box=0 w=1100 h=26 cx=%d cy=566 label="" key=app_dn tsize=22 tweight=regular tcolor=9da1a7 talign=left tpad=0 when=apps:detail' % (60 + 550))
     # New this week: heading, the tiles' pager and SEE ALL NEW
     a('readout box=0 w=700 h=26 cx=%d cy=311 label="" key=hn_head tsize=21 tweight=bold tcolor=9da1a7 talign=left tpad=0 when=home:on' % (X0 + 350))
     a('button cx=980 cy=311 label="" key=hn_prev img=images/arrow_left.svg w=34 h=34 when=hn_less:on')
@@ -93,6 +103,10 @@ def params(r1_state):
     text = lambda k, name: ps.append({"key": k, "name": name, "type": "readout", "display": "string"})   # noqa: E731
     trig = lambda k, name: ps.append({"key": k, "name": name, "type": "trigger", "momentary": True})   # noqa: E731
     ps.append({"key": "home", "name": "Shelf home", "options": ["off", "on", "list"]})
+    ps.append({"key": "apps", "name": "Apps list", "options": ["off", "list", "detail"]})   # detail: one app's page
+    trig("app_back", "Back from an app")
+    for f, what in (("dt", "title"), ("db", "by"), ("dv", "version"), ("d1", "summary 1"), ("d2", "summary 2"), ("d3", "summary 3"), ("d4", "summary 4"), ("dl", "link"), ("dn", "note")):
+        text("app_" + f, "App page " + what)
     for k in range(1, 6):   # pads 4 (MIDI) and 5 (Apps) came with the STYLE menu
         text("hk_n%d" % k, "Kind pad %d count" % k)
         trig("hk_open%d" % k, "Kind pad %d" % k)

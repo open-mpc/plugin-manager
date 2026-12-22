@@ -180,10 +180,10 @@ def main():
     svg("shelf_bg.svg", 1232, 420, text(0, 17, "BROWSE BY KIND", 14, DIM, 700, spacing=1.8)
 )
     svg("picks_label.svg", 620, 24, text(0, 17, "PICKS", 14, DIM, 700, spacing=1.8) + text(66, 17, "featured, or the best evidence", 14, DIM, 500))
-    for nm, label, bar in (("1", "Instruments", RED), ("2", "Effects", AMBER), ("3", "Addins", PURPLE), ("4", "MIDI", GREEN)):   # four pads a row (296 wide)
-        svg("pad_%s.svg" % nm, 296, 54, '<rect x="1" y="1" width="294" height="52" rx="10" fill="%s" stroke="#222326" stroke-width="2"/>' % PANEL
-            + '<path d="M12 51H284" stroke="%s" stroke-width="4" stroke-linecap="round"/>' % bar + text(20, 35, label, 22, INK, 700))
-    svg("hit_pad.svg", 296, 54, '<rect width="296" height="54" fill="#000" fill-opacity="0"/>')
+    for nm, label, bar in (("1", "Instruments", RED), ("2", "Effects", AMBER), ("3", "Addins", PURPLE), ("4", "MIDI", GREEN), ("5", "Apps", "#7fb5ff")):   # five pads a row (234 wide)
+        svg("pad_%s.svg" % nm, 234, 54, '<rect x="1" y="1" width="232" height="52" rx="10" fill="%s" stroke="#222326" stroke-width="2"/>' % PANEL
+            + '<path d="M12 51H222" stroke="%s" stroke-width="4" stroke-linecap="round"/>' % bar + text(20, 35, label, 22, INK, 700))
+    svg("hit_pad.svg", 234, 54, '<rect width="234" height="54" fill="#000" fill-opacity="0"/>')
     svg("hit_tile.svg", 400, 124, '<rect width="400" height="124" fill="#000" fill-opacity="0"/>')
     tile = ('<rect x="1" y="1" width="398" height="122" rx="10" fill="%s" stroke="#222326" stroke-width="2"/>' % PANEL
             + '<rect x="12" y="14" width="136" height="68" rx="6" fill="#24262a" stroke="#34363b"/>')
@@ -192,6 +192,8 @@ def main():
     svg("tile_new.svg", 400, 124, tile + '<rect x="12" y="92" width="136" height="22" rx="11" fill="%s"/>' % AMBER
         + '<rect x="165" y="89" width="222" height="28" rx="14" fill="none" stroke="#3a3c41" stroke-width="2"/>')
     svg("list_bg.svg", 1232, 420, '<rect width="1232" height="420" fill="%s"/>' % BG)   # the list view's backdrop: repaints what the shelf home drew
+    svg("app_panel.svg", 1232, 420, '<rect width="1232" height="420" fill="%s"/>' % BG   # one app's page (the Apps list is the card rows)
+        + '<rect x="1" y="1" width="1230" height="418" rx="12" fill="%s" stroke="#222326" stroke-width="2"/>' % PANEL)
     svg("shelves_btn.svg", 150, 44, '<rect x="1" y="1" width="148" height="42" rx="21" fill="#1d1e21" stroke="#3a3c41" stroke-width="2"/>'
         + icon("left", 14, 10, 24, INK, 2.5) + text(46, 29, "SHELVES", 16, INK, 700, spacing=1.2))
     svg("seeall_btn.svg", 140, 32, '<rect x="1" y="1" width="138" height="30" rx="15" fill="none" stroke="#3a3c41" stroke-width="2"/>'

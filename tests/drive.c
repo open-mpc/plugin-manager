@@ -694,6 +694,33 @@ int main(int argc, char **argv) {
       if (k5 != 2) HFAIL("apps count %d (the fixture lists two MPC apps, one Force app, one unsafe id)", k5);
       if (strcmp(get("app_t1"), "Alpha app") || strcmp(get("app_t2"), "Beta app") || strcmp(get("app_t3"), "") || strcmp(get("app_s1"), "Alpha app summary") || strcmp(get("app_v2"), "1.0.0"))
         HFAIL("app rows: '%s' / '%s' / '%s'", get("app_t1"), get("app_t2"), get("app_t3"));
+      {   /* the Apps list: pad 5, a tile each, one app's info page, and the way back */
+        if (strcmp(get("apps"), "0")) HFAIL("apps list up on the shelf home (apps=%s)", get("apps"));
+        press("hk_open5");
+        if (strcmp(get("apps"), "1") || strcmp(get("kind"), "5") || strcmp(get("home"), "2") || strcmp(get("style_show"), "0") || strcmp(get("empty"), "0"))
+          HFAIL("pad 5: apps %s kind %s home %s style_show %s empty %s", get("apps"), get("kind"), get("home"), get("style_show"), get("empty"));
+        if (strcmp(get("r1_vis"), "1") || strcmp(get("r2_vis"), "1") || strcmp(get("r3_vis"), "0")) HFAIL("app rows shown: %s %s %s", get("r1_vis"), get("r2_vis"), get("r3_vis"));
+        if (strcmp(get("card1_1"), "Alpha app") || strcmp(get("card2_1"), "Beta app") || strcmp(get("r1_state"), "0") || strcmp(get("r1_meta"), "by Fixture  \xc2\xb7  v1.0.0") || strcmp(get("r1_info"), "Alpha app summary"))
+          HFAIL("app row: '%s' '%s' state %s meta '%s' info '%s'", get("card1_1"), get("card2_1"), get("r1_state"), get("r1_meta"), get("r1_info"));
+        if (!strstr(get("summary"), "2 MPC apps")) HFAIL("apps summary '%s'", get("summary"));
+        press("r3_open");   /* no third app: nothing opens */
+        if (strcmp(get("apps"), "1")) HFAIL("a row with no app opened a page (apps=%s)", get("apps"));
+        press("r2_act");    /* there is no action on an app */
+        if (strcmp(get("apps"), "1") || strcmp(get("r2_state"), "0")) HFAIL("an app row acted (apps=%s)", get("apps"));
+        press("r2_open");
+        if (strcmp(get("apps"), "2") || strcmp(get("app_dt"), "Beta app") || strcmp(get("app_db"), "by Fixture") || strcmp(get("app_dv"), "Version 1.0.0") || strcmp(get("app_d1"), "Beta app summary") || strncmp(get("app_dl"), "https://", 8) || strcmp(get("r1_vis"), "0"))
+          HFAIL("app page: apps %s '%s' '%s' '%s' '%s' '%s' rows %s", get("apps"), get("app_dt"), get("app_db"), get("app_dv"), get("app_d1"), get("app_dl"), get("r1_vis"));
+        press("app_back");
+        if (strcmp(get("apps"), "1") || strcmp(get("app_dt"), " ")) HFAIL("back from an app: apps %s, title '%s'", get("apps"), get("app_dt"));
+        press("r1_open"); press("hk_open1");   /* another kind: the app page is gone */
+        if (strcmp(get("apps"), "0")) HFAIL("apps still up under kind 1 (apps=%s)", get("apps"));
+        press("hk_open5"); press("home_show");
+        if (strcmp(get("apps"), "0") || strcmp(get("home"), "1")) HFAIL("home_show from the apps: apps %s home %s", get("apps"), get("home"));
+        press("hk_open5");
+        if (strcmp(get("apps"), "1")) HFAIL("the app page came back by itself (apps=%s)", get("apps"));
+        press("home_show");
+        printf("SHELF APPS OK\n");
+      }
       if (strcmp(get("style_show"), "0")) HFAIL("STYLE offered on the shelf home (style_show='%s' kind=%s)", get("style_show"), get("kind"));
       press("hk_open1");
       if (strcmp(get("kind"), "1") || strcmp(get("style_show"), "1")) HFAIL("pad 1: kind %s, style_show %s", get("kind"), get("style_show"));

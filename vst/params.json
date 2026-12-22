@@ -16586,6 +16586,75 @@
     "off",
     "on"
    ]
+  },
+  {
+   "key": "apps",
+   "name": "Apps list",
+   "options": [
+    "off",
+    "list",
+    "detail"
+   ]
+  },
+  {
+   "key": "app_back",
+   "name": "Back from an app",
+   "type": "trigger",
+   "momentary": true
+  },
+  {
+   "key": "app_dt",
+   "name": "App page title",
+   "type": "readout",
+   "display": "string"
+  },
+  {
+   "key": "app_db",
+   "name": "App page by",
+   "type": "readout",
+   "display": "string"
+  },
+  {
+   "key": "app_dv",
+   "name": "App page version",
+   "type": "readout",
+   "display": "string"
+  },
+  {
+   "key": "app_d1",
+   "name": "App page summary 1",
+   "type": "readout",
+   "display": "string"
+  },
+  {
+   "key": "app_d2",
+   "name": "App page summary 2",
+   "type": "readout",
+   "display": "string"
+  },
+  {
+   "key": "app_d3",
+   "name": "App page summary 3",
+   "type": "readout",
+   "display": "string"
+  },
+  {
+   "key": "app_d4",
+   "name": "App page summary 4",
+   "type": "readout",
+   "display": "string"
+  },
+  {
+   "key": "app_dl",
+   "name": "App page link",
+   "type": "readout",
+   "display": "string"
+  },
+  {
+   "key": "app_dn",
+   "name": "App page note",
+   "type": "readout",
+   "display": "string"
   }
  ]
 }
