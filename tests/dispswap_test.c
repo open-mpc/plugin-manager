@@ -6,7 +6,7 @@ static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
 int main(void) {
-    (void)ds_atomic;   /* the live path is not run on the host */
+    (void)ds_atomic; (void)ds_touch;   /* the live path is not run on the host */
     /* an atomic request: three objects (crtc 82, plane 34 with FB_ID 100 / CRTC_ID 101 / clips 105, plane 40) */
     uint32_t objs[3] = {82, 34, 40}, cnt[3] = {2, 3, 1};
     uint32_t props[6] = {7, 8, 100, 101, 105, 100};   /* crtc: 7 8 | plane 34: 100 101 105 | plane 40: 100 */
@@ -55,6 +55,29 @@ int main(void) {
         free(buf);
     }
     free(px);
+
+    /* touch: a finger down, dragged and lifted on the turned panel gives the page's messages at the page points it touched */
+    {
+        int rot = 90, bw = 800, bh = 1280;
+        touch_t t = {.fd = -1, .x0 = 0, .x1 = 4095, .y0 = 0, .y1 = 4095};   /* the panel's own axis ranges, as touch_find reads them */
+        int px_[3][2] = {{100, 200}, {640, 400}, {1200, 760}}, lx = -1, ly = -1;
+        const char *want[3] = {"down", "drag", "up"};
+        for (int i = 0; i < 3; i++) {
+            int bx, by;
+            pm_to_buf(rot, bw, bh, px_[i][0], px_[i][1], &bx, &by);
+            struct input_event e[4] = {{.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = (bx * 4096 + 2048) / bw}, {.type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = (by * 4096 + 2048) / bh},
+                                       {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = i == 2 ? -1 : 7}, {.type = EV_SYN, .code = SYN_REPORT}};
+            int done = 0;
+            for (int k = 0; k < 4; k++) done |= pm_touch_feed(&t, &e[k]);
+            char m[40];
+            int n = pm_touch_msg(&t, rot, bw, bh, &lx, &ly, m, sizeof m), x, y;
+            CHECK(done && n > 0 && !strncmp(m, want[i], strlen(want[i])), "touch %d: message '%s', wanted %s", i, m, want[i]);
+            CHECK(sscanf(m + strlen(want[i]), "%d %d", &x, &y) == 2 && abs(x - px_[i][0]) <= 2 && abs(y - px_[i][1]) <= 2, "touch %d: page point in '%s', wanted %d,%d", i, m, px_[i][0], px_[i][1]);
+        }
+        struct input_event idle = {.type = EV_SYN, .code = SYN_REPORT};
+        char m[40];
+        CHECK(pm_touch_feed(&t, &idle) && pm_touch_msg(&t, rot, bw, bh, &lx, &ly, m, sizeof m) == 0, "no finger, no message");
+    }
     printf(fails ? "dispswap_test: %d FAILED\n" : "dispswap_test OK\n", fails);
     return fails != 0;
 }

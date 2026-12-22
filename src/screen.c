@@ -22,54 +22,10 @@
 #define BACK_W 172
 #define BACK_H 46
 
-#define EVBIT(a, b) ((a)[(b) / (8 * sizeof(long))] >> ((b) % (8 * sizeof(long))) & 1)
-#define EVLONGS(n) ((n) / (8 * sizeof(long)) + 1)
-
-typedef struct { int fd, x0, x1, y0, y1, rx, ry, down, was, slot; } touch_t;
-
-/* The touchscreen: the first multitouch device, a real one before a virtual one (an addin's, or the emulator's). */
-static int touch_find(touch_t *t) {
-    int best = 0;
-    memset(t, 0, sizeof *t);
-    t->fd = -1;
-    for (int i = 0; i < 32; i++) {
-        char p[64];
-        unsigned long abs[EVLONGS(ABS_MAX)] = {0};
-        struct input_id id = {0};
-        struct input_absinfo ax, ay;
-        snprintf(p, sizeof p, "/dev/input/event%d", i);
-        int f = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (f < 0) continue;
-        int score = 0;
-        if (ioctl(f, EVIOCGBIT(EV_ABS, sizeof abs), abs) >= 0 && EVBIT(abs, ABS_MT_POSITION_X) && EVBIT(abs, ABS_MT_POSITION_Y)
-            && !ioctl(f, EVIOCGABS(ABS_MT_POSITION_X), &ax) && !ioctl(f, EVIOCGABS(ABS_MT_POSITION_Y), &ay)
-            && ax.maximum > ax.minimum && ay.maximum > ay.minimum)
-            score = !ioctl(f, EVIOCGID, &id) && id.bustype == BUS_VIRTUAL ? 1 : 2;
-        if (score <= best) { close(f); continue; }
-        if (t->fd >= 0) close(t->fd);
-        best = score;
-        t->fd = f; t->x0 = ax.minimum; t->x1 = ax.maximum; t->y0 = ay.minimum; t->y1 = ay.maximum;
-        fprintf(stderr, "screen: touch from %s (%d..%d, %d..%d)\n", p, t->x0, t->x1, t->y0, t->y1);
-    }
-    return t->fd < 0 ? -1 : 0;
-}
+#include "pmtouch.h"
 
 /* A panel position as a point of the picture: put() backwards. */
-static void touch_point(const touch_t *t, const canvas_t *c, int *x, int *y) {
-    int bx = (int)((long long)(t->rx - t->x0) * c->bw / (t->x1 - t->x0 + 1));
-    int by = (int)((long long)(t->ry - t->y0) * c->bh / (t->y1 - t->y0 + 1));
-    if (bx < 0) bx = 0;
-    if (by < 0) by = 0;
-    if (bx >= c->bw) bx = c->bw - 1;
-    if (by >= c->bh) by = c->bh - 1;
-    switch (c->rot) {
-    case 90:  *x = c->bh - 1 - by; *y = bx;             break;
-    case 270: *x = by;             *y = c->bw - 1 - bx; break;
-    case 180: *x = c->bw - 1 - bx; *y = c->bh - 1 - by; break;
-    default:  *x = bx;             *y = by;             break;
-    }
-}
-
+static void touch_point(const touch_t *t, const canvas_t *c, int *x, int *y) { pm_touch_point(t, c->rot, c->bw, c->bh, x, y); }
 
 static int frame_read(const char *path, uint32_t *px, int w, int h) { return pm_frame_read(path, px, w, h); }
 

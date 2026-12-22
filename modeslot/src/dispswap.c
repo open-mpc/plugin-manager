@@ -12,12 +12,14 @@
  *     (the app died, or let go) the next commit is MPC's own, and MPC's picture is back within one commit (~8 a second idle).
  *   - A thread draws <dir>/frame.png (the daemon's frame, src/page.c) into that buffer through the panel's rotation (src/pmframe.h).
  *   - Any failure while setting up turns the shim off for good (logged once to stderr): MPC then runs as if it were not there.
- * Touch is the next step (EVIOCGRAB while the display is held, forwarded to <dir>/input.sock as screen.c does); until then a page can
- * be shown but not used.
+ *   - A second thread takes the touchscreen (EVIOCGRAB, as force-shadow does) for the same time, so MPC's hidden screen does not also react,
+ *     and sends the touches to <dir>/input.sock as screen.c does ("size W H" each second, "down", "drag", "up", then "leave" when it lets go).
+ *     If the grab fails the page is shown without touch, and MPC keeps the screen's touches.
  * The pure parts (finding an object's property in an atomic request, the swap and restore) are tested on the host: tests/dispswap_test.c. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <stddef.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -25,7 +27,10 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <time.h>
-#include "../../src/pmframe.h"
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include "../../src/pmtouch.h"
 
 #define DS_W 1280   /* the page, landscape (the daemon's frame) */
 #define DS_H 800
@@ -58,7 +63,7 @@ typedef struct {
     int ready, dead, rot, w, h;
     uint32_t plane, fbprop, clipsprop, fb, pitch;
     uint8_t *map;
-    char dir[200], gate[240], frame[240];
+    char dir[96], gate[120], frame[120];   /* dir + "/input.sock" fits a socket path (107) */
 } ds_t;
 static ds_t D;
 
@@ -225,15 +230,61 @@ static void *ds_draw(void *arg) {
     return NULL;
 }
 
+/* Touch: while the heartbeat is fresh, the page's touchscreen is ours (grabbed) and its touches go to the daemon's page. */
+static void ds_say(int s, const struct sockaddr_un *to, const char *m) { sendto(s, m, strlen(m), MSG_DONTWAIT, (const struct sockaddr *)to, sizeof *to); }
+
+static void *ds_touch(void *arg) {
+    (void)arg;
+    struct sockaddr_un to;
+    memset(&to, 0, sizeof to);
+    to.sun_family = AF_UNIX;
+    snprintf(to.sun_path, sizeof to.sun_path, "%s/input.sock", D.dir);
+    int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (s < 0) return NULL;
+    touch_t t;
+    int active = 0, tick = 0, lx = -1, ly = -1, nograb = 0;
+    t.fd = -1;
+    for (;;) {
+        int open = ds_gate_open();
+        if (open && !active) {
+            tick = 0; lx = ly = -1;
+            if (!touch_find(&t)) {
+                if (ioctl(t.fd, EVIOCGRAB, 1)) { if (!nograb++) ds_log("touch grab failed (%s): the page is shown without touch", strerror(errno)); close(t.fd); t.fd = -1; }
+                else { memset(&t.rx, 0, sizeof t - offsetof(touch_t, rx)); ds_log("touch grabbed"); }
+            }
+            active = 1;
+        } else if (!open && active) {
+            if (t.fd >= 0) { ioctl(t.fd, EVIOCGRAB, 0); close(t.fd); t.fd = -1; }
+            ds_say(s, &to, "leave");
+            active = 0;
+        }
+        if (!active) { struct timespec ts = {0, 50 * 1000 * 1000}; nanosleep(&ts, NULL); continue; }
+        if (tick % 50 == 0) { char m[40]; snprintf(m, sizeof m, "size %d %d", DS_W, DS_H); ds_say(s, &to, m); }   /* also says the page is on show */
+        tick++;
+        if (t.fd < 0) { struct timespec ts = {0, 20 * 1000 * 1000}; nanosleep(&ts, NULL); continue; }
+        struct pollfd pf = {t.fd, POLLIN, 0};
+        if (poll(&pf, 1, 20) > 0 && (pf.revents & POLLIN)) {
+            struct input_event ev[32];
+            ssize_t n = read(t.fd, ev, sizeof ev);
+            for (ssize_t i = 0; i < n / (ssize_t)sizeof ev[0]; i++)
+                if (pm_touch_feed(&t, &ev[i])) {
+                    char m[40];
+                    if (pm_touch_msg(&t, D.rot, D.w, D.h, &lx, &ly, m, sizeof m) > 0) ds_say(s, &to, m);
+                }
+        }
+    }
+    return NULL;
+}
+
 static int ds_atomic(int fd, struct drm_mode_atomic *a) {
     if (D.dead) return real_ioctl(fd, IOC_ATOMIC, a);
     if (!D.ready) {
         int r = ds_setup(fd, a);
         if (r < 0) D.dead = 1;
         else if (!r) {
-            pthread_t th;
+            pthread_t th, tt;
             if (pthread_create(&th, NULL, ds_draw, NULL)) { ds_log("no thread: off"); D.dead = 1; }
-            else { pthread_detach(th); D.ready = 1; }
+            else { pthread_detach(th); D.ready = 1; if (!pthread_create(&tt, NULL, ds_touch, NULL)) pthread_detach(tt); }
         }
         return real_ioctl(fd, IOC_ATOMIC, a);
     }
