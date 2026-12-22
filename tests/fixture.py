@@ -182,6 +182,26 @@ json.dump({"schema": 1, "patches": [
 def dapp(i, dev, title): return {"id": i, "device": dev, "models": ["MPC Key G2"], "title": title, "summary": title + " summary", "author": "Fixture", "version": "1.0.0", "docs": "https://example.invalid/" + i}
 json.dump({"schema": 1, "systems": [dapp("fx-alpha", "mpc", "Alpha app"), dapp("fx-force", "force", "Force app"), dapp("fx-beta", "mpc", "Beta app"), dapp("fx-b'ad", "mpc", "Bad app")]},
           open(os.path.join(out, "device_apps.json"), "w"), indent=1)
+# device_tools.json: launcher apps (catalog kind "tool") for tests/tools_engine_test.c: a good zip, one with a name that climbs out, one with the wrong
+# folder, one whose sha256 is wrong, one over plain http (not a tool: listed only)
+def tzip(name, files):
+    path = os.path.join(out, name)
+    with zipfile.ZipFile(path, "w") as z:
+        for n, body in files:
+            z.writestr(zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0)), body)
+    return base + name, hashlib.sha256(open(path, "rb").read()).hexdigest()
+def tool(i, folder, version, url, sha):
+    return {"kind": "tool", "id": i, "device": "mpc", "models": ["MPC Live III"], "title": i + " title", "summary": i + " summary", "author": "Fixture", "version": version,
+            "download": {"url": url, "sha256": sha}, "install": {"type": "launcher", "folder": folder, "min_os": "3.11"}}
+gu, gs = tzip("tool-good.zip", [("tool-good/launcher.json", '{"name": "Good", "file64": "start.sh"}\n'), ("tool-good/start.sh", "#!/bin/sh\nexit 0\n"),
+                                ("tool-good/uninstall.sh", "#!/bin/sh\necho ran > /tmp/pm-tool-uninstall-ran\n"), ("tool-good/sub/data.txt", "data\n")])
+eu, es = tzip("tool-evil.zip", [("tool-evil/launcher.json", "{}\n"), ("../pm-tool-escaped.txt", "x\n")])
+wu, ws_ = tzip("tool-wrong.zip", [("other/launcher.json", "{}\n")])
+nu, _ = tzip("tool-nosha.zip", [("tool-nosha/launcher.json", "{}\n")])
+hu, hs = tzip("tool-http.zip", [("tool-http/launcher.json", "{}\n")])
+json.dump({"schema": 1, "systems": [tool("tl-good", "tool-good", "1.2.0", gu, gs), tool("tl-evil", "tool-evil", "1.0.0", eu, es), tool("tl-wrong", "tool-wrong", "1.0.0", wu, ws_),
+                                    tool("tl-badsha", "tool-nosha", "1.0.0", nu, "00" * 32), tool("tl-http", "tool-http", "1.0.0", "http://example.invalid/x.zip", hs)]},
+          open(os.path.join(out, "device_tools.json"), "w"), indent=1)
 # the catalog the device runs browse: tests/catalog-snapshot.json (a frozen extract of the live one, tests/snapshot_catalog.py) with every
 # download pointed at one stand-in package, so no test reads the network
 sz = os.path.join(out, "Standin-1.0.0.zip")

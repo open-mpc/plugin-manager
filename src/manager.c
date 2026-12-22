@@ -137,7 +137,7 @@ typedef struct {
     char dir[256];        /* unpacked package (install.sh / uninstall.sh), set while preparing */
 } pkg_t;
 enum { Q_INSTALL = 1, Q_REMOVE = 2, Q_REGISTER = 3 };
-enum { J_NONE, J_REFRESH, J_PREPARE, J_LAUNCH, J_PATCH, J_PAPPLY };
+enum { J_NONE, J_REFRESH, J_PREPARE, J_LAUNCH, J_PATCH, J_PAPPLY, J_TOOL };
 
 typedef struct device device_t;
 typedef struct {   /* PATCHES: one entry of patches.json (a change to MPC itself, run from a script) and what its `status` said */
@@ -208,7 +208,8 @@ typedef struct {
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
-    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200]; } app[8]; int napp, appd;
+    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200], dl[300], sha[68], folder[48], minos[16]; int tool; } app[8]; int napp, appd;
+    int tool_a, tool_op, tool_conf_a; long long tool_conf_ms;   /* a launcher app (kind "tool") being installed (op 1) or removed (op 2); the app whose REMOVE awaits a second tap */
     /* the thumbnail tiles (tiles.h): the site's index, the requests the screen made, the converted tiles, and the thread that fetches them */
     tile_idx_t tidx; time_t tidx_at; tcache_t *tc;
     struct { char id[40]; int large; } tq[32]; int ntq; pthread_t tth; int tth_on; pthread_cond_t tcv;
@@ -1256,7 +1257,20 @@ static void patches_load(mgr_t *m) {   /* the worker, on each refresh; nothing c
 }
 /* The MPC apps (Live OS ...): device_apps.json {"systems": [{id, device, title, summary, author, version, docs, ...}]}. Only the fields the
  * Apps shelf shows are kept, and only apps for an MPC. Offline keeps the list read before. */
-typedef struct { char id[40], device[12], title[72], author[48], version[24], summary[300], docs[200]; } appin_t;
+typedef struct { char id[40], device[12], title[72], author[48], version[24], summary[300], docs[200], kind[12], dl[300], sha[68], itype[12], folder[48], minos[16]; } appin_t;
+static const char *ap_dl(const char *key, const char *v, void *ud) {   /* "download": {url, sha256} */
+    appin_t *x = ud;
+    if (*v == '"' && !strcmp(key, "url")) return jstr(v, x->dl, sizeof x->dl);
+    if (*v == '"' && !strcmp(key, "sha256")) return jstr(v, x->sha, sizeof x->sha);
+    return NULL;
+}
+static const char *ap_inst(const char *key, const char *v, void *ud) {   /* "install": {type, folder, min_os} */
+    appin_t *x = ud;
+    if (*v == '"' && !strcmp(key, "type")) return jstr(v, x->itype, sizeof x->itype);
+    if (*v == '"' && !strcmp(key, "folder")) return jstr(v, x->folder, sizeof x->folder);
+    if (*v == '"' && !strcmp(key, "min_os")) return jstr(v, x->minos, sizeof x->minos);
+    return NULL;
+}
 static const char *ap_member(const char *key, const char *v, void *ud) {
     appin_t *x = ud;
     if (*v == '"') {
@@ -1267,8 +1281,27 @@ static const char *ap_member(const char *key, const char *v, void *ud) {
         if (!strcmp(key, "version")) return jstr(v, x->version, sizeof x->version);
         if (!strcmp(key, "summary")) return jstr(v, x->summary, sizeof x->summary);
         if (!strcmp(key, "docs")) return jstr(v, x->docs, sizeof x->docs);
+        if (!strcmp(key, "kind")) return jstr(v, x->kind, sizeof x->kind);
     }
+    if (*v == '{' && !strcmp(key, "download")) return jobject(v, ap_dl, x);
+    if (*v == '{' && !strcmp(key, "install")) return jobject(v, ap_inst, x);
     return NULL;
+}
+/* a launcher app the Manager may install (catalog kind "tool"): a pinned https zip, the one folder it holds, plain names only, because they
+ * go into shell words and paths. Anything less is listed like an alternative OS and cannot be installed. */
+static int ap_plain(const char *s, int dots) {
+    if (!*s) return 0;
+    for (; *s; s++) if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '-' || *s == '_' || *s == '+' || (dots && *s == '.'))) return 0;
+    return 1;
+}
+static int ap_is_tool(const appin_t *x) {
+    if (strcmp(x->kind, "tool") || strcmp(x->itype, "launcher") || !ap_plain(x->folder, 0) || !ap_plain(x->version, 1) || !x->minos[0]) return 0;
+    if (strlen(x->sha) != 64 || strspn(x->sha, "0123456789abcdef") != 64) return 0;
+    return !strncmp(x->dl, "https://", 8)
+#ifdef FS_ANY
+        || !strncmp(x->dl, "file://", 7)
+#endif
+        ;
 }
 typedef struct { appin_t *a; int n; } aplist_t;
 static const char *ap_top(const char *key, const char *v, void *ud) {
@@ -1304,6 +1337,11 @@ static void apps_load(mgr_t *m) {
         snprintf(m->app[i].version, sizeof m->app[i].version, "%s", tmp[i].version);
         snprintf(m->app[i].summary, sizeof m->app[i].summary, "%s", tmp[i].summary);
         snprintf(m->app[i].docs, sizeof m->app[i].docs, "%s", tmp[i].docs);
+        m->app[i].tool = ap_is_tool(&tmp[i]);
+        snprintf(m->app[i].dl, sizeof m->app[i].dl, "%s", m->app[i].tool ? tmp[i].dl : "");
+        snprintf(m->app[i].sha, sizeof m->app[i].sha, "%s", m->app[i].tool ? tmp[i].sha : "");
+        snprintf(m->app[i].folder, sizeof m->app[i].folder, "%s", m->app[i].tool ? tmp[i].folder : "");
+        snprintf(m->app[i].minos, sizeof m->app[i].minos, "%s", m->app[i].tool ? tmp[i].minos : "");
     }
     if (m->napp != l.n) m->rev++;
     m->napp = l.n;
@@ -3846,6 +3884,78 @@ static long long watch_stamp(const mgr_t *m) {
     return w;
 }
 
+/* ---- launcher apps from the Apps shelf (catalog kind "tool", CATALOG_SPEC.md "Launcher apps") ----
+ * INSTALL / UPDATE: download the pinned zip (the sha256 is checked by download()), look at its file names before unpacking anything (no
+ * absolute or ".." names; exactly one folder, the one the catalog names, with its launcher.json), unpack beside the target, then swap the
+ * folder in (the old one is kept until the new one is in place and put back if the swap fails). The marker .pm-installed (version, sha256)
+ * says what is installed. REMOVE: the folder's own uninstall.sh runs first, if it has one (an app that installed something outside its
+ * folder takes it away there), then the folder goes. The folder is <drive>/Launchers/<folder>, where MPC lists launchers: the drive the
+ * Manager installs to (PM_LAUNCHERS overrides it, for tests). */
+static void tool_root(const mgr_t *m, char *out, size_t n) {
+    const char *e = getenv("PM_LAUNCHERS");
+    if (e && *e) snprintf(out, n, "%s", e);
+    else snprintf(out, n, "%s/Launchers", m->dev && m->dev->base[0] ? m->dev->base : "/nonexistent");
+}
+static int tool_ver(const mgr_t *m, int a, char *out, size_t n) {   /* the installed version ("?" for a folder put there by hand), or 0 */
+    char root[300], f[420];
+    tool_root(m, root, sizeof root);
+    snprintf(f, sizeof f, "%s/%s/.pm-installed", root, m->app[a].folder);
+    FILE *fp = fopen(f, "r");
+    if (fp) {
+        char l[64] = "";
+        if (fgets(l, sizeof l, fp)) { l[strcspn(l, "\r\n")] = 0; snprintf(out, n, "%s", l[0] ? l : "?"); fclose(fp); return 1; }
+        fclose(fp);
+    }
+    snprintf(f, sizeof f, "%s/%s/launcher.json", root, m->app[a].folder);
+    if (access(f, R_OK) == 0) { snprintf(out, n, "?"); return 1; }
+    return 0;
+}
+static void do_tool(mgr_t *m) {
+    pthread_mutex_lock(&m->mu);
+    int a = m->tool_a, op = m->tool_op;
+    typeof(m->app[0]) t;
+    memset(&t, 0, sizeof t);
+    if (a >= 0 && a < m->napp) t = m->app[a];
+    pthread_mutex_unlock(&m->mu);
+    if (!t.tool || !t.folder[0]) return;
+    char root[300], cmd[2000];
+    tool_root(m, root, sizeof root);
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s'", root);
+    if (!safe(root) || sh(cmd) || !is_dir(root)) { say(m, ERR, "%s: there is no drive to put a launcher on (%s)", t.title, root); return; }
+    if (op == 2) {
+        snprintf(cmd, sizeof cmd, "cd '%s' && [ -d '%s' ] && { [ ! -f '%s/uninstall.sh' ] || sh '%s/uninstall.sh' >/dev/null 2>&1; true; }; "
+                 "cd '%s' && rm -rf '%s' '.pm-new-%s' '.pm-old-%s'", root, t.folder, t.folder, t.folder, root, t.folder, t.folder, t.folder);
+        if (!safe(root) || sh(cmd)) say(m, ERR, "%s: could not be removed", t.title);
+        else say(m, OK, "%s removed. If it had added a library to MPC, that goes at the next restart of MPC.", t.title);
+        return;
+    }
+    say(m, OK, "Downloading %s\xe2\x80\xa6", t.title);
+    stage_pick(m);
+    pkg_t p;
+    memset(&p, 0, sizeof p);
+    snprintf(p.name, sizeof p.name, "%s", t.title);
+    snprintf(p.url, sizeof p.url, "%s", t.dl);
+    snprintf(p.sha, sizeof p.sha, "%s", t.sha);
+    char zip[400], nd[400];
+    snprintf(zip, sizeof zip, "%s/tool-%s-%.16s.zip", stage_root, t.id, t.sha);
+    if (download(m, &p, zip)) { say(m, ERR, "%s: could not download (%s)", t.title, m->fetch_err[0] ? m->fetch_err : "offline?"); return; }
+    const char *bad = inspect_zip(zip);
+    if (bad) { say(m, ERR, "%s: the zip %s", t.title, bad); unlink(zip); return; }
+    snprintf(cmd, sizeof cmd, "awk '/^ *-+/ {s++; next} s == 1 && NF >= 4 {n = $0; sub(/^ *[0-9]+ +[^ ]+ +[^ ]+ +/, \"\", n); if (index(n, \"%s/\") != 1) bad = 1; if (n == \"%s/launcher.json\") ok = 1} "
+             "END {exit bad || !ok}' " WORK "/zl.txt", t.folder, t.folder);
+    if (sh(cmd)) { say(m, ERR, "%s: the zip is not the one folder %s with a launcher.json: not installed", t.title, t.folder); unlink(zip); return; }
+    snprintf(nd, sizeof nd, "%s/.pm-new-%s", root, t.folder);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s' && mkdir -p '%s' && unzip -q -o '%s' -d '%s' && [ -f '%s/%s/launcher.json' ] && "
+             "printf '%%s\\n%%s\\n' '%s' '%s' > '%s/%s/.pm-installed'", nd, nd, zip, nd, nd, t.folder, t.version, t.sha, nd, t.folder);
+    if (!safe(zip) || !safe(nd) || sh(cmd)) { say(m, ERR, "%s: could not be unpacked", t.title); snprintf(cmd, sizeof cmd, "rm -rf '%s'", nd); sh(cmd); return; }
+    snprintf(cmd, sizeof cmd, "cd '%s' && rm -rf '.pm-old-%s' && { [ ! -e '%s' ] || mv '%s' '.pm-old-%s'; } && "
+             "{ mv '%s/%s' '%s' || { [ ! -e '.pm-old-%s' ] || mv '.pm-old-%s' '%s'; exit 1; }; } && rm -rf '.pm-old-%s' '%s'",
+             root, t.folder, t.folder, t.folder, t.folder, nd, t.folder, t.folder, t.folder, t.folder, t.folder, t.folder, nd);
+    if (sh(cmd)) { say(m, ERR, "%s: could not be put in place; the old one is as it was", t.title); return; }
+    if (!stage_cached) unlink(zip);
+    say(m, OK, "%s %s installed in %s. MPC lists it on page 3 of the MODE menu (Preferences > Enhancements > Launchers) and rescans when that page opens.", t.title, t.version, root);
+}
+
 static void *worker(void *ud) {
     mgr_t *m = ud;
     mkdir(WORK, 0755);
@@ -3913,6 +4023,7 @@ static void *worker(void *ud) {
         else if (job == J_LAUNCH) do_launch(m);
         else if (job == J_PATCH) do_patch(m);
         else if (job == J_PAPPLY) do_papply(m);
+        else if (job == J_TOOL) do_tool(m);
         pthread_mutex_lock(&m->mu);
         m->busy = 0;
         if (m->prepq && !m->job) {   /* the APPLY that came in during the refresh */
@@ -4360,6 +4471,12 @@ static void card_field_any(const mgr_t *m, int i, const char *f, char *b, int n)
  * An app is not a package: nothing to install, remove or queue; a tap on the row opens its page (info only). */
 static int apps_list(const mgr_t *m) { return m->kindf == 5 && m->tab == 0 && m->loaded && !shelf_on(m); }
 
+static int tool_state(const mgr_t *m, int a) {   /* a launcher app: INSTALL, UPDATE or INSTALLED; anything else: no button */
+    if (a < 0 || a >= m->napp || !m->app[a].tool) return S_NONE;
+    char v[48];
+    if (!tool_ver(m, a, v, sizeof v)) return S_INSTALL;
+    return v[0] != '?' && ver_older(v, m->app[a].version) ? S_UPDATE : S_INSTALLED;
+}
 static void app_card_field(const mgr_t *m, int a, const char *f, char *b, int n) {   /* a: the app's number, -1 none */
     const typeof(m->app[0]) *p = a >= 0 && a < m->napp && !m->appd ? &m->app[a] : NULL;
     if (!p) snprintf(b, n, !strcmp(f, "vis") || !strcmp(f, "state") || !strcmp(f, "inst") || !strcmp(f, "chan") || !strcmp(f, "cpu") ||
@@ -4369,8 +4486,9 @@ static void app_card_field(const mgr_t *m, int a, const char *f, char *b, int n)
     else if (!strcmp(f, "meta")) snprintf(b, n, "by %s%s%s", p->author[0] ? p->author : "unknown", p->version[0] ? "  \xc2\xb7  v" : "", p->version);
     else if (!strcmp(f, "info")) snprintf(b, n, "%s", p->summary[0] ? p->summary : " ");
     else if (!strcmp(f, "ver")) snprintf(b, n, "%s%s", p->version[0] ? "v" : " ", p->version);
+    else if (!strcmp(f, "state")) snprintf(b, n, "%d", tool_state(m, a));
     else if (!strcmp(f, "from") || !strcmp(f, "size") || !strcmp(f, "tested_txt") || !strcmp(f, "kindtxt")) snprintf(b, n, !strcmp(f, "kindtxt") ? "APP" : " ");
-    else if (!strcmp(f, "state") || !strcmp(f, "inst") || !strcmp(f, "chan") || !strcmp(f, "cpu") || !strcmp(f, "old") || !strcmp(f, "tested") ||
+    else if (!strcmp(f, "inst") || !strcmp(f, "chan") || !strcmp(f, "cpu") || !strcmp(f, "old") || !strcmp(f, "tested") ||
              !strcmp(f, "shot") || !strcmp(f, "src")) snprintf(b, n, "0");
     else snprintf(b, n, "0");
 }
@@ -5327,8 +5445,17 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (key[0] == 'r' && key[1] >= '1' && key[1] <= '0' + m->rows && key[2] == '_' && !m->detail[0]) {
         int k = m->page * m->rows + key[1] - '1';
         const char *f = key + 3;
-        if (al) {   /* an app's row: its page, nothing else (no action button, nothing to queue) */
+        if (al) {   /* an app's row: its page; a launcher app (catalog kind "tool") also has INSTALL / UPDATE, and REMOVE on a second tap */
             if (k < nv && !strcmp(f, "open")) m->appd = k + 1;
+            else if (k < nv && !strcmp(f, "act") && m->app[k].tool && !busy && !m->job) {
+                int st = tool_state(m, k);
+                if (st == S_INSTALL || st == S_UPDATE) { m->tool_a = k; m->tool_op = 1; m->tool_conf_a = 0; post(m, J_TOOL); }
+                else if (st == S_INSTALLED) {
+                    long long now = mono_ms();
+                    if (m->tool_conf_a == k + 1 && now - m->tool_conf_ms < 6000) { m->tool_conf_a = 0; m->tool_a = k; m->tool_op = 2; post(m, J_TOOL); }
+                    else { m->tool_conf_a = k + 1; m->tool_conf_ms = now; say_locked(m, WARN, "Tap INSTALLED again within 6 seconds to remove %s", m->app[k].title); }
+                }
+            }
         } else if (k < nv && !strcmp(f, "open")) {   /* the thumbnail */
             m->sel = idx[k];
             m->wsel = k; m->wsel_on = 1; m->wsel_half = 0;
@@ -5406,6 +5533,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
                 snprintf(r->name, sizeof r->name, "%s", m->app[k].title);
                 app_card_field(m, k, "meta", r->meta, sizeof r->meta);
                 app_card_field(m, k, "ver", r->ver, sizeof r->ver);
+                r->state = tool_state(m, k);
                 r->app = 1;
             } else {
                 if (k >= nv) break;

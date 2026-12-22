@@ -36,6 +36,7 @@ if want devices; then
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/tiles_engine_test.c -lpthread -ldl -o /tmp/tiles_engine && /tmp/tiles_engine   # the engine fetches, keeps and serves the thumbnail tiles (fixture over file://)
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/native_engine_test.c -lpthread -ldl -lm -o /tmp/native_engine && /tmp/native_engine   # the native screen against the engine: snapshot, picture, taps
+gcc $SAN -DFS_ANY=1 $LIVE -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_tools.json\" -std=gnu11 -w tests/tools_engine_test.c -lpthread -ldl -lm -o /tmp/tools_engine && /tmp/tools_engine   # launcher apps from the Apps shelf: install, update, remove, refusals
 SHARD=; case "$ONLY" in devices:*/*) SHARD="${ONLY#devices:}";; esac
 n=0
 for dev in tests/devices/${DEV:-*}.sh; do
@@ -693,6 +694,11 @@ sh "$ST/pm-shim-start.sh"; [ ! -e /tmp/stub.out ] || { echo "FAIL: the stub star
 echo "$SA" > "$ST/app.dir"; sh "$ST/pm-shim-start.sh"; [ "$(cat /tmp/stub.out)" = started ] || { echo "FAIL: the stub did not start the app"; exit 1; }
 rm -f /tmp/stub.out; echo /tmp/no-such-app > "$ST/app.dir"; sh "$ST/pm-shim-start.sh" && [ ! -e /tmp/stub.out ] || { echo "FAIL: the stub with the app gone"; exit 1; }
 rm -rf "$ST" "$SA" "/nvme/MPC Documents"
+# the app folder uninstall.sh (the Manager runs it before it removes the folder): the add-in uninstaller, without a restart of MPC
+mkdir -p "$ST"; printf "#!/bin/sh\necho \"\$*\" > /tmp/addin-uninstall.out\n" > "$ST/uninstall.sh"; rm -f /tmp/addin-uninstall.out
+PM_STATE="$ST" sh /p/shim/app/uninstall.sh; [ "$(cat /tmp/addin-uninstall.out)" = "-y -n" ] || { echo "FAIL: the app uninstall.sh runs the add-in uninstaller with -y -n"; exit 1; }
+rm -rf "$ST" /tmp/addin-uninstall.out
+PM_STATE=/tmp/no-such-state sh /p/shim/app/uninstall.sh || { echo "FAIL: uninstall.sh with no shim installed"; exit 1; }
 rm -rf "$A" /tmp/pm-launcher /run/openmpc-pm-app
 unset PM_OWN
 echo "theme OK"

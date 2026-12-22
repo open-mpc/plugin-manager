@@ -41,7 +41,7 @@ cp -a "$STAGE"/addin-unz/*/. "$APP/addin/"
 # the app part
 cp "$DAEMON" "$APP/openmpc-pm-daemon"
 cp "$SPLASH" "$APP/openmpc-pm-splash"
-cp app/pm-app-start.sh app/pm-screen.sh ../vst/TitilliumWeb-SemiBold.ttf ../vst/TitilliumWeb-Bold.ttf ../vst/OFL-TitilliumWeb.txt "$APP/"
+cp app/pm-app-start.sh app/pm-screen.sh app/uninstall.sh ../vst/TitilliumWeb-SemiBold.ttf ../vst/TitilliumWeb-Bold.ttf ../vst/OFL-TitilliumWeb.txt "$APP/"
 [ -d "$SKIN.dark" ] || { echo "no dark skin beside $SKIN: build with vst/build_themes.sh" >&2; exit 1; }
 tar cf "$APP/pm-skin.tar" -C "$(dirname "$SKIN")" "Plugin Skins" "Plugin Skins.dark"
 cp "$AD/icon.png" "$APP/button.png"

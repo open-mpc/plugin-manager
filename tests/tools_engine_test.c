@@ -1,0 +1,77 @@
+/* Launcher apps from the Apps shelf (catalog kind "tool"), against the fixture's tool zips over file:// (tests/fixture.py device_tools.json):
+ * INSTALL, UPDATE and REMOVE through the row keys, and what must be refused. Built like drive.c, with the engine included. */
+#define _GNU_SOURCE
+#include "../src/manager.c"
+static int bad;
+#define CHECK(c, ...) do { if (!(c)) { bad++; printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); fflush(stdout); } } while (0)
+#define L "/tmp/pm-launchers-test"
+static mgr_t *M;
+static void settle(void) {   /* the job thread has taken the job and finished it */
+    usleep(300000);
+    for (int i = 0; i < 200; i++) {
+        pthread_mutex_lock(&M->mu);
+        int idle = !M->busy && !M->job;
+        pthread_mutex_unlock(&M->mu);
+        if (idle) return;
+        usleep(100000);
+    }
+}
+static int state(int row) { char k[16], b[16]; snprintf(k, sizeof k, "r%d_state", row); mgr_get_param(M, k, b, sizeof b); return atoi(b); }
+static void tap(int row) { char k[16]; snprintf(k, sizeof k, "r%d_act", row); mgr_set_param(M, k, "1"); mgr_set_param(M, k, "0"); settle(); usleep(300000); }
+static int exists(const char *p) { return access(p, F_OK) == 0; }
+static void status(char *b, size_t n) { mgr_get_param(M, "status", b, (int)n); }
+int main(void) {
+    system("rm -rf " L " /tmp/pm-tool-escaped.txt /tmp/pm-tool-uninstall-ran; mkdir -p /tmp/openmpc-pm");
+    setenv("PM_LAUNCHERS", L, 1);
+    setenv("PM_TILES_RAM", "1", 1);
+    M = mgr_create(NULL);
+    CHECK(M != NULL, "engine");
+    if (!M) return 1;
+    for (int i = 0; i < 300 && !(M->napp && M->loaded); i++) usleep(100000);
+    CHECK(M->napp == 5, "five listed apps (%d)", M->napp);
+    mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
+    CHECK(state(1) == S_INSTALL && state(2) == S_INSTALL && state(3) == S_INSTALL && state(4) == S_INSTALL, "four launcher apps offer INSTALL (%d %d %d %d)", state(1), state(2), state(3), state(4));
+    CHECK(state(5) == S_NONE, "an app over plain http is listed only (%d)", state(5));
+    CHECK(M->app[4].tool == 0 && M->app[0].tool == 1, "tool flags");
+    /* refused: a name that climbs out, the wrong folder, a wrong sha256: nothing is installed, nothing escapes */
+    tap(2);
+    CHECK(!exists(L "/tool-evil") && !exists("/tmp/pm-tool-escaped.txt") && state(2) == S_INSTALL, "a zip with a name that climbs out is refused");
+    tap(3);
+    CHECK(!exists(L "/tool-wrong") && !exists(L "/other") && state(3) == S_INSTALL, "a zip of another folder is refused");
+    tap(4);
+    CHECK(!exists(L "/tool-nosha") && state(4) == S_INSTALL, "a zip that does not match its sha256 is refused");
+    char st[300];
+    status(st, sizeof st);
+    CHECK(st[0], "a status line says so");
+    /* a plain http app has no button */
+    tap(5);
+    CHECK(!exists(L "/tool-http"), "no install over plain http");
+    /* install */
+    tap(1);
+    CHECK(exists(L "/tool-good/launcher.json") && exists(L "/tool-good/start.sh") && exists(L "/tool-good/sub/data.txt"), "installed: its files");
+    char v[64] = "";
+    FILE *f = fopen(L "/tool-good/.pm-installed", "r");
+    if (f) { if (!fgets(v, sizeof v, f)) v[0] = 0; fclose(f); }
+    CHECK(!strncmp(v, "1.2.0", 5), "the marker names the version (%s)", v);
+    CHECK(state(1) == S_INSTALLED, "INSTALLED (%d)", state(1));
+    CHECK(!exists(L "/.pm-new-tool-good") && !exists(L "/.pm-old-tool-good"), "no staging folders left");
+    /* update: an older marker, a stray file the new folder must not keep */
+    system("echo 1.0.0 > " L "/tool-good/.pm-installed; echo old > " L "/tool-good/stray.txt");
+    CHECK(state(1) == S_UPDATE, "an older version offers UPDATE (%d)", state(1));
+    tap(1);
+    CHECK(state(1) == S_INSTALLED && !exists(L "/tool-good/stray.txt") && exists(L "/tool-good/launcher.json"), "updated: the folder is the new one");
+    /* remove: the first tap only asks, the second removes and runs the folder's uninstall.sh */
+    tap(1);
+    CHECK(exists(L "/tool-good/launcher.json") && state(1) == S_INSTALLED, "the first tap on INSTALLED does not remove");
+    status(st, sizeof st);
+    CHECK(strstr(st, "again") != NULL, "it says to tap again (%s)", st);
+    tap(1);
+    CHECK(!exists(L "/tool-good") && exists("/tmp/pm-tool-uninstall-ran") && state(1) == S_INSTALL, "removed, its uninstall.sh ran");
+    /* a folder put there by hand counts as installed, version unknown */
+    system("mkdir -p " L "/tool-good && echo '{}' > " L "/tool-good/launcher.json");
+    CHECK(state(1) == S_INSTALLED, "a hand-made folder is INSTALLED (%d)", state(1));
+    mgr_destroy(M);
+    system("rm -rf " L " /tmp/pm-tool-uninstall-ran");
+    printf(bad ? "tools_engine_test: %d FAILED\n" : "tools_engine_test OK\n", bad);
+    return bad != 0;
+}
