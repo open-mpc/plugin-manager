@@ -3,6 +3,24 @@
 **State:** release `plugin-manager-g2-v0.2.1` is published with a 32-bit (Gen1) and a 64-bit (Gen2) zip. The catalog lists it as **Open MPC Plugin Manager G2**,
 Verified on Gen1 and Gen2 (device tests on an MPC Live III, MPC OS 3.10.0.49, and a Force, MPC OS 3.9.1.2).
 
+## 2026-12-22 (late): the 3.0 app is a launcher app; native screen; Apps and Controllers shelves (branch feature/manage-tab, draft PR #112, pushed to `cfe878e`)
+This section replaces the "Git" and "Next" lists of the 2026-12-21 section below, which are out of date. Full detail: DESIGN.md (the newest sections).
+
+**Decided:** 3.0+ is the app only, **MPC OS 3.11+ and the launcher method only**; the display shim is `openmpc-pm-shim.so` (no mode-slot code left; `modeslot/` is `shim/`); the 2.6 add-in app is removed first (the catalog entry for the new app will list `install.conflicts: ["pm-app"]`, and the Manager refuses while that add-in is installed). Memory notes: pm-3-0-launcher-only, pm-controllers-311-only.
+
+**Built (host tests, `MPC_VST=/home/sam/mpc-vst-plugins bash tests/run.sh` exits 0):**
+- Native DISCOVER screen drawn by the daemon over the running MPC through the shim (`PM_NATIVE=1`; src/native.h, nview.h, ui.h, tiles.h); kind pads and chips for All, Instruments, Effects, MIDI, Addins, Apps, Controllers. Details view, MANAGE, keyboard, scrolling, Recommended sort are not done there yet.
+- Launcher app package: `shim/package_launcher.sh` builds `Plugin-Manager-Launcher-<ver>-mpc-<arch>.zip` (one folder: launcher.json, button.png, the daemon, `pm-screen.sh`, `uninstall.sh`, and `addin/` with the shim installed as add-in `pm-shim` in `/data/mpc-addins/pm-shim`, state kept there). Only the aarch64 zip has been built.
+- Apps and Controllers shelves in the engine (`manager.c`: `shelf_load`, `do_tool`, `tool_root`, `mpc_os`): INSTALL / UPDATE / REMOVE (second tap within 6 s) for catalog entries of `kind: "tool"` (device_apps.json) and for controller scripts (controllers.json), zip names checked before unpacking, sha256, atomic swap, `.pm-installed` marker, `install.conflicts`, `min_os` against `/usr/share/Akai/SME0/VERSION`. Tests: `tests/tools_engine_test.c`.
+
+**Device-tested on the Live III (3.11.0.12) with fixtures and a test daemon:** install, list in MPC (Mode menu page 3), remove for a launcher app and a controller script; min_os hides INSTALL. Two bugs found and fixed there (see DESIGN.md). **Not tested:** the Force (it is on 3.10.1.12; needs the 3.11 upgrade), the real catalog, the release zip run as a launcher, the first run through the real launcher heartbeat, the armv7 zip.
+
+**Site and catalog (open-mpc/mpc-vst-plugins):** PR #1925 (`catalog/controllers`): the Controllers section (`catalog/controllers.json`, checker, spec, the live site shelf, `tools/package_controller.py`), launcher apps (`kind: "tool"`), `docs/ADDING_TO_THE_CATALOG.md` and the `catalog-add-entry` skill. `catalog/launcher-tools` is pushed too (contained in #1925). `catalog/thumb-tiles` (tiles, about 40 MB) is pushed and not published to the live site. `catalog/pin-checksums` (jhirn) is uncommitted in /home/sam/mpc-site-feedback; ask first. No real entries exist yet.
+**Controller script PRs (sent 2026-12-22, awaiting their authors):** open-mpc/mpc-controllers #20 (README); fuzboxz/mpc-launchpad-pro-mk3 #6, mpc-launchcontrolxl-mk3 #2, mpc-launchpad-mini-mk3 #1 (an unsigned 3.11 package script and release workflow; forks under the user's account). A catalog entry needs the author's release, a real 3.11 device report and the author's agreement.
+
+**Open:** the catalog entry and release for the Plugin Manager launcher app itself (real zip, sha256, device report, reviewed flags: root and network port 8790; remove the `pm-app` add-in entry at release); armv7 launcher zip and a Force test after its 3.11 upgrade; the old skin has no Controllers pad (retire it); native details page and MANAGE; publish the tiles on the site (ask); jhirn pin-checksums reply; PR #1923 "10 new plugins per developer per week" placeholder; cleanup list (old dirs, backups, drmprobe, worktrees, `/nvme/pm-pre-shim-backup-20261222` on the Live III, `/data/pm-pre-shim-backup-20261222` on the Force) awaits sign-off. Both devices still run the earlier build named `modeslot.so`; the renamed shim and the launcher zip have not been installed on either.
+Rules: ask before pushing, publishing, merging or deploying to a device; the user approves each one.
+
 ## 2026-12-21: DISCOVER shelf home, 3.0 direction (branch feature/manage-tab, draft PR #112)
 **Git:** pushed to `f57139c`. Local, not pushed: `b404c7f` (What's new wrap, unbuilt), `65193ed` (DESIGN shelf note), `292c5b4`
 (shelf engine). Uncommitted: the shelf layout (`vst/make_shelf.py`, images, params 549, `src/manager.c`, `tests/drive.c`) and
