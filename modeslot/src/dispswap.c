@@ -206,6 +206,11 @@ static int ds_setup(int fd, const struct drm_mode_atomic *a) {
     D.map = p; D.fb = f.fb_id; D.pitch = c.pitch; D.w = (int)g.width; D.h = (int)g.height;
     D.rot = ds_panel_rot(D.w, D.h);
     ds_log("ready: plane %u FB_ID %u, %dx%d buffer, rotation %d", D.plane, D.fbprop, D.w, D.h, D.rot);
+    mkdir(D.dir, 0755);
+    char st[240];
+    snprintf(st, sizeof st, "%s/swap", D.dir);
+    FILE *sf = fopen(st, "w");   /* MPC's pid: the launcher's script knows from it that this MPC has the shim (a file left by an earlier run names another pid) */
+    if (sf) { fprintf(sf, "%d\n", (int)getpid()); fclose(sf); }
     return 0;
 }
 
@@ -223,11 +228,21 @@ static void *ds_draw(void *arg) {
         if (!open) { was = 0; continue; }
         if (stat(D.frame, &st) || (was && st.st_mtim.tv_sec == seen_s && st.st_mtim.tv_nsec == seen_ns)) continue;
         if (!pm_frame_read(D.frame, px, DS_W, DS_H)) {
+            pm_back_button(px, DS_W, DS_H);
             pm_fill(px, DS_W, DS_H, D.rot, D.map, (int)D.pitch, D.w, D.h);
             seen_s = st.st_mtim.tv_sec; seen_ns = st.st_mtim.tv_nsec; was = 1;
         }
     }
     return NULL;
+}
+
+/* What to do with a touch sample: the EXIT button is the shim's own (the page does not see a touch that starts on it).
+ * back: 1 while a finger that went down on EXIT is down. Returns 0 forward to the page, 1 keep it from the page, 2 leave (finger lifted on EXIT). */
+static int ds_route(int *back, int down, int was, int x, int y) {
+    if (down && !was) *back = pm_in_back(x, y);
+    if (!*back) return 0;
+    if (!down && was) { *back = 0; return pm_in_back(x, y) ? 2 : 1; }
+    return 1;
 }
 
 /* Touch: while the heartbeat is fresh, the page's touchscreen is ours (grabbed) and its touches go to the daemon's page. */
@@ -242,7 +257,7 @@ static void *ds_touch(void *arg) {
     int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     if (s < 0) return NULL;
     touch_t t;
-    int active = 0, tick = 0, lx = -1, ly = -1, nograb = 0;
+    int active = 0, tick = 0, lx = -1, ly = -1, nograb = 0, back = 0;
     t.fd = -1;
     for (;;) {
         int open = ds_gate_open();
@@ -269,7 +284,11 @@ static void *ds_touch(void *arg) {
             for (ssize_t i = 0; i < n / (ssize_t)sizeof ev[0]; i++)
                 if (pm_touch_feed(&t, &ev[i])) {
                     char m[40];
-                    if (pm_touch_msg(&t, D.rot, D.w, D.h, &lx, &ly, m, sizeof m) > 0) ds_say(s, &to, m);
+                    int x, y, was = t.was;
+                    pm_touch_point(&t, D.rot, D.w, D.h, &x, &y);
+                    int len = pm_touch_msg(&t, D.rot, D.w, D.h, &lx, &ly, m, sizeof m), r = ds_route(&back, t.down, was, x, y);
+                    if (r == 2) unlink(D.gate);   /* EXIT: the heartbeat's file goes; the next pass lets go of the touchscreen and says leave */
+                    else if (!r && len > 0) ds_say(s, &to, m);
                 }
         }
     }
@@ -318,4 +337,16 @@ __attribute__((visibility("default"))) int ioctl(int fd, unsigned long req, ...)
     if (req == IOC_ATOMIC && arg && !D.dead) return ds_atomic(fd, arg);
     return real_ioctl(fd, req, arg);
 }
+#if defined(__arm__)
+/* 32-bit ARM with glibc 2.34 or later: drmIoctl() may reach the kernel through ioctl's time64 name (force-shadow's notes); the same hook. */
+__attribute__((visibility("default"))) int __ioctl_time64(int fd, unsigned long req, ...) {
+    va_list ap;
+    va_start(ap, req);
+    void *arg = va_arg(ap, void *);
+    va_end(ap);
+    if (!real_ioctl) { real_ioctl = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl"); if (!real_ioctl) { errno = ENOSYS; return -1; } }
+    if (req == IOC_ATOMIC && arg && !D.dead) return ds_atomic(fd, arg);
+    return real_ioctl(fd, req, arg);
+}
+#endif
 #endif

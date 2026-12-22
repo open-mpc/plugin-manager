@@ -17,10 +17,10 @@
 
 #define SCR_W 1280
 #define SCR_H 800
-#define BACK_X 1092
-#define BACK_Y 748
-#define BACK_W 172
-#define BACK_H 46
+#define BACK_X PM_BACK_X
+#define BACK_Y PM_BACK_Y
+#define BACK_W PM_BACK_W
+#define BACK_H PM_BACK_H
 
 #include "pmtouch.h"
 
