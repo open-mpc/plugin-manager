@@ -79,6 +79,17 @@ int main(void) {
     /* a folder put there by hand counts as installed, version unknown */
     system("mkdir -p " L "/tool-good && echo '{}' > " L "/tool-good/launcher.json");
     CHECK(state(1) == S_INSTALLED, "a hand-made folder is INSTALLED (%d)", state(1));
+    /* an MPC OS older than the entry needs (min_os 3.11): no button, and the install is refused; a newer or unknown one is fine */
+    setenv("PM_MPC_OS", "3.10.1", 1);
+    mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
+    system("rm -rf " L "/tool-good");
+    CHECK(state(1) == S_NONE, "no INSTALL on MPC OS 3.10.1 (%d)", state(1));
+    M->tool_a = 0; M->tool_ctl = 0; M->tool_op = 1; do_tool(M);
+    status(st, sizeof st);
+    CHECK(!exists(L "/tool-good") && strstr(st, "needs MPC OS 3.11"), "the install is refused (%s)", st);
+    setenv("PM_MPC_OS", "3.11.0.12", 1);
+    CHECK(state(1) == S_INSTALL, "INSTALL on MPC OS 3.11.0.12 (%d)", state(1));
+    unsetenv("PM_MPC_OS");
     /* the Controllers shelf: kind 6, its own list, installed into Devices (PM_DEVICES) */
     mgr_set_param(M, "nv_kind6", "1"); mgr_set_param(M, "nv_kind6", "0");
     CHECK(M->nctl == 5 && M->ctl[0].tool && M->ctl[0].script[0], "five controller scripts listed (%d)", M->nctl);
@@ -102,7 +113,7 @@ int main(void) {
     tap(1);
     CHECK(!exists(C "/CtlGood") && state(1) == S_INSTALL, "removed");
     mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
-    CHECK(M->kindf == 5 && state(1) == S_INSTALLED, "the Apps shelf is the Apps shelf again (the hand-made launcher folder)");
+    CHECK(M->kindf == 5 && state(1) == S_INSTALL, "the Apps shelf is the Apps shelf again");
     mgr_destroy(M);
     system("rm -rf " L " " C " /tmp/pm-addins-test /tmp/pm-tool-uninstall-ran");
     printf(bad ? "tools_engine_test: %d FAILED\n" : "tools_engine_test OK\n", bad);

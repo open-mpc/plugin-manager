@@ -3975,6 +3975,26 @@ static int tool_ver(const mgr_t *m, int a, char *out, size_t n) {   /* the insta
     if (ctl ? is_dir(dirname_of(f)) : access(f, R_OK) == 0) { snprintf(out, n, "?"); return 1; }
     return 0;
 }
+static int ver_older(const char *a, const char *b);
+/* The MPC OS version of this device, "" when it cannot be told. A Gen2 MPC keeps a folder named for it in /usr/share/Akai ("3.11.0.12"); a Force does not
+ * (PM_MPC_OS overrides it, for tests). An unknown version is not a reason to refuse: only a version known to be older than the entry's min_os is. */
+static void mpc_os(char *out, size_t n) {
+    const char *e = getenv("PM_MPC_OS");
+    out[0] = 0;
+    if (e) { snprintf(out, n, "%s", e); return; }
+    DIR *d = opendir("/usr/share/Akai");
+    struct dirent *de;
+    while (d && (de = readdir(d))) {
+        const char *x = de->d_name;
+        if (*x >= '0' && *x <= '9' && strspn(x, "0123456789.") == strlen(x) && strchr(x, '.') && (!out[0] || ver_older(out, x))) snprintf(out, n, "%s", x);
+    }
+    if (d) closedir(d);
+}
+static int tool_too_old(const app_t *t) {   /* the device is known to run an older MPC OS than the entry needs */
+    char os[32];
+    mpc_os(os, sizeof os);
+    return os[0] && t->minos[0] && ver_older(os, t->minos);
+}
 static void do_tool(mgr_t *m) {
     pthread_mutex_lock(&m->mu);
     int a = m->tool_a, op = m->tool_op, ctl = m->tool_ctl;
@@ -3995,6 +4015,12 @@ static void do_tool(mgr_t *m) {
         if (!safe(root) || sh(cmd)) say(m, ERR, "%s: could not be removed", t.title);
         else if (ctl) say(m, OK, "%s removed. MPC forgets it at its next start, or when UNVERIFIED CONTROLLER SCRIPTS is turned off and on.", t.title);
         else say(m, OK, "%s removed. If it had added a library to MPC, that goes at the next restart of MPC.", t.title);
+        return;
+    }
+    if (tool_too_old(&t)) {
+        char os[32];
+        mpc_os(os, sizeof os);
+        say(m, ERR, "%s needs MPC OS %s or later; this one is %s. Not installed.", t.title, t.minos, os);
         return;
     }
     /* an add-in this app replaces (the 2.x Plugin Manager app): installing both would load two libraries into MPC. Refused until it is removed. */
@@ -4560,7 +4586,7 @@ static int apps_list(const mgr_t *m) { return (m->kindf == 5 || m->kindf == 6) &
 static int tool_state(const mgr_t *m, int a) {   /* a launcher app: INSTALL, UPDATE or INSTALLED; anything else: no button */
     if (a < 0 || a >= NAPPS(m) || !APPS(m)[a].tool) return S_NONE;
     char v[48];
-    if (!tool_ver(m, a, v, sizeof v)) return S_INSTALL;
+    if (!tool_ver(m, a, v, sizeof v)) return tool_too_old(&APPS(m)[a]) ? S_NONE : S_INSTALL;   /* too old an MPC OS: no button */
     return v[0] != '?' && ver_older(v, APPS(m)[a].version) ? S_UPDATE : S_INSTALLED;
 }
 static void app_card_field(const mgr_t *m, int a, const char *f, char *b, int n) {   /* a: the app's number, -1 none */
@@ -5071,6 +5097,7 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
         else if (key[5] >= '1' && key[5] <= '4' && !key[6]) wrap_line(a->summary, key[5] - '1', 4, 100, b, n);
         else if (!strcmp(key, "app_dl")) snprintf(b, n, "%s", a->docs[0] ? a->docs : " ");
         else if (!strcmp(key, "app_dn")) snprintf(b, n, "%s", m->kindf == 6 ? (a->works[0] ? a->works : "A MIDI controller script: INSTALL puts it in Devices; MPC needs UNVERIFIED CONTROLLER SCRIPTS on.")
+                                                          : a->tool && tool_too_old(a) ? "Needs a newer MPC OS than this device has: listed, not installed here."
                                                           : a->tool ? "A launcher app: INSTALL puts it in Launchers, then MPC lists it in the MODE menu."
                                                                     : "The Plugin Manager only lists this app: install it from its own page.");
         else return 0;
