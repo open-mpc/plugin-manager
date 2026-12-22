@@ -28,6 +28,7 @@ gcc $SAN $LIVE -std=gnu11 -w -Ivst/build src/manager.c /mv/tools/host_test.c /mv
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/dispswap_test.c -lpthread -ldl -o /tmp/dispswap_test && /tmp/dispswap_test   # the display swap shim: request rewrite, rotation, touch, EXIT
 sh tests/swap_script_test.sh   # pm-screen.sh: the swap or the full-screen mode, and the heartbeat
 sh tests/first_run_script_test.sh   # pm-screen.sh: the first-run card, the add-in installer, Addin Restore on a Gen2, NOT NOW
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/ui_test.c -lm -o /tmp/ui_test && /tmp/ui_test   # the native screen drawing kit (src/ui.h)
 if want devices; then
 (cd /tmp && ./host_test | tail -n 1)
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive
