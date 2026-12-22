@@ -3943,21 +3943,31 @@ static long long watch_stamp(const mgr_t *m) {
  * says what is installed. REMOVE: the folder's own uninstall.sh runs first, if it has one (an app that installed something outside its
  * folder takes it away there), then the folder goes. The folder is <drive>/Launchers/<folder>, where MPC lists launchers: the drive the
  * Manager installs to (PM_LAUNCHERS overrides it, for tests). */
-/* A controller script goes to <MPC Documents>/Devices/<folder> ("Force Documents" on a Force) on the internal drive, where MPC scans for them (PM_DEVICES
- * overrides it, for tests). The internal drive is the first of /nvme, /sdcard, /data/UserData that has a documents folder, else /nvme. */
+/* Where MPC looks: a launcher app goes to <internal drive>/Launchers/<folder> (the drive root, where a Live III already keeps Engine DJ and Force Link: MPC OS
+ * 3.11, launchers), a controller script to <MPC Documents>/Devices/<folder> ("Force Documents" on a Force) on the same drive. The internal drive is the first of
+ * /nvme, /sdcard, /data/UserData that holds a documents folder or a Launchers folder, else /nvme. It is not the drive the Manager installs plugins to (that is
+ * /data on a Live III). PM_LAUNCHERS and PM_DEVICES override the two folders, for tests. */
+static void internal_root(char *out, size_t n) {
+    static const char *roots[] = {"/nvme", "/sdcard", "/data/UserData"};
+    static const char *subs[] = {"MPC Documents", "Force Documents", "Launchers"};
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) {
+            char d[300];
+            snprintf(d, sizeof d, "%s/%s", roots[i], subs[j]);
+            if (is_dir(d)) { snprintf(out, n, "%s", roots[i]); return; }
+        }
+    snprintf(out, n, "/nvme");
+}
 static void tool_root(const mgr_t *m, int ctl, char *out, size_t n) {
     const char *e = getenv(ctl ? "PM_DEVICES" : "PM_LAUNCHERS");
+    char r[260];
+    (void)m;
     if (e && *e) { snprintf(out, n, "%s", e); return; }
-    if (!ctl) { snprintf(out, n, "%s/Launchers", m->dev && m->dev->base[0] ? m->dev->base : "/nonexistent"); return; }
-    static const char *roots[] = {"/nvme", "/sdcard", "/data/UserData"};
-    static const char *docs[] = {"MPC Documents", "Force Documents"};
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 2; j++) {
-            char d[300];
-            snprintf(d, sizeof d, "%s/%s", roots[i], docs[j]);
-            if (is_dir(d)) { snprintf(out, n, "%s/Devices", d); return; }
-        }
-    snprintf(out, n, "/nvme/MPC Documents/Devices");
+    internal_root(r, sizeof r);
+    if (!ctl) { snprintf(out, n, "%s/Launchers", r); return; }
+    char d[300];
+    snprintf(d, sizeof d, "%s/Force Documents", r);
+    snprintf(out, n, "%s/%s/Devices", r, is_dir(d) ? "Force Documents" : "MPC Documents");
 }
 static const char *dirname_of(char *f) { char *sl = strrchr(f, '/'); if (sl) *sl = 0; return f; }
 static int tool_ver(const mgr_t *m, int a, char *out, size_t n) {   /* the installed version ("?" for a folder put there by hand), or 0 */
@@ -3976,19 +3986,17 @@ static int tool_ver(const mgr_t *m, int a, char *out, size_t n) {   /* the insta
     return 0;
 }
 static int ver_older(const char *a, const char *b);
-/* The MPC OS version of this device, "" when it cannot be told. A Gen2 MPC keeps a folder named for it in /usr/share/Akai ("3.11.0.12"); a Force does not
- * (PM_MPC_OS overrides it, for tests). An unknown version is not a reason to refuse: only a version known to be older than the entry's min_os is. */
+/* The MPC OS version of this device, "" when it cannot be told: the first line of /usr/share/Akai/SME0/VERSION ("3.11.0.12" on a Live III, "3.10.1.12" on a
+ * Force; PM_MPC_OS overrides it, for tests). An unknown version is not a reason to refuse: only a version known to be older than the entry's min_os is. */
 static void mpc_os(char *out, size_t n) {
     const char *e = getenv("PM_MPC_OS");
     out[0] = 0;
     if (e) { snprintf(out, n, "%s", e); return; }
-    DIR *d = opendir("/usr/share/Akai");
-    struct dirent *de;
-    while (d && (de = readdir(d))) {
-        const char *x = de->d_name;
-        if (*x >= '0' && *x <= '9' && strspn(x, "0123456789.") == strlen(x) && strchr(x, '.') && (!out[0] || ver_older(out, x))) snprintf(out, n, "%s", x);
-    }
-    if (d) closedir(d);
+    FILE *f = fopen("/usr/share/Akai/SME0/VERSION", "r");
+    if (!f) return;
+    char l[40] = "";
+    if (fgets(l, sizeof l, f) && l[0] >= '0' && l[0] <= '9' && strspn(l, "0123456789.") >= 3) { l[strspn(l, "0123456789.")] = 0; snprintf(out, n, "%s", l); }
+    fclose(f);
 }
 static int tool_too_old(const app_t *t) {   /* the device is known to run an older MPC OS than the entry needs */
     char os[32];
