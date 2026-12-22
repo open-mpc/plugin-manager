@@ -475,6 +475,21 @@ The whole Manager without the plugin, for people who want it as a MENU mode rath
   Force); the daemon exits by itself when its binary is removed (the uninstaller) or replaced (an update). Tested under qemu and in
   the compat emulator; not on a device yet.
 
+## The native screen for 3.0 (2026-12-22; planned, step 2 started)
+
+**Why.** 3.0 is the app only, so the VST skin's limits (fixed artwork and slots, a skin rebuild for each layout change, thumbnails baked in as a fixed list of ids that cost MPC memory at skin load and need a pack and a restart to update, rows cloned by the page host for a taller page) no longer have to bind the screen. The daemon draws the screen itself, as `splash.c` / `screen.c` already draw the first-run card and the full-screen Manager. The engine, its keys and the tests stay: the screen reads and sets the same keys the skin did. The site's device mode (above) stays the front end on a phone or computer; the MPC has no browser engine (checked on the Live III, 2026-12-22: only freetype), so the MPC screen cannot run the site's code. It matches the site in design and data, not in code.
+
+**What it gives.** Chips that size to their text and wrap, like the site: styles (with counts) under a chosen kind, the most common tags under them, and a breadcrumb ("Effects > Distortion > tube  x") that clears with one tap; the STYLE menu stays as MORE for what does not fit. Lists scroll and rows fit the page height without cloning (the 6 rows on an 800 px page come from the height, not from copying the last row). Thumbnails are fetched when a row first shows, kept on the drive under the checksum the catalog gives, and drawn from there: a new plugin has its picture the first time it is browsed, with no pack, no skin rebuild and no restart; a changed picture is fetched again when its checksum changes; offline, pictures already seen stay and the rest show initials. No image decoder on the device is wanted: the catalog build publishes thumbnails in a plain pixel format (to be decided with the site: a raw RGB tile per plugin or one sheet), which also keeps downloaded files out of a decoder.
+
+**Order.**
+1. The drawing kit (`src/ui.h`: canvas, rounded boxes, text with ellipsis and wrapping, chips with wrapping layout and hit testing, raw-pixel blit) and its host test. *Started 2026-12-22.*
+2. The catalog build's thumbnail format (site repo, a branch; nothing pushed without asking) and the daemon's thumbnail fetch and cache.
+3. The kind pads, the chip rows and the breadcrumb on the DISCOVER screen, drawn natively beside the skin page (the skin page stays the default until this is checked on a device); then rows, the app page, MANAGE and the rest, one screen at a time.
+4. Scrolling lists and a Recommended sort when the signals exist.
+5. The skin page, and the thumbnail pack and its weekly check, retire when every screen is native (2.6.1 keeps them).
+
+**Not decided.** The thumbnail format; whether the layout later comes from the site as data (not promised); touch only in the app (hardware buttons stay MPC's while the display swap shows the page).
+
 ## The web page as the catalog site's device mode (2026-12-20; phases 1 to 3 built offline, not on a device)
 
 **Goal.** One front end. The catalog site (open-mpc/mpc-vst-plugins, `tools/catalog_proto/`, the main site from #1856) and this Manager's web page (`src/web_page.html`, served by `src/web.c` on :8790 and at `/openmpc/` through MPC Gateway) share one app, so a shelf, a filter, a card and a plugin page look and behave the same, and a change to the site reaches the MPC's page without a Manager release. "Device mode" is that app with the Manager's API behind its buttons: Install, Update and Remove queue changes, APPLY restarts MPC, and Installed and Updates pages show this MPC.
