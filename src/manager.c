@@ -64,6 +64,9 @@ typedef struct {
 #define CATALOG_URL_FALLBACK ""
 #endif
 /* the device patches list (catalog/patches.json) is published beside the catalog */
+#ifndef DEVICE_APPS_URL
+#define DEVICE_APPS_URL "https://open-mpc.github.io/device_apps.json"   /* the MPC apps (Live OS ...): listed, not installed by the Manager */
+#endif
 #ifndef PATCHES_URL
 #define PATCHES_URL "https://open-mpc.github.io/patches.json"
 #ifndef PATCHES_URL_FALLBACK
@@ -200,6 +203,7 @@ typedef struct {
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
+    struct { char id[40], title[72], author[48], version[24], summary[300], docs[200]; } app[8]; int napp;   /* the MPC apps (device_apps.json "systems", device "mpc"), loaded on each refresh */
     patch_t pt[8]; int npt, ptpage, ptidx, ptact, ptconf, ptweb; long long ptconf_t;   /* PATCHES; ptact: 1 apply, 2 undo (the job); ptconf: 1 + index*2 + undo of the row waiting for its second tap; ptweb: the same code for a patch the web page asked for, kept until the screen's tap (or CANCEL on the page) */
        /* PATCHES: the list (loaded on each refresh), the page shown (3 per page), the one being checked */
     int show_beta, web_pref;        /* SETTINGS (saved in <base>/.openmpcpm-settings): list beta plugins in Discover, serve the web page */
@@ -1228,6 +1232,62 @@ static void patches_load(mgr_t *m) {   /* the worker, on each refresh; nothing c
     m->npt = l.n;
     if (m->ptpage * 3 >= l.n) m->ptpage = l.n ? (l.n - 1) / 3 : 0;
     m->rev++;
+    pthread_mutex_unlock(&m->mu);
+    free(tmp);
+}
+/* The MPC apps (Live OS ...): device_apps.json {"systems": [{id, device, title, summary, author, version, docs, ...}]}. Only the fields the
+ * Apps shelf shows are kept, and only apps for an MPC. Offline keeps the list read before. */
+typedef struct { char id[40], device[12], title[72], author[48], version[24], summary[300], docs[200]; } appin_t;
+static const char *ap_member(const char *key, const char *v, void *ud) {
+    appin_t *x = ud;
+    if (*v == '"') {
+        if (!strcmp(key, "id")) return jstr(v, x->id, sizeof x->id);
+        if (!strcmp(key, "device")) return jstr(v, x->device, sizeof x->device);
+        if (!strcmp(key, "title")) return jstr(v, x->title, sizeof x->title);
+        if (!strcmp(key, "author")) return jstr(v, x->author, sizeof x->author);
+        if (!strcmp(key, "version")) return jstr(v, x->version, sizeof x->version);
+        if (!strcmp(key, "summary")) return jstr(v, x->summary, sizeof x->summary);
+        if (!strcmp(key, "docs")) return jstr(v, x->docs, sizeof x->docs);
+    }
+    return NULL;
+}
+typedef struct { appin_t *a; int n; } aplist_t;
+static const char *ap_top(const char *key, const char *v, void *ud) {
+    aplist_t *l = ud;
+    if (strcmp(key, "systems")) return NULL;
+    const char *p = ws(v);
+    if (*p != '[') return NULL;
+    p = ws(p + 1);
+    while (*p == '{') {
+        appin_t x;
+        memset(&x, 0, sizeof x);
+        p = jobject(p, ap_member, &x);
+        if (!p) return NULL;
+        if (x.id[0] && safe(x.id) && x.title[0] && !strcmp(x.device, "mpc") && l->n < 8) l->a[l->n++] = x;
+        p = ws(p);
+        if (*p == ',') p = ws(p + 1);
+    }
+    return *p == ']' ? p + 1 : NULL;
+}
+static void apps_load(mgr_t *m) {
+    appin_t *tmp = calloc(8, sizeof *tmp);
+    if (!tmp) return;
+    aplist_t l = {tmp, 0};
+    sink_t s = {0};
+    int ok = fetch(m, DEVICE_APPS_URL, &s) == 0 && s.buf && jobject(s.buf, ap_top, &l);
+    free(s.buf);
+    if (!ok) { free(tmp); return; }
+    pthread_mutex_lock(&m->mu);
+    for (int i = 0; i < l.n; i++) {
+        snprintf(m->app[i].id, sizeof m->app[i].id, "%s", tmp[i].id);
+        snprintf(m->app[i].title, sizeof m->app[i].title, "%s", tmp[i].title);
+        snprintf(m->app[i].author, sizeof m->app[i].author, "%s", tmp[i].author);
+        snprintf(m->app[i].version, sizeof m->app[i].version, "%s", tmp[i].version);
+        snprintf(m->app[i].summary, sizeof m->app[i].summary, "%s", tmp[i].summary);
+        snprintf(m->app[i].docs, sizeof m->app[i].docs, "%s", tmp[i].docs);
+    }
+    if (m->napp != l.n) m->rev++;
+    m->napp = l.n;
     pthread_mutex_unlock(&m->mu);
     free(tmp);
 }
@@ -3019,6 +3079,7 @@ static void do_refresh(mgr_t *m) {
     write_report(m->dev);
     loc_build(m);
     patches_load(m);
+    apps_load(m);
     tp_load(m);
     scan_installed(m->dev, tmp, l.n);
     detect_orphans(m->dev);
@@ -4553,7 +4614,14 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
         snprintf(b, n, "%d", shelf_on(m) ? 1 : m->tab == 0 && m->loaded && !m->detail[0] && !m->kb ? 2 : 0);
         return 1;
     }
-    if (strncmp(key, "hk_n", 4) && strncmp(key, "hn", 2) && strncmp(key, "hp", 2)) return 0;
+    if (strncmp(key, "hk_n", 4) && strncmp(key, "hn", 2) && strncmp(key, "hp", 2) && strncmp(key, "app_", 4)) return 0;
+    if (!strcmp(key, "hk_n5")) { snprintf(b, n, "%d", m->napp); return 1; }   /* the Apps pad's count: apps are not packages */
+    if (!strncmp(key, "app_", 4) && key[4] >= 'a' && key[5] >= '1' && key[5] <= '8' && !key[6]) {   /* app_t<N> title, app_b<N> author, app_v<N> version, app_s<N> summary */
+        int i = key[5] - '1';
+        const char *f = i < m->napp ? (key[4] == 't' ? m->app[i].title : key[4] == 'b' ? m->app[i].author : key[4] == 'v' ? m->app[i].version : key[4] == 's' ? m->app[i].summary : "") : "";
+        snprintf(b, n, "%s", f);
+        return 1;
+    }
     if (!strncmp(key, "hk_n", 4) && key[4] >= '1' && key[4] <= '5' && !key[5]) {
         int c = 0;
         for (int i = 0; i < m->npkg; i++) {

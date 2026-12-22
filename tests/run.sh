@@ -23,7 +23,7 @@ SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1"
 want() { [ -z "$ONLY" ] || [ "${ONLY%%:*}" = "$1" ]; }   # ONLY=devices:2/4 runs every 4th fake device from the 2nd (CI shards)   # ONLY=safety: just that section (devices, addins, links, pick, theme, safety, arch, web, splash)
 export PM_TAPMS=40   # the double-tap window, short (FS_ANY builds only)
 export PM_GLIBC=2.39   # a Gen2 / MPC OS 3.x glibc: the container has 2.36, which reads as OS 2.x and refused the live catalog packages (a 120 s wait per device)
-LIVE="-DCATALOG_URL=\"file:///p/vst/build/tests/catalog-live.json\" -DCATALOG_URL_FALLBACK=\"\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches-live.json\" -DPATCHES_URL_FALLBACK=\"\""   # "the catalog": the snapshot
+LIVE="-DCATALOG_URL=\"file:///p/vst/build/tests/catalog-live.json\" -DCATALOG_URL_FALLBACK=\"\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches-live.json\" -DPATCHES_URL_FALLBACK=\"\" -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_apps.json\""   # "the catalog": the snapshot
 gcc $SAN $LIVE -std=gnu11 -w -Ivst/build src/manager.c /mv/tools/host_test.c /mv/wrapper/vst2_wrap.c -lpthread -ldl -lm -o /tmp/host_test
 if want devices; then
 (cd /tmp && ./host_test | tail -n 1)
@@ -62,7 +62,7 @@ fi # devices
 if want addins; then
 echo "== addins (offline fixture)"
 fi # addins-head
-gcc $SAN -DFS_ANY=1 -DCATALOG_URL=\"file:///p/vst/build/tests/catalog.json\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches.json\" -DTHUMBS_URL=\"file:///p/vst/build/tests/thumbs-pack.json\" -DTHUMBS_ZIP_URL=\"file:///p/vst/build/tests/thumbs-pack.zip\" -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive_addins
+gcc $SAN -DFS_ANY=1 -DCATALOG_URL=\"file:///p/vst/build/tests/catalog.json\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches.json\" -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_apps.json\" -DTHUMBS_URL=\"file:///p/vst/build/tests/thumbs-pack.json\" -DTHUMBS_ZIP_URL=\"file:///p/vst/build/tests/thumbs-pack.zip\" -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive_addins
 if want addins; then
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
 rm -rf /tmp/openmpc-pm; sh tests/devices/mpc-one.sh && sh tests/addins.sh && /tmp/drive_addins addinroom > /tmp/addinroom.out 2>&1 || true   # #99: no room on /data

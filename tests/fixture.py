@@ -178,6 +178,10 @@ json.dump({"schema": 1, "patches": [
     pat("fx-comp", "Fixture companion: keeps it", "patch-comp.sh", hashlib.sha256(comp.encode()).hexdigest(), "armv7l,aarch64,x86_64"),
     pat("addin-restore", "Fixture Addin Restore", "patch-restore.sh", hashlib.sha256(rest.encode()).hexdigest(), "aarch64,x86_64")]},
     open(os.path.join(out, "patches.json"), "w"), indent=1)
+# device_apps.json: two apps for an MPC and one for a Force (the shelf lists the MPC ones), and one with an id that cannot be a shell word (dropped)
+def dapp(i, dev, title): return {"id": i, "device": dev, "models": ["MPC Key G2"], "title": title, "summary": title + " summary", "author": "Fixture", "version": "1.0.0", "docs": "https://example.invalid/" + i}
+json.dump({"schema": 1, "systems": [dapp("fx-alpha", "mpc", "Alpha app"), dapp("fx-force", "force", "Force app"), dapp("fx-beta", "mpc", "Beta app"), dapp("fx-b'ad", "mpc", "Bad app")]},
+          open(os.path.join(out, "device_apps.json"), "w"), indent=1)
 # the catalog the device runs browse: tests/catalog-snapshot.json (a frozen extract of the live one, tests/snapshot_catalog.py) with every
 # download pointed at one stand-in package, so no test reads the network
 sz = os.path.join(out, "Standin-1.0.0.zip")

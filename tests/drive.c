@@ -691,7 +691,9 @@ int main(int argc, char **argv) {
     {   /* MIDI (role midi) and the STYLE menu */
       int k4 = atoi(get("hk_n4")), k5 = atoi(get("hk_n5"));
       printf("SHELF KINDS: midi %d, apps %d\n", k4, k5);
-      if (k5 != 0) HFAIL("apps count %d before device apps are read", k5);
+      if (k5 != 2) HFAIL("apps count %d (the fixture lists two MPC apps, one Force app, one unsafe id)", k5);
+      if (strcmp(get("app_t1"), "Alpha app") || strcmp(get("app_t2"), "Beta app") || strcmp(get("app_t3"), "") || strcmp(get("app_s1"), "Alpha app summary") || strcmp(get("app_v2"), "1.0.0"))
+        HFAIL("app rows: '%s' / '%s' / '%s'", get("app_t1"), get("app_t2"), get("app_t3"));
       if (strcmp(get("style_show"), "0")) HFAIL("STYLE offered on the shelf home (style_show='%s' kind=%s)", get("style_show"), get("kind"));
       press("hk_open1");
       if (strcmp(get("kind"), "1") || strcmp(get("style_show"), "1")) HFAIL("pad 1: kind %s, style_show %s", get("kind"), get("style_show"));
