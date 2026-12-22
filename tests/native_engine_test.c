@@ -94,6 +94,8 @@ int main(void) {
     CHECK(V.d.by[0] == 'b' && V.d.ver[0] && V.d.chan[0] && V.d.size[0] && V.d.released[0] && V.d.cpu[0] && V.d.tested[0], "facts: '%s' v%s %s %s %s cpu '%s' tested '%s'", V.d.by, V.d.ver, V.d.chan, V.d.size, V.d.released, V.d.cpu, V.d.tested);
     CHECK(V.d.state >= 1 && V.d.state <= 7 && V.d.summary[0], "state %d, summary '%.40s'", V.d.state, V.d.summary);
     CHECK(!strcmp(V.d.closed1, "") == !V.d.closed, "closed text only for a closed plugin");
+    { char w[] = "Fix <!-- no-announce --> \xe2\x80\xa2 one \xe2\x80\xa2 two <!-- x -->"; wn_tidy(w);
+      CHECK(!strcmp(w, "Fix \n\xe2\x80\xa2 one\n\xe2\x80\xa2 two"), "release notes tidied: '%s'", w); }
     for (int i = 0; i < N.nhit; i++) CHECK(N.hit[i].y + N.hit[i].h <= 740 && N.hit[i].x + N.hit[i].w <= 1281, "details hit area %s inside the screen", N.hit[i].key);
     if (V.d.ntags > 0) {
         char t0[40]; snprintf(t0, sizeof t0, "%s", V.d.tag[0]);

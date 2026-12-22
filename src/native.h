@@ -225,10 +225,10 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         if (d->closed2[0]) nat_para(u, rx + 16, ty + 2, rw - 32, 17, 0, C_MUTED, d->closed2, 2, 22);
         y += bh + 14;
     }
-    y = nat_para(u, rx, y, rw, 21, 0, C_INK, d->summary, d->closed ? 3 : 6, 28) + 10;
+    y = nat_para(u, rx, y, rw, 22, 0, C_INK, d->summary, d->closed ? 3 : 6, 31) + 16;
     if (d->wnk == 1 && d->wn[0]) {
         ui_text(u, rx, y, 15, 1, C_DIM, d->wn_head, 0, 0);
-        y = nat_para(u, rx, y + 22, rw, 18, 0, C_MUTED, d->wn, 4, 24) + 10;
+        y = nat_para(u, rx, y + 24, rw, 19, 0, C_MUTED, d->wn, 5, 28) + 14;
     }
     if (d->ntags > 0) {
         ui_text(u, rx, y, 15, 1, C_DIM, d->tags_head, 0, 0);

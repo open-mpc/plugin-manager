@@ -5594,6 +5594,17 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
 static int mgr_get_param(void *inst, const char *key, char *b, int n);
 /* The native screen's snapshot of DISCOVER (nview.h): filled under the lock from the same rules the skin's keys use, plus the few texts
  * that mgr_get_param builds (status, apply state, summary), asked for after the lock is let go. */
+/* release notes for the native details: HTML comments (<!-- no-announce -->) removed, and each bullet on its own line */
+static void wn_tidy(char *s) {
+    char *w = s;
+    for (const char *r = s; *r; ) {
+        if (!strncmp(r, "<!--", 4)) { const char *e = strstr(r + 4, "-->"); r = e ? e + 3 : r + strlen(r); continue; }
+        if (!strncmp(r, "\xe2\x80\xa2", 3) && w > s && w[-1] == ' ') w[-1] = '\n';   /* " \xe2\x80\xa2 text" -> newline, bullet, text */
+        *w++ = *r++;
+    }
+    while (w > s && (w[-1] == ' ' || w[-1] == '\n')) w--;
+    *w = 0;
+}
 static void nview_fill(mgr_t *m, nview_t *v) {
     memset(v, 0, sizeof *v);
     char tmp[200];
@@ -5610,6 +5621,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         snprintf(d->id, sizeof d->id, "%s", p->id);
         snprintf(d->summary, sizeof d->summary, "%s", p->closed ? "" : p->summary);
         snprintf(d->wn, sizeof d->wn, "%s", p->whatsnew);
+        wn_tidy(d->wn);
         d->wnk = p->wn_kind;
         d->state = card_state(m, di);
         d->installed = installed(p) && !p->orphan;
