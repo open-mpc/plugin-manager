@@ -1,4 +1,4 @@
-/* page.c: the Manager on MPC's mode-slot page (the modeslot addin, mpc-vst-plugins tools/mpc_patch/modeslot).
+/* page.c: the Manager on MPC's mode-slot page (the 2.x app's mode slot; in 3.0 the page is shown by the display swap shim, shim/src/dispswap.c, or by screen.c).
  *
  * The addin turns an unused MPC mode into a page an outside process draws: it shows the PNG this writes to
  * /run/openmpc-page/frame.png and sends the page's touches as datagrams to /run/openmpc-page/input.sock

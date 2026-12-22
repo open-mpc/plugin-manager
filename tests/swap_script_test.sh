@@ -1,11 +1,11 @@
 #!/bin/sh
-# Host test of modeslot/app/pm-screen.sh's choice between the display swap (MPC keeps running) and the full-screen mode (MPC stopped),
+# Host test of shim/app/pm-screen.sh's choice between the display swap (MPC keeps running) and the full-screen mode (MPC stopped),
 # and of the heartbeat loop, with a fake systemctl and systemd-run in the PATH and a fake pm-app-start.sh beside a copy of the script.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/app" "$W/bin" "$W/page"
-cp "$here/modeslot/app/pm-screen.sh" "$W/app/"
+cp "$here/shim/app/pm-screen.sh" "$W/app/"
 printf '#!/bin/sh\nexit 0\n' > "$W/app/pm-app-start.sh"
 # fake systemctl: MainPID of acvs from $W/mainpid; is-active for the swap unit from $W/swapactive; everything is logged
 cat > "$W/bin/systemctl" <<'EOF'

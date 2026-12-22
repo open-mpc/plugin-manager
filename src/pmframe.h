@@ -1,4 +1,4 @@
-/* pmframe.h: what the full-screen app and the display-swap shim (modeslot/src/dispswap.c) share: reading the frame the Manager's daemon draws,
+/* pmframe.h: what the full-screen app and the display-swap shim (shim/src/dispswap.c) share: reading the frame the Manager's daemon draws,
  * and the picture <-> panel mapping through the panel's rotation (the same as splash.c put() and screen.c touch_point(), measured on a Key 37). */
 #ifndef PM_FRAME_H
 #define PM_FRAME_H

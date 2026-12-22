@@ -1,0 +1,10 @@
+ADDIN_ID=pm-app
+ADDIN_NAME="Plugin Manager App"
+ADDIN_SO=openmpc-pm-shim.so
+ADDIN_CONF=""
+ADDIN_FILES="openmpc-pm-daemon openmpc-pm-splash pm-app-start.sh pm-screen.sh pm-app-remove.sh pm-skin.tar TitilliumWeb-SemiBold.ttf TitilliumWeb-Bold.ttf OFL-TitilliumWeb.txt icon.png"
+ADDIN_REMOVE=pm-app-remove.sh
+ADDIN_NETWORK=1
+ADDIN_WEB_PORT=8790
+ADDIN_WEB_PATH=/openmpc/
+ADDIN_DONE="MENU gets a Plugin Manager tile (a launcher, on MPC OS 3.11 and newer only; it is on MENU's last page and needs Preferences > Enhancements > Enable Enhancements). It shows the Manager over MPC's own screen, and EXIT brings MPC back; if that is not possible it stops MPC while it is open, so save your project first. (See journalctl -u acvs | grep -e pm-shim -e dispswap -e pm-app.) The web page is on port 8790, and at https://<device>/openmpc/ with MPC Gateway. Install Addin Restore too (PATCHES in the Plugin Manager, which does it when it installs this app), or the app is gone after a reboot until this installer is run again. Remove the 2.x Plugin Manager app first (it has its own uninstaller): its library would load beside this one."

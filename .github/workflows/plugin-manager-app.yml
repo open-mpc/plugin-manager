@@ -1,6 +1,6 @@
-# The Plugin Manager app (an addin: the mode slot shim + the daemon, modeslot/package_app.sh) as a DRAFT release
+# The Plugin Manager app (an addin: the mode slot shim + the daemon, shim/package_app.sh) as a DRAFT release
 # (plugin-manager-app-v<version>) for a person to check on a device and publish. Gen2 (aarch64) and Gen1 (armv7: MPC and Force) zips; the Gen1 build
-# is tested offline and on the real binaries under emulation, not on hardware (modeslot/README.md).
+# is tested offline and on the real binaries under emulation, not on hardware (shim/README.md).
 # Start with dry_run: the zip comes as a run artifact. The tools come from open-mpc/mpc-vst-plugins at TOOLS_REF.
 name: Plugin Manager app
 on:
@@ -55,7 +55,7 @@ jobs:
           platforms: arm64,arm
       - name: Build the Manager (daemon, skins, page table)
         run: vst/build_themes.sh aarch64
-      - name: Pillow (modeslot/make_page.py draws the page and the icon)
+      - name: Pillow (shim/make_page.py draws the page and the icon)
         run: python3 -m pip install --quiet pillow
       - name: The Gen1 daemon and splash (armv7, for MPC Live, One, X, Key and the Force)
         run: |
@@ -63,8 +63,8 @@ jobs:
           vst/build_splash.sh armv7
       - name: Package the app (shim tests under qemu, then release_addin.py), Gen2 then Gen1
         run: |
-          modeslot/package_app.sh "$PWD/dist" aarch64
-          modeslot/package_app.sh "$PWD/dist" armv7
+          shim/package_app.sh "$PWD/dist" aarch64
+          shim/package_app.sh "$PWD/dist" armv7
       - name: Catalog conformance
         run: |
           set -e

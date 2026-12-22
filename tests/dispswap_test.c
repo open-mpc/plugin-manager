@@ -1,6 +1,6 @@
-/* Host test of modeslot/src/dispswap.c's pure parts (built with -DDS_TEST: no ioctl hook, no constructor) and src/pmframe.h's mapping. */
+/* Host test of shim/src/dispswap.c's pure parts (built with -DDS_TEST: no ioctl hook, no constructor) and src/pmframe.h's mapping. */
 #define DS_TEST 1
-#include "../modeslot/src/dispswap.c"
+#include "../shim/src/dispswap.c"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)

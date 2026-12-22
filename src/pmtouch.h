@@ -1,5 +1,5 @@
 /* pmtouch.h: the touchscreen for the app's own screens: finding it, reading its first finger, mapping it to the page, and the messages the
- * daemon's page expects on input.sock. Shared by the full-screen app (screen.c) and the display-swap shim (modeslot/src/dispswap.c). */
+ * daemon's page expects on input.sock. Shared by the full-screen app (screen.c) and the display-swap shim (shim/src/dispswap.c). */
 #ifndef PM_TOUCH_H
 #define PM_TOUCH_H
 #include <fcntl.h>

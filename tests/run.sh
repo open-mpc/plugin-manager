@@ -635,7 +635,7 @@ sh /p/src/recover.sh /tmp/thumbs.journal /tmp/thumbs.res | grep -q "thumbnails (
   || { ls -la /tmp/own; echo "FAIL: recover.sh and a cut-off thumbnail step"; exit 1; }
 # the Plugin Manager app (DESIGN 6c phase 4): APPLY also keeps the pack in the app folder, and pm-app-start.sh lays it over the app skin
 A=/data/mpc-addins/pm-app; rm -rf "$A" /run/openmpc-pm-app; mkdir -p "$A" /tmp/appskin
-printf "#!/bin/sh\nexit 0\n" > "$A/openmpc-pm-daemon"; chmod +x "$A/openmpc-pm-daemon"; cp /p/modeslot/app/pm-app-start.sh "$A/"
+printf "#!/bin/sh\nexit 0\n" > "$A/openmpc-pm-daemon"; chmod +x "$A/openmpc-pm-daemon"; cp /p/shim/app/pm-app-start.sh "$A/"
 rm -rf "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; tar -C /tmp/appskin -cf "$A/pm-skin.tar" "Plugin Skins"
 thumbs_reset
 /tmp/drive_addins thumbs > /tmp/thumbs-app.out; sh /tmp/openmpc-pm/apply.sh
@@ -676,7 +676,7 @@ sh "$A/pm-app-start.sh" 2> /tmp/app-t7.out
 PM_OWN="$A" PM_PAGE_SKIN="$S" /tmp/drive_addins themeshow2 > /tmp/app-t8.out
 grep -q "^APPTHEME can=1 now=DARK\r\?$" /tmp/app-t8.out || { cat /tmp/app-t8.out; echo "FAIL: nothing left to apply"; exit 1; }
 find /media /sdcard /nvme /data -name .openmpcpm-theme -delete 2>/dev/null || true
-# one tile in MENU: modeslot.so says in OMM_SLOT whether it made its own. Refused, on an MPC that knows launchers: a launcher is
+# one tile in MENU: openmpc-pm-shim.so says in OMM_SLOT whether it made its own. Refused, on an MPC that knows launchers: a launcher is
 # added. Not set (the launcher was pressed): it stays. Installed: a leftover one is removed, on any drive, and nothing else there
 LA="/nvme/MPC Documents/Launchers/OpenMPC Plugin Manager"; LB="/media/acvs-content/MPC Documents/Launchers/OpenMPC Plugin Manager"
 mkdir -p "/nvme/MPC Documents/Launchers/Other" "$LB"; echo icon > "$A/icon.png"; echo old > "$LB/launcher.json"
@@ -687,7 +687,7 @@ OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l1.out; lwait
 [ ! -e "$LA" ] || { echo "FAIL: a launcher on an MPC without launchers"; exit 1; }
 printf "ELF\0Enhancements.Launchers\0more" > /usr/bin/MPC
 sh "$A/pm-app-start.sh" 2> /tmp/app-l2.out
-[ ! -e "$LA" ] || { echo "FAIL: a launcher although modeslot.so did not say refused"; exit 1; }
+[ ! -e "$LA" ] || { echo "FAIL: a launcher although openmpc-pm-shim.so did not say refused"; exit 1; }
 OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l3.out; lwait
 [ -f "$LA/launcher.json" ] && [ -f "$LA/launch.sh" ] && cmp -s "$A/icon.png" "$LA/button.png" || { cat /tmp/app-l3.out; ls -laR /nvme; echo "FAIL: no launcher where the slot is refused"; exit 1; }
 sh "$A/pm-app-start.sh" 2> /tmp/app-l4.out

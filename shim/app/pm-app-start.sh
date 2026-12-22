@@ -1,6 +1,6 @@
 #!/bin/sh
-# Plugin Manager app: start the Manager's daemon, which draws the "Plugin Manager" mode slot's page and serves the web
-# page on port 8790. modeslot.so runs this, detached, each time MPC starts (it sits next to the library in
+# Plugin Manager app: start the Manager's daemon, which draws the page (shown by the display swap shim or by the full-screen
+# mode) and serves the web page on port 8790. openmpc-pm-shim.so runs this, detached, each time MPC starts (it sits next to the library in
 # /data/mpc-addins/<id>/). Steps:
 #   1. unpack the skin (pm-skin.tar) into /run/openmpc-pm-app, once per boot or when the addin was updated, and lay the
 #      thumbnail pack the Manager kept in thumbs/ over it (DESIGN.md 6c; checked whole, else the skin stays as packaged);
@@ -10,8 +10,8 @@
 #   3. otherwise stop the Plugin Manager plugin's own background server, if it runs (unit openmpc-pm-daemon, a transient
 #      unit on Gen2, a persistent one on Gen1 and Force: the app wins, one daemon only, as both use port 8790 and the
 #      same work folder) and start this one in its own unit
-# Step 0 sees to it that MENU has one tile. modeslot.so says in OMM_SLOT whether it made its own:
-#   installed   no launcher is needed, and one left by an earlier firmware or version is removed
+# Step 0 sees to it that MENU has one tile. The shim always says OMM_SLOT=refused (3.0 has no tile inside MPC; the 2.x library said
+# "installed" when it had made one, and then no launcher was needed):
 #   refused     on MPC OS 3.11 and later, put a launcher in MPC's Launchers folder: Akai's own way to a MENU tile. It runs
 #               pm-screen.sh. It stays over a reboot, also when the addin is not loaded again
 #   (not set)   run by the launcher itself (pm-screen.sh) or by hand: the launcher stays as it is

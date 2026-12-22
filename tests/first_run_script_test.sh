@@ -1,11 +1,11 @@
 #!/bin/sh
-# Host test of modeslot/app/pm-screen.sh's first run: the card, install.sh -y -n, the Addin Restore patch on a Gen2 (only if not installed, only
+# Host test of shim/app/pm-screen.sh's first run: the card, install.sh -y -n, the Addin Restore patch on a Gen2 (only if not installed, only
 # the pinned file), NOT NOW, and the cases where nothing is asked. Stand-ins for systemctl, the splash, install.sh and the patch script.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/app" "$W/bin" "$W/page"
-cp "$here/modeslot/app/pm-screen.sh" "$W/app/"
+cp "$here/shim/app/pm-screen.sh" "$W/app/"
 printf '#!/bin/sh\nexit 0\n' > "$W/app/pm-app-start.sh"
 cat > "$W/app/openmpc-pm-splash" <<'EOF'
 #!/bin/sh
@@ -68,7 +68,7 @@ check "NOT NOW is remembered" '[ -e "$W/page/declined" ]'
 : > "$W/calls"; sh "$W/app/pm-screen.sh" run >/dev/null 2>&1
 check "declined: not asked again" '! grep -q "splash --ask" "$W/calls" && grep -q "splash --page" "$W/calls"'
 # 8. the add-in is already in the preload: not asked
-echo 0 > "$W/answer"; echo "LD_PRELOAD=/data/mpc-addins/pm-app/modeslot.so" > "$W/env"; run
+echo 0 > "$W/answer"; echo "LD_PRELOAD=/data/mpc-addins/pm-app/openmpc-pm-shim.so" > "$W/env"; run
 check "preloaded: not asked" '! grep -q "splash --ask" "$W/calls" && grep -q "splash --page" "$W/calls"'
 : > "$W/env"
 # 9. no install.sh in the folder: not asked

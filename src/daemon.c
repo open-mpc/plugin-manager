@@ -27,7 +27,7 @@
  * is static; the only exported symbol, mpc_engine(), is harmless/unused in an exe. */
 #include "manager.c"
 
-/* The mode-slot page (src/page.c): with the modeslot addin, the Manager has a page of its own in MPC's MENU. */
+/* The mode-slot page (src/page.c): drawn for the display swap shim (shim/src/dispswap.c) and the full-screen mode (src/screen.c). */
 #include <glob.h>
 #include <libgen.h>
 #include "page.c"

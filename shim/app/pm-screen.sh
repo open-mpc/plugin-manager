@@ -2,7 +2,7 @@
 # Plugin Manager app, MPC OS 3.11 and later: the Manager full screen, with MPC stopped meanwhile. The "Plugin Manager" launcher
 # tile in MENU (pm-app-start.sh puts it there) runs this. Akai's launchers get no screen while MPC runs, so:
 #   pm-screen.sh        check that the Manager's daemon runs, then start the next one in a unit of its own (openmpc-pm-screen: one at a time).
-#                       If this MPC has the display swap (modeslot.so's dispswap.c wrote <dir>/swap with MPC's pid), MPC is not stopped: the
+#                       If this MPC has the display swap (the shim's dispswap.c wrote <dir>/swap with MPC's pid), MPC is not stopped: the
 #                       unit openmpc-pm-swap only keeps <dir>/open fresh and the shim shows the page over MPC's screen
 #   pm-screen.sh swap   keep <dir>/open fresh, once a second, until the file is gone (EXIT on the page removes it); then remove it for good
 #   pm-screen.sh run    stop MPC and draw the Manager until EXIT. First run (the display add-in is not in MPC's preload, install.sh is
@@ -27,8 +27,8 @@ shim_ready() {
     [ -n "$pid" ] && [ "$pid" = "$(systemctl show -p MainPID --value acvs 2>/dev/null)" ] && [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$MPC_EXE" ]
 }
 
-# First run: is the add-in (modeslot.so) in the preload of acvs? install.sh comes with the app folder, also from a Launchers/ folder.
-preloaded() { systemctl show -p Environment --value acvs 2>/dev/null | grep -q '/modeslot\.so'; }
+# First run: is the add-in (openmpc-pm-shim.so) in the preload of acvs? install.sh comes with the app folder, also from a Launchers/ folder.
+preloaded() { systemctl show -p Environment --value acvs 2>/dev/null | grep -q '/openmpc-pm-shim\.so'; }
 first_run() { [ -f "$D/install.sh" ] && [ ! -e "$P/declined" ] && ! preloaded; }
 # The Addin Restore patch (Gen2): the script is in this folder, pinned by addin-restore.sha256 (written when the app was packaged from the
 # entry in patches.json). Installed only if its status says it is not, and only if the file is the pinned one.

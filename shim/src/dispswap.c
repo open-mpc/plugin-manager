@@ -1,8 +1,13 @@
-/* dispswap.c: show the Plugin Manager's page on MPC's own screen without stopping MPC (3.0, DESIGN.md "The display swap shim").
+/* dispswap.c: openmpc-pm-shim.so. Shows the Plugin Manager's page on MPC's own screen without stopping MPC (3.0, DESIGN.md "The display
+ * swap shim"), and starts the app's daemon with MPC.
  *
- * Preloaded into MPC with the rest of modeslot.so (the app's add-in .so), so installing the app enables it. It needs no per-build
- * profile: it works on the DRM ioctl MPC already makes, like force-shadow on the Force.
+ * Preloaded into MPC (MPC OS 3.11 and later: the 3.0 app is a launcher app), the way every addin is. It is all this library does; the mode-slot
+ * hooks of the 2.x app (modeslot.so) are gone. It needs no per-build profile: it works on the DRM ioctl MPC already makes, like force-shadow
+ * on the Force.
  *
+ *   - When MPC starts it runs pm-app-start.sh from the folder the library was loaded from (detached, without LD_PRELOAD), which starts the
+ *     daemon: the web page on port 8790 is up whenever MPC is. The script sees OMM_SLOT=refused (there is no tile of ours inside MPC; the
+ *     launcher is the way in).
  *   - It hooks ioctl(). MPC flips its picture with DRM_IOCTL_MODE_ATOMIC on one thread. On the first such commit the shim finds the
  *     primary plane (type property = Primary, with an FB_ID), makes one dumb buffer the size of the framebuffer in that commit, and
  *     wraps it as a framebuffer of its own. Nothing is changed by this.
@@ -18,6 +23,11 @@
  * The pure parts (finding an object's property in an atomic request, the swap and restore) are tested on the host: tests/dispswap_test.c. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/wait.h>
 #include <errno.h>
 #include <stddef.h>
 #include <pthread.h>
@@ -315,11 +325,49 @@ static int ds_atomic(int fd, struct drm_mode_atomic *a) {
 }
 
 #ifndef DS_TEST
+/* The folder this library was loaded from ("" if unknown). */
+static void so_dir(char *out, size_t n) {
+    Dl_info di;
+    out[0] = 0;
+    if (!dladdr((void *)so_dir, &di) || !di.dli_fname || di.dli_fname[0] != '/') return;
+    snprintf(out, n, "%s", di.dli_fname);
+    char *sl = strrchr(out, '/');
+    if (sl && sl != out) *sl = 0;
+    else out[0] = 0;
+}
+
+/* Run the app's start script, fully detached (a double fork, so MPC never waits on it) and without LD_PRELOAD, so nothing it runs loads the
+ * addins. Once, from MPC's start. */
+static void start_app(const char *dir) {
+    char script[600];
+    if (getenv("OMM_NO_APP") || !dir[0]) return;
+    snprintf(script, sizeof script, "%s/pm-app-start.sh", dir);
+    if (access(script, R_OK) != 0) return;
+    pid_t pid = fork();
+    if (pid < 0) return;
+    if (pid == 0) {
+        if (fork() == 0) {
+            setsid();
+            unsetenv("LD_PRELOAD");
+            setenv("OMM_SLOT", "refused", 1);
+            int fd = open("/dev/null", O_RDWR);
+            if (fd >= 0) { dup2(fd, 0); if (fd > 2) close(fd); }
+            execl("/bin/sh", "sh", script, (char *)NULL);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    (void)waitpid(pid, NULL, 0);
+    fprintf(stderr, "pm-shim: started %s\n", script);
+}
+
 __attribute__((constructor)) static void ds_init(void) {
     char exe[256] = {0};
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     const char *base = n > 0 ? strrchr(exe, '/') : NULL;
-    if (!base || strcmp(base + 1, "MPC") || getenv("OMM_DISABLE") || getenv("OMM_NO_SWAP")) { D.dead = 1; return; }
+    if (!base || strcmp(base + 1, "MPC") || getenv("OMM_DISABLE")) { D.dead = 1; return; }
+    { char dir[400]; so_dir(dir, sizeof dir); start_app(dir); }
+    if (getenv("OMM_NO_SWAP")) { D.dead = 1; return; }
     real_ioctl = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl");
     const char *d = getenv("OMM_PAGE_DIR");
     snprintf(D.dir, sizeof D.dir, "%s", d && *d ? d : "/run/openmpc-page");

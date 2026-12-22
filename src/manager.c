@@ -1980,7 +1980,7 @@ static int bg_stale(const mgr_t *m) {
     return sh(cmd) == 0;
 }
 
-/* The Plugin Manager app (an addin: the mode slot plus this daemon, modeslot/app) runs the background server itself, in the
+/* The Plugin Manager app (an addin: the mode slot plus this daemon, shim/app) runs the background server itself, in the
  * same unit; while it is installed this plugin leaves the server alone: one daemon only (port 8790, one work folder). */
 #define APP_DIR "/data/mpc-addins/pm-app"
 static int app_installed(void) { return access(APP_DIR "/openmpc-pm-daemon", X_OK) == 0; }

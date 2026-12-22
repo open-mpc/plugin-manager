@@ -1,7 +1,7 @@
 /* screen.c: the Manager full screen while MPC is stopped (part of splash.c: openmpc-pm-splash --page [DIR]).
  *
  * From MPC OS 3.11 a "launcher" adds a tile to MENU that runs a script, but gives it no screen: MPC owns the display while it
- * runs. So the Plugin Manager app's tile stops MPC (modeslot/app/pm-screen.sh) and runs this. It does what the mode slot's shim does inside MPC on
+ * runs. So the Plugin Manager app's tile stops MPC (shim/app/pm-screen.sh) and runs this. It does what the mode slot's shim does inside MPC on
  * 3.10.1, with the same protocol: it shows the frame.png the Manager's daemon draws (src/page.c) and sends the touches to its
  * input.sock, in DIR (/run/openmpc-page). On top it draws one thing, the EXIT button, at the free end of the tab bar.
  *
@@ -123,7 +123,7 @@ static int page_screen(const char *dir) {
     return ret;
 }
 
-/* openmpc-pm-splash --ask TITLE TEXT: a card with OK and NOT NOW, for the first run (modeslot/app/pm-screen.sh asks to install the display add-in).
+/* openmpc-pm-splash --ask TITLE TEXT: a card with OK and NOT NOW, for the first run (shim/app/pm-screen.sh asks to install the display add-in).
  * TEXT's lines are split at '|'. MPC must be stopped. Exit 0: OK, 1: NOT NOW, 3: it cannot show (no display or touchscreen), 4: MPC runs. */
 #define ASK_BW 300
 #define ASK_BH 90
