@@ -354,7 +354,29 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
 }
 
 /* The whole DISCOVER screen into u (W x Hc: the part above the tab bar). Returns nothing; n->hit is rebuilt. */
+/* a listed app or controller script: what it is, where it goes, and its one action (the list row's own key) */
+static void native_draw_app(ui_t *u, native_t *n, const nview_t *v, int Hc) {
+    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; memset(n->shelf_y0, 0, sizeof n->shelf_y0); memset(n->shelf_y1, 0, sizeof n->shelf_y1);
+    ui_fill(u, 0, 0, u->W, Hc, C_BG);
+    nat_button(u, n, 24, 12, 160, 52, "BACK", C_LINE, C_INK, 1, "app_back", "1", 1);
+    uint32_t bg, ink; int ring;
+    const char *lab = nat_state_label(v->app.state, &bg, &ink, &ring);
+    if (lab) {
+        char key[24];
+        snprintf(key, sizeof key, "row%d_act", v->app.n);
+        nat_button(u, n, 1256 - 210, 12, 210, 52, lab, bg, ink, ring, v->app.state == 3 ? "" : key, "1", 1);
+    }
+    ui_text(u, 200, 6, 42, 1, C_INK, v->app.title, 800, 0);
+    ui_text(u, 200, 52, 24, 0, C_MUTED, v->app.by, 800, 0);
+    int y = 110;
+    if (v->app.ver[0]) { ui_text(u, 24, y, 22, 1, C_DIM, v->app.ver, 1200, 0); y += 40; }
+    y = nat_para(u, 24, y, 1232, 26, 0, C_INK, v->app.text, 9, 38) + 20;
+    if (v->app.link[0]) { ui_text(u, 24, y, 22, 0, C_ACCTXT, v->app.link, 1232, 0); y += 38; }
+    nat_para(u, 24, y, 1232, 22, 0, C_MUTED, v->app.note, 3, 32);
+    nat_footer(u, n, v, Hc, 0);
+}
 static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
+    if (v->app.n) { nat_light = v->light; native_draw_app(u, n, v, Hc); return; }
     nat_light = v->light;
     if (v->det) { native_draw_detail(u, n, v, Hc); return; }
     n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; memset(n->shelf_y0, 0, sizeof n->shelf_y0); memset(n->shelf_y1, 0, sizeof n->shelf_y1);
@@ -749,6 +771,12 @@ static void native_draw_modal(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         nat_button(u, n, 300, y, 500, 80, "SPACE", C_LINE, C_INK, 0, "k_space", "1", 1);
         nat_button(u, n, 816, y, 190, 80, "DELETE", C_LINE, C_INK, 1, "k_back", "1", 1);
         nat_button(u, n, 1022, y, 194, 80, "DONE", C_ACCENT, 0xffffff, 0, "k_done", "1", 1);
+        return;
+    }
+    if (v->modal == MODAL_LOADING) {
+        ui_text(u, 40, Hc / 2 - 90, 36, 1, C_INK, "Plugin catalog", 1200, 1);
+        ui_text(u, 40, Hc / 2 - 30, 24, 0, C_MUTED, v->status[0] ? v->status : "Loading...", 1200, 1);
+        nat_button(u, n, 540, Hc / 2 + 40, 200, 64, "REFRESH", C_MUTED, C_INK, 1, "refresh", "1", 1);
         return;
     }
     int cx = 240, cw = 800, cy = 110, ch = 500;

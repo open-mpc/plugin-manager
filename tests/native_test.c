@@ -194,6 +194,15 @@ int main(void) {
         v.modal = MODAL_BUSY; v.busy = 10; native_draw_modal(&u, &n, &v, 738);
         CHECK(n.nhit == 0, "the download takes no taps");
     }
+    /* a listed app, and the catalog not read yet: both drawn here, never by the skin */
+    {
+        memset(&v, 0, sizeof v);
+        v.plain = 1; v.app.n = 2; v.app.state = 1; strcpy(v.app.title, "An app"); strcpy(v.app.by, "by someone"); strcpy(v.app.text, "What it does.");
+        native_draw(&u, &n, &v, 738);
+        CHECK(has(&n, "app_back", "1") && has(&n, "row2_act", "1"), "the app's page: BACK and its row's action");
+        v.app.n = 0; v.modal = MODAL_LOADING; native_draw_modal(&u, &n, &v, 738);
+        CHECK(has(&n, "refresh", "1") && n.nhit == 1, "loading: REFRESH only (%d)", n.nhit);
+    }
     /* a plugin's details */
     memset(&v, 0, sizeof v);
     v.det = 1;

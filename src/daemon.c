@@ -148,7 +148,16 @@ static int n_render(uint8_t *fb, int W, int H) {
     snprintf(fr, sizeof fr, "%d", first);
     mgr_set_param(N_m, "nfirst", fr);   /* the engine sends the plugins from here */
     nview_fill(N_m, &N_v);
-    if (!N_v.plain && !N_v.det) return 0;
+    if (!N_v.plain && !N_v.det) {   /* between two states: never the old skin page */
+        N_v.modal = MODAL_LOADING;
+        N_ui.fb = fb; N_ui.W = W; N_ui.H = H;
+        N_H = H;
+        N_Hc = content_h(H);
+        memset(fb, 0, (size_t)W * H * 3);
+        native_draw_modal(&N_ui, &N_nat, &N_v, N_Hc);
+        if (P.tabbar) draw_tabbar(fb, W, H, N_Hc);
+        return 1;
+    }
     unsigned long long sig = n_signature(&N_v);
     if (sig != N_sig) {   /* another list or page: back to the top */
         N_sig = sig; N_sy = 0; memset(N_sx, 0, sizeof N_sx);

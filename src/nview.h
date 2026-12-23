@@ -38,7 +38,7 @@ typedef struct {
     char ver[96], inst[160], mpc[160], net[64];
 } nsheet_t;
 /* what covers a page: the search keyboard, a question before MPC restarts or before closed source, or the download */
-enum { MODAL_NONE, MODAL_KB, MODAL_CONFIRM, MODAL_CWARN, MODAL_BUSY };
+enum { MODAL_NONE, MODAL_KB, MODAL_CONFIRM, MODAL_CWARN, MODAL_BUSY, MODAL_LOADING };   /* LOADING: the catalog is not read yet, or cannot be */
 typedef struct {
     int plain;       /* 1: the native screen may draw (no keyboard, menu, details, prompt or busy overlay); 0: the skin page draws */
     int det;         /* 1: a plugin's details are up and the native screen draws them (d); 0: not */
@@ -53,7 +53,8 @@ typedef struct {
     int clear;       /* no keyboard, menu, question or download is up: a sheet may be drawn */
     int modal;       /* MODAL_*: drawn over whatever tab is up */
     char typed[32], found[64];   /* the keyboard: what is typed, how many match */
-    char ask1[80], ask2[80], dest[200]; int pick;   /* the restart question: the queued changes, where installs go, whether that can be changed */
+    char ask1[80], ask2[80], dest[200]; int pick;
+    struct { int n, state; char title[72], by[100], ver[40], text[600], link[200], note[200]; } app;   /* a listed app or controller script is open (n: its row, 1-based; 0 none) */   /* the restart question: the queued changes, where installs go, whether that can be changed */
     int kind_n[7];   /* counts per kind (the pads; [0] is all) */
     int sort;        /* 0 last updated, 1 newest, 2 downloads, 3 name (the engine's order) */
     char query[64], style[32], tag[40];

@@ -5860,11 +5860,11 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     int idx[MAXPKG], nv = visible(m, idx);
     int al = apps_list(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     v->rev = m->rev;
-    v->modal = !m->loaded ? MODAL_NONE : m->confirm && m->ready && !busy ? MODAL_CONFIRM : m->cwarn[0] ? MODAL_CWARN : busy ? MODAL_BUSY : m->kb ? MODAL_KB : MODAL_NONE;
-    v->clear = m->loaded && !m->kb && !m->menu_open && !m->confirm && !m->cwarn[0] && !busy;
-    v->plain = m->loaded && m->tab >= 0 && m->tab <= 2 && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
+    v->modal = !m->loaded ? MODAL_LOADING : m->confirm && m->ready && !busy ? MODAL_CONFIRM : m->cwarn[0] ? MODAL_CWARN : busy ? MODAL_BUSY : m->kb ? MODAL_KB : MODAL_NONE;
+    v->clear = m->loaded && !m->kb && !m->confirm && !m->cwarn[0] && !busy;
+    v->plain = m->loaded && m->tab >= 0 && m->tab <= 2 && !m->detail[0] && !m->kb && !m->confirm && !m->cwarn[0] && !busy;
     int di = detail_of(m);
-    v->det = m->loaded && m->tab >= 0 && m->tab <= 2 && di >= 0 && !m->kb && !m->menu_open && (m->menu < 0 || m->menu == di) && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
+    v->det = m->loaded && m->tab >= 0 && m->tab <= 2 && di >= 0 && !m->kb && !m->confirm && !m->cwarn[0] && !busy;
     if (v->det) {   /* the details of pkg di: what is not a ready string is copied here, the rest is asked below with the skin page's own d_* params */
         const pkg_t *p = &m->pkg[di];
         ndet_t *d = &v->d;
@@ -6035,6 +6035,21 @@ static void nview_fill(mgr_t *m, nview_t *v) {
             if (!strcmp(dst, " ")) dst[0] = 0;   /* the skin page's "blank" */
         }
         if (mgr_get_param(m, "d_cpuk", tmp, sizeof tmp) >= 0) d->cpuk = atoi(tmp);
+    }
+    pthread_mutex_lock(&m->mu);
+    if (m->appd > 0 && m->appd <= NAPPS(m) && m->tab == 0) {
+        const app_t *a = &APPS(m)[m->appd - 1];
+        v->app.n = m->appd;
+        v->app.state = tool_state(m, m->appd - 1);
+        snprintf(v->app.title, sizeof v->app.title, "%s", a->title);
+        snprintf(v->app.by, sizeof v->app.by, "by %s", a->author[0] ? a->author : "unknown");
+        snprintf(v->app.text, sizeof v->app.text, "%s", a->summary);
+        snprintf(v->app.link, sizeof v->app.link, "%s", a->docs);
+    }
+    pthread_mutex_unlock(&m->mu);
+    if (v->app.n) {
+        if (mgr_get_param(m, "app_dv", v->app.ver, sizeof v->app.ver) < 0) v->app.ver[0] = 0;
+        if (mgr_get_param(m, "app_dn", v->app.note, sizeof v->app.note) < 0) v->app.note[0] = 0;
     }
     if (v->modal == MODAL_KB) {
         snprintf(v->typed, sizeof v->typed, "%s", v->query);
