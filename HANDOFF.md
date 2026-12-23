@@ -3,6 +3,17 @@
 **State:** release `plugin-manager-g2-v0.2.1` is published with a 32-bit (Gen1) and a 64-bit (Gen2) zip. The catalog lists it as **Open MPC Plugin Manager G2**,
 Verified on Gen1 and Gen2 (device tests on an MPC Live III, MPC OS 3.10.0.49, and a Force, MPC OS 3.9.1.2).
 
+## 2026-12-23: the 3.0 screens are all native; thumbnails published (branch feature/manage-tab, draft PR #112)
+- Every screen is drawn by the daemon (src/native.h): DISCOVER (scrolling home with the site's shelves, grid or list), MANAGE (Installed / Updates), details, SETTINGS, ABOUT (under SETTINGS), LOCATIONS, PATCHES, the search keyboard, the restart and closed-source questions, the download. The skin pages remain as the fallback for menus.
+- Website colours; light and dark switch at once. Touch scroll and swipe, data wheel (the shim keeps it from MPC), mode buttons (Live III) close the Manager, EXIT is a tab.
+- Installed detection: escaped names in MPC's plugin list, manifest uid / name for hand-copied plugins.
+- Self-update: pm-self-update.sh in the new launcher folder copies a changed add-in and restarts the daemon. Not tried on a device (needs a catalog entry).
+- Tests: `tests/run_parallel.sh` (about 5 min, 8 cores) before a commit; `ONLY=quick tests/run.sh` (half a minute) while iterating.
+- Thumbnail tiles: mpc-vst-plugins #1988 merged (the site build writes tiles/). Check https://open-mpc.github.io/tiles/index.json.
+- Seen on the Live III (through the daemon's frame): home, MANAGE, SETTINGS, ABOUT. NOT tried there: install, update, remove through the new screens; the keyboard and questions.
+- Before release: version 3.0.0, the app's catalog entry (zip, sha256, device report, `conflicts: ["pm-app"]`), the 2.x upgrade, armv7 package and a Force on MPC OS 3.11. Release is held until then.
+- Related: issue #116 (2.6.1 downloads look stalled: the mode slot stops repainting after 3 s without a new frame); replied, no 2.6.2 for now.
+
 ## 2026-12-22 (late): the 3.0 app is a launcher app; native screen; Apps and Controllers shelves (branch feature/manage-tab, draft PR #112, pushed to `cfe878e`)
 This section replaces the "Git" and "Next" lists of the 2026-12-21 section below, which are out of date. Full detail: DESIGN.md (the newest sections).
 
