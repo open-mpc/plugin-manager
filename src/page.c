@@ -715,7 +715,7 @@ static int page_tap(int x, int y) {
         if (!c->tap || c->param < 0 || x < c->x || y < cy || x >= c->x + c->w || y >= cy + stretch(c, c->h) || !comp_shown(c)) continue;
         pparam_t *p = param_of(c->param);
         if (!p) return 0;
-        if (!strncmp(p->key, "nav_", 4)) {   /* the page's own: ABOUT and back, not a setting of the engine */
+        if (!strcmp(p->key, "nav_about") || !strcmp(p->key, "nav_settings")) {   /* the page's own: ABOUT and back, not a setting of the engine */
             int t = tab_named(!strcmp(p->key, "nav_about") ? "ABOUT" : "SETTINGS");
             if (t < 0) return 0;
             P.tab = t;

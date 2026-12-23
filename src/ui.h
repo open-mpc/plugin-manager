@@ -206,8 +206,9 @@ static void ui_chips_draw(ui_t *u, const ui_chip_t *c, int n, int pad, float fs,
         int ty = c[i].y + (c[i].h - (int)fs) / 2;
         char cnt[16] = "";
         if (c[i].count >= 0) snprintf(cnt, sizeof cnt, "%d", c[i].count);
-        float tw = ui_text(u, c[i].x + pad, ty, fs, 1, c[i].on ? 0x1a1205 : ink, c[i].label, (float)(c[i].w - 2 * pad + 6), 0);   /* +6: a chip without a count is exactly as wide as its text, which the rounding then cut */
-        if (cnt[0]) ui_text(u, c[i].x + pad + (int)tw + pad / 2 + 4, ty, fs, 0, c[i].on ? 0x3a2a08 : dim, cnt, 0, 0);
+        uint32_t onink = ((on >> 16 & 255) * 3 + (on >> 8 & 255) * 6 + (on & 255)) > 1400 ? 0x17181a : 0xf7f6f3;   /* dark on a light chip, light on a dark one */
+        float tw = ui_text(u, c[i].x + pad, ty, fs, 1, c[i].on ? onink : ink, c[i].label, (float)(c[i].w - 2 * pad + 6), 0);   /* +6: a chip without a count is exactly as wide as its text, which the rounding then cut */
+        if (cnt[0]) ui_text(u, c[i].x + pad + (int)tw + pad / 2 + 4, ty, fs, 0, c[i].on ? onink : dim, cnt, 0, 0);
     }
 }
 

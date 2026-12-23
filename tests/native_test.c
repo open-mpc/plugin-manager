@@ -140,7 +140,7 @@ int main(void) {
         CHECK(!acts1 && opens1 == 2, "an installed one: MORE opens it (%d %d)", acts1, opens1);
         /* the light theme: a light background */
         v.light = 1; native_draw(&u, &n, &v, 738);
-        CHECK(px(&u, 4, 4) == 0xf2f3f5, "light background %06x", px(&u, 4, 4));
+        CHECK(px(&u, 4, 4) == 0xe9e7e2, "light background %06x", px(&u, 4, 4));
         save(&u, "/tmp/native_light.ppm");
         v.light = 0; v.manage = 0; n.list_view = 1; n.sy = 0;
     }
