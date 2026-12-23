@@ -138,6 +138,12 @@ int main(void) {
         CHECK(has(&n, "m_inst", "1") && has(&n, "m_upd", "1") && !has(&n, "home_show", NULL) && !has(&n, "nv_kind5", NULL) && has(&n, "update_all", "1"), "MANAGE's top row and chips");
         int acts1 = 0, opens1 = 0; for (int i = 0; i < n.nhit; i++) { acts1 += !strcmp(n.hit[i].key, "row1_act"); opens1 += !strcmp(n.hit[i].key, "row1_open"); }
         CHECK(!acts1 && opens1 == 2, "an installed one: MORE opens it (%d %d)", acts1, opens1);
+        /* a full-width page: only TOP and BOTTOM, square, stacked at the right under REFRESH, drawn over the page (they win the tap) */
+        CHECK(has(&n, "scroll_top", "1") && has(&n, "scroll_end", "1") && !has(&n, "scroll_up", NULL), "MANAGE has TOP and BOTTOM only");
+        {
+            const nhit_t *t1 = nat_at(&n, 1220, 112), *t2 = nat_at(&n, 1220, 196);
+            CHECK(t1 && !strcmp(t1->key, "scroll_top") && t2 && !strcmp(t2->key, "scroll_end") && t1->w == 72 && t1->h == 72 && t1->x == t2->x, "stacked under REFRESH");
+        }
         /* the light theme: a light background */
         v.light = 1; native_draw(&u, &n, &v, 738);
         CHECK(px(&u, 4, 4) == 0xe9e7e2, "light background %06x", px(&u, 4, 4));

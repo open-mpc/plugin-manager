@@ -127,7 +127,7 @@ static int nat_right = 1184;   /* where a scrolling list ends: 1184 beside the c
 static void nat_row_label(ui_t *u, int y, int h, const char *label) { ui_text(u, 24, y + (h - 24) / 2, 19, 1, C_DIM, label, 80, 0); }
 static void nat_chip_rows(ui_t *u, native_t *n, const char *label, const char *keyfmt, int first, ui_chip_t *c, int nc, int *y, int h, float fs, int maxrows) {
     nat_row_label(u, *y, h, label);
-    ui_chips_layout(u, c, nc, NAT_CHIPX, *y, NAT_RIGHT - NAT_CHIPX, h, 14, 8, fs, maxrows);
+    ui_chips_layout(u, c, nc, NAT_CHIPX, *y, (NAT_RIGHT > 1184 ? 1172 : NAT_RIGHT) - NAT_CHIPX, h, 14, 8, fs, maxrows);   /* full width: clear of TOP and BOTTOM */
     ui_chips_draw(u, c, nc, 14, fs, C_PANEL, C_LINE, C_SOLID, C_INK, C_DIM);
     for (int i = 0; i < nc; i++) {
         if (!c[i].shown) continue;
@@ -189,23 +189,36 @@ static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int pagin
 }
 
 /* the scroll buttons at the right edge, beside a page that scrolls: to the top, a page up, a page down, to the bottom; a thin bar shows where it is */
+/* a scroll button: an arrow (up or down), with a bar for "to the end"; dimmed when there is nowhere to go */
+static void nat_arrow(ui_t *u, native_t *n, int x, int y, int up, int end, int live, const char *key) {
+    uint32_t ink = live ? C_INK : C_DIM;
+    int bw = 72, bh = 72;
+    ui_rrect(u, x, y, bw, bh, 14, C_LINE, 0);
+    int cx = x + bw / 2, ty = y + bh / 2 - 10 + (end ? (up ? 4 : -4) : 0);
+    for (int r = 0; r < 20; r++) ui_fill(u, cx - r, up ? ty + r : ty + 19 - r, 2 * r + 1, 1, ink);
+    if (end) ui_fill(u, cx - 19, up ? ty - 9 : ty + 24, 39, 5, ink);
+    nat_hit(n, x, y, bw, bh, key, "1", 1);
+}
+static void nat_bar(ui_t *u, const native_t *n, int x, int top, int h, int sy) {   /* where in the page */
+    int th = h * h / (h + n->max_y);
+    if (th < 40) th = 40;
+    ui_fill(u, x, top, 4, h, C_TRACK);
+    ui_fill(u, x, top + (h - th) * (sy > n->max_y ? n->max_y : sy) / n->max_y, 4, th, C_DIM);
+}
+/* the scroll buttons at the right edge, beside a page that scrolls: to the top, a page up, a page down, to the bottom; a thin bar shows where it is */
 static void nat_nav(ui_t *u, native_t *n, int top, int h, int sy) {
     if (n->max_y <= 0) return;
     static const char *keys[4] = { "scroll_top", "scroll_up", "scroll_down", "scroll_end" };
-    int bw = 72, bh = 72, gap = 12, x = 1200, y = top + (h - (4 * bh + 3 * gap)) / 2;
-    int th = h * h / (h + n->max_y);
-    if (th < 40) th = 40;
-    ui_fill(u, 1190, top, 4, h, C_TRACK);
-    ui_fill(u, 1190, top + (h - th) * sy / n->max_y, 4, th, C_DIM);
-    for (int i = 0; i < 4; i++, y += bh + gap) {
-        int up = i < 2, end = i == 0 || i == 3, live = up ? sy > 0 : sy < n->max_y;
-        uint32_t ink = live ? C_INK : C_DIM;
-        ui_rrect(u, x, y, bw, bh, 14, C_LINE, 0);
-        int cx = x + bw / 2, ty = y + bh / 2 - 10 + (end ? (up ? 4 : -4) : 0);
-        for (int r = 0; r < 20; r++) ui_fill(u, cx - r, up ? ty + r : ty + 19 - r, 2 * r + 1, 1, ink);
-        if (end) ui_fill(u, cx - 19, up ? ty - 9 : ty + 24, 39, 5, ink);
-        nat_hit(n, x, y, bw, bh, keys[i], "1", 1);
-    }
+    int y = top + (h - (4 * 72 + 3 * 12)) / 2;
+    nat_bar(u, n, 1190, top, h, sy);
+    for (int i = 0; i < 4; i++, y += 72 + 12) nat_arrow(u, n, 1200, y, i < 2, i == 0 || i == 3, i < 2 ? sy > 0 : sy < n->max_y, keys[i]);
+}
+/* a full-width page (MANAGE, the home): TOP and BOTTOM only, floating under REFRESH over the page's right edge */
+static void nat_ends(ui_t *u, native_t *n, int top, int h, int sy) {
+    if (n->max_y <= 0) return;
+    nat_bar(u, n, 1268, top, h, sy);
+    nat_arrow(u, n, 1184, 76, 1, 1, sy > 0, "scroll_top");
+    nat_arrow(u, n, 1184, 76 + 72 + 12, 0, 1, sy < n->max_y, "scroll_end");
 }
 
 /* word-wrapped text (a '\n' ends a line); at most maxlines, the last one cut with "..." when there is more. Returns the y below it. */
@@ -354,12 +367,6 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     } else if (!v->home) { nat_button(u, n, x, y, 170, 52, "SHELVES", C_LINE, C_INK, 1, "home_show", "1", 1); x += 182; }
     int rx = 1256 - 170;
     nat_button(u, n, rx, y, 170, 52, "REFRESH", C_LINE, C_INK, 1, "refresh", "1", 1);   /* read the catalog and the drive again */
-    if (v->manage || v->home) {   /* a full-width page: to the top and to the bottom, up here */
-        rx -= 12 + 130;
-        nat_button(u, n, rx, y, 130, 52, "BOTTOM", C_LINE, C_INK, 1, "scroll_end", "1", 1);
-        rx -= 12 + 90;
-        nat_button(u, n, rx, y, 90, 52, "TOP", C_LINE, C_INK, 1, "scroll_top", "1", 1);
-    }
     if (!v->home) {
         rx -= 12 + 180;
         nat_button(u, n, rx, y, 90, 52, "GRID", !n->list_view ? C_SOLID : C_LINE, !n->list_view ? C_BG : C_INK, n->list_view, "view_grid", "1", 1);
@@ -388,16 +395,16 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         ui_text(u, 24, y, 20, 1, C_DIM, "BROWSE BY KIND", 0, 0);
         y += 28;
         for (int i = 0; i < 6; i++) {
-            int px = 24 + i * (195 + 12);
+            int px = 24 + i * (181 + 12);
             char key[24], cnt[16];
-            ui_rrect(u, px, y, 195, 68, 10, C_PANEL, 0);
-            ui_rrect(u, px, y, 195, 68, 10, C_EDGE, 2);
-            ui_fill(u, px + 12, y + 61, 171, 4, kc[i]);
-            ui_text(u, px + 12, y + 17, 24, 1, C_INK, kn[i], 130, 0);
+            ui_rrect(u, px, y, 181, 68, 10, C_PANEL, 0);
+            ui_rrect(u, px, y, 181, 68, 10, C_EDGE, 2);
+            ui_fill(u, px + 12, y + 61, 157, 4, kc[i]);
+            ui_text(u, px + 12, y + 17, 23, 1, C_INK, kn[i], 122, 0);
             snprintf(cnt, sizeof cnt, "%d", v->kind_n[kk[i]]);
-            ui_text(u, px + 195 - 10 - 38, y + 17, 24, 1, kc[i], cnt, 38, 2);
+            ui_text(u, px + 181 - 8 - 38, y + 17, 23, 1, kc[i], cnt, 38, 2);
             snprintf(key, sizeof key, "hk_open%d", kk[i]);
-            nat_hit(n, px, y, 195, 54, key, "1", 1);
+            nat_hit(n, px, y, 181, 54, key, "1", 1);
         }
         nat_clamp_hits(n, hit0, 0, u->W, ctop, ctop + vh);
         y += 68 + 22;
@@ -452,12 +459,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         }
         ui_noclip(u);
         n->max_y = y + sy - (ctop + vh) > 0 ? y + sy - (ctop + vh) : 0;
-        if (n->max_y > 0) {
-            int th = vh * vh / (vh + n->max_y);
-            if (th < 40) th = 40;
-            ui_fill(u, 1268, ctop, 6, vh, C_TRACK);
-            ui_fill(u, 1268, ctop + (vh - th) * (sy > n->max_y ? n->max_y : sy) / n->max_y, 6, th, C_DIM);
-        }
+        nat_ends(u, n, ctop, vh, sy);
         n->item_h = NAT_RH;
     } else {
         /* the chips and the rows are one tall page that scrolls by sy under the top row and above the footer */
@@ -618,7 +620,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         ui_noclip(u);
         nat_clamp_hits(n, hit0, 0, u->W, ctop, ctop + vh);
         if (!v->manage) nat_nav(u, n, ctop, vh, sy);
-        else if (n->max_y > 0) { int th = vh * vh / (vh + n->max_y); if (th < 40) th = 40; ui_fill(u, 1268, ctop, 6, vh, C_TRACK); ui_fill(u, 1268, ctop + (vh - th) * sy / n->max_y, 6, th, C_DIM); }
+        else nat_ends(u, n, ctop, vh, sy);
         if (v->nrow == 0) ui_text(u, 24, y + 40, 28, 0, C_DIM, v->manage == 2 ? "Everything is up to date" : v->manage ? "No catalog plugins installed yet"
                                   : v->kind == 5 ? "No MPC apps listed yet" : "Nothing here: try another style or clear the filter", 1000, 0);
     }
