@@ -134,6 +134,7 @@ typedef struct {
     int ufiles;           /* its mpc-plugin.json declares user_files (ROMs the user adds): the web page offers them */
     char folder[256];     /* its plugin folder (the .so's), "" not installed: the web page's ROM upload writes in it */
     char uids[4][16];     /* build-yourself components' VST uids (catalog "components") */
+    char muid[16], mname[64];   /* the release's manifest uid and plugin name: a plugin put on the drive by hand is told by them (its name in MPC is not always the catalog's) */
     int legacy;           /* registered, but not from a plugin folder (old /sdcard/vst layout); an addin folder
                            * without uninstall.sh (made by hand): either is updated in place, not removed */
     int queued;           /* 0, Q_INSTALL, Q_REMOVE, Q_REGISTER */
@@ -525,7 +526,7 @@ static const char *jobject(const char *p, member_fn f, void *ud) {
 
 #define NOTES_MAX 4096   /* release notes kept per version while parsing (What's new is near the top) */
 typedef struct { char version[24], url[512], sha[72], channel[16], cpu[8], cpu_pct[12], tested[48], date[12];
-                 long long size; int yanked; char *notes, *about;
+                 long long size; int yanked; char *notes, *about; char muid[16], mname[64];   /* muid, mname: the manifest's VST uid and plugin name */
                  struct { char url[512], sha[72]; long long size; } as[2]; int has_assets;
                  char flags[100]; int flagged; } ver_t;   /* as[0] armv7, as[1] aarch64 */
 typedef struct { char s[48]; } str_t;
@@ -537,8 +538,13 @@ static const char *cpu_member(const char *k, const char *v, void *ud) {
     if (!strcmp(k, "p99_pct") && ((*v >= '0' && *v <= '9') || *v == '.')) snprintf(c->pct, sizeof c->pct, "%.1f%%", atof(v));
     return NULL;
 }
-static const char *about_member(const char *k, const char *v, void *ud) {
-    return *v == '"' && !strcmp(k, "about") ? jstr_nl(v, (char *)ud, NOTES_MAX, 1) : NULL;
+static const char *vmanifest_member(const char *k, const char *v, void *ud) {   /* a version's manifest: the about text, and the uid and name MPC knows the plugin by */
+    ver_t *x = ud;
+    if (*v != '"') return NULL;
+    if (!strcmp(k, "about")) return x->about ? jstr_nl(v, x->about, NOTES_MAX, 1) : NULL;
+    if (!strcmp(k, "uid")) return jstr(v, x->muid, sizeof x->muid);
+    if (!strcmp(k, "name")) return jstr(v, x->mname, sizeof x->mname);
+    return NULL;
 }
 static const char *device_member(const char *k, const char *v, void *ud) {
     return *v == '"' && !strcmp(k, "device") ? jstr(v, ((str_t *)ud)->s, sizeof ((str_t *)ud)->s) : NULL;
@@ -584,7 +590,7 @@ static const char *ver_member(const char *k, const char *v, void *ud) {
     }
     if (!strcmp(k, "date") && *v == '"') return jstr(v, x->date, sizeof x->date);
     if (!strcmp(k, "notes") && *v == '"' && x->notes) return jstr_nl(v, x->notes, NOTES_MAX, 1);
-    if (!strcmp(k, "manifest") && *v == '{' && x->about) return jobject(v, about_member, x->about);
+    if (!strcmp(k, "manifest") && *v == '{') return jobject(v, vmanifest_member, x);
     if (!strcmp(k, "tested") && *v == '[') {   /* devices it was tested on: the first one */
         const char *q = ws(v + 1);
         while (q && *q == '{') {
@@ -720,6 +726,8 @@ static const char *pkg_member(const char *k, const char *v, void *ud) {
                 snprintf(x->latest, sizeof x->latest, "%s", ver.version);
                 if (x->notes && ver.notes) snprintf(x->notes, NOTES_MAX, "%s", ver.notes);
                 if (x->about && ver.about) snprintf(x->about, NOTES_MAX, "%s", ver.about);
+                snprintf(x->muid, sizeof x->muid, "%s", ver.muid);
+                snprintf(x->mname, sizeof x->mname, "%s", ver.mname);
             }
             p = ws(p);
             if (*p == ',') { p = ws(p + 1); continue; }
@@ -904,6 +912,35 @@ static char *slurp(const char *path, size_t max) {
     return b;
 }
 
+/* MPC writes its plugin list with XML escapes: "Found &amp; Lost", "L&apos;Cronx". Read as they are, such a name and its file never matched the
+ * plugin on the drive, so a plugin with an & or an apostrophe stayed under Available although it was installed */
+static void xml_unesc(char *s) {
+    static const struct { const char *e; char c; } t[] = { {"&amp;", '&'}, {"&apos;", '\''}, {"&quot;", '"'}, {"&lt;", '<'}, {"&gt;", '>'} };
+    char *o = s;
+    while (*s) {
+        int hit = 0;
+        if (*s == '&')
+            for (size_t i = 0; i < sizeof t / sizeof *t && !hit; i++)
+                if (!strncmp(s, t[i].e, strlen(t[i].e))) { *o++ = t[i].c; s += strlen(t[i].e); hit = 1; }
+        if (!hit) *o++ = *s++;
+    }
+    *o = 0;
+}
+/* a name compared without case, spacing or punctuation, "&" as "and": "Digital Delay & Pitch" is "digital delay and pitch" */
+static void name_key(const char *s, char *out, size_t n) {
+    size_t o = 0;
+    for (; *s && o + 4 < n; s++) {
+        if (*s == '&') { memcpy(out + o, "and", 3); o += 3; }
+        else if (isalnum((unsigned char)*s) || (unsigned char)*s >= 0x80) out[o++] = (char)tolower((unsigned char)*s);
+    }
+    out[o] = 0;
+}
+static int name_like(const char *a, const char *b) {
+    char x[160], y[160];
+    name_key(a, x, sizeof x); name_key(b, y, sizeof y);
+    return x[0] && !strcmp(x, y);
+}
+
 /* an attribute of one <PLUGIN .../> tag (tag..end, whitespace already flattened to spaces) */
 static void attr(const char *tag, const char *end, const char *name, char *out, size_t n) {
     char pat[32];
@@ -913,6 +950,7 @@ static void attr(const char *tag, const char *end, const char *name, char *out, 
     if (!p || p >= end) return;
     p += strlen(pat);
     if ((q = strchr(p, '"')) && q < end) snprintf(out, n, "%.*s", (int)(q - p), p);
+    xml_unesc(out);
 }
 
 /* /proc/mounts writes a space, tab, newline or backslash in a mount point as \040, \011, \012, \134 (a USB drive labelled "My HDD" is
@@ -2974,7 +3012,16 @@ static void scan_installed(const device_t *d, pkg_t *pkg, int n) {
             /* a local zip's card is "local-<id>": it is the same plugin as the installed <id> (else it would offer Install forever, never Remove) */
             const char *pid = !strncmp(p->id, "local-", 6) ? p->id + 6 : p->id;
             int hit = mf.id[0] ? !strcmp(mf.id, pid) : !strcmp(en->name, p->name);
+            /* a plugin put there by hand has no mpc-plugin.json to say which entry it is: by the name written another way ("&" or "and",
+             * case), by the name the release's manifest gives it (the catalog title is often longer: "LW1580 - Digital Delay & Pitch" is
+             * "LW DLY 1580 Digital Pitch" in MPC), and by the release's VST uid when only one catalog entry has it */
+            if (!hit && !mf.id[0]) hit = name_like(en->name, p->name) || (p->mname[0] && name_like(en->name, p->mname));
             for (int c = 0; c < 4 && !hit && !idknown; c++) hit = p->uids[c][0] && !strcasecmp(p->uids[c], en->uid);
+            if (!hit && !idknown && p->muid[0] && en->uid[0] && !strcasecmp(p->muid, en->uid)) {
+                int other = 0;
+                for (int j = 0; j < n && !other; j++) other = j != i && !is_addin(&pkg[j]) && !strcasecmp(pkg[j].muid, p->muid);
+                hit = !other;
+            }
             if (!hit || p->installed[0]) continue;
             snprintf(p->installed, sizeof p->installed, "%s", mf.version[0] ? mf.version : "?");
             snprintf(p->folder, sizeof p->folder, "%s", folder);

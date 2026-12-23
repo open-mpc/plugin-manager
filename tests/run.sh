@@ -159,6 +159,16 @@ grep -q 54574e31 /media/az01-internal/Settings/MPC/MPC.settings || { echo "FAIL:
 rm -rf /tmp/openmpc-pm; /tmp/drive_addins twin > /tmp/reg-twin.out
 grep -q "card 1: TB .*state=3 inst=1" /tmp/reg-twin.out || { cat /tmp/reg-twin.out; echo "FAIL #22: Twin B is not listed as installed"; exit 1; }
 grep -q "card 2: -" /tmp/reg-twin.out || { cat /tmp/reg-twin.out; echo "FAIL #22: Twin A counted as installed through the shared uid"; exit 1; }
+# plugins put on the drive by hand (no mpc-plugin.json): MPC lists "Xamp &amp; Co" (an escaped name and path), and "DLY X Digital Pitch" is the catalog
+# "XLYX - Digital Delay & Pitch": both are installed, found by the escaped name and by the release manifest uid; the others stay available
+sh tests/devices/mpc-one.sh
+H="/media/az01-internal/Synths/acme - VST - Xamp & Co"; mkdir -p "$H"; : > "$H/amp.so"
+D="/media/az01-internal/Synths/acme - VST - DLY X Digital Pitch"; mkdir -p "$D"; : > "$D/dlyx.so"
+sed -i "s|</KNOWNPLUGINS>\r\$|<PLUGIN name=\"Xamp \&amp; Co\" descriptiveName=\"Xamp \&amp; Co\" format=\"VST\" category=\"Fx\" manufacturer=\"acme\" version=\"1.0\" file=\"/media/az01-internal/Synths/acme - VST - Xamp \&amp; Co/amp.so\" uid=\"414d5043\" isInstrument=\"0\"/><PLUGIN name=\"DLY X Digital Pitch\" descriptiveName=\"DLY X Digital Pitch\" format=\"VST\" category=\"Fx\" manufacturer=\"acme\" version=\"1.0\" file=\"$D/dlyx.so\" uid=\"44594c58\" isInstrument=\"0\"/></KNOWNPLUGINS>\r|" /media/az01-internal/Settings/MPC/MPC.settings
+grep -q "Xamp &amp; Co" /media/az01-internal/Settings/MPC/MPC.settings || { echo "FAIL: test setup (by hand)"; exit 1; }
+rm -rf /tmp/openmpc-pm; /tmp/drive_addins hand > /tmp/reg-hand.out
+grep -q "\[XC|FX\] state=3 inst=1" /tmp/reg-hand.out || { cat /tmp/reg-hand.out; echo "FAIL: Xamp & Co (escaped name in MPC list) is not listed as installed"; exit 1; }
+grep -q "\[XD|FX\] state=3 inst=1" /tmp/reg-hand.out || { cat /tmp/reg-hand.out; echo "FAIL: a plugin with another name in MPC (told by the manifest uid) is not listed as installed"; exit 1; }
 # #5: an addin on an MPC with no writable /data says so, not "has no install location" (which is about the Synths folders)
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media; sh tests/devices/mpc-one.sh
 rm -rf /tmp/openmpc-pm; /tmp/drive_addins one "Beta addin" 3 > /tmp/reg-noaddin.out || true
@@ -167,9 +177,9 @@ grep -qF "this MPC has no writable /data/mpc-addins for addins" /tmp/reg-noaddin
 # #11: the data wheel moves a highlight over the cards across pages, its press opens the details, and an open view or menu keeps the input
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media; sh tests/devices/mpc-one.sh && sh tests/addins.sh
 rm -rf /tmp/openmpc-pm; /tmp/drive_addins wheel > /tmp/reg-wheel.out
-for l in "start: hl=00000 wsel=0 page=1 / 3" "wsel 4: hl=00100 wsel=4" "wsel 5: hl=00100 wsel=5" "wsel 14: hl=00100 wsel=14 page=2 / 3" \
-         "wsel 9999: wsel=27 page=3 / 3" "wsel -3: hl=10000 wsel=0 page=1 / 3" "page_next: hl=00010 wsel=16 page=2 / 3" \
-         "qpage 0: hl=10000 wsel=0 page=1 / 3" "qpage 1: hl=10000 wsel=0 page=1 / 3" "qpage 4: hl=10000 wsel=20 page=3 / 3 qpage=4" \
+for l in "start: hl=00000 wsel=0 page=1 / 4" "wsel 4: hl=00100 wsel=4" "wsel 5: hl=00100 wsel=5" "wsel 14: hl=00100 wsel=14 page=2 / 4" \
+         "wsel 9999: wsel=31 page=4 / 4" "wsel -3: hl=10000 wsel=0 page=1 / 4" "page_next: hl=00010 wsel=16 page=2 / 4" \
+         "qpage 0: hl=10000 wsel=0 page=1 / 4" "qpage 1: hl=10000 wsel=0 page=1 / 4" "qpage 4: hl=10000 wsel=20 page=3 / 4 qpage=4" \
          "press: view=1 hl=00000" "in details: wsel=2" "back: view=0 hl=01000" "touch r4: hl=00010 wsel=6" "menu open: wsel=6" "kind changed: hl=00000"; do
   grep -qxF -- "$l" /tmp/reg-wheel.out || { cat /tmp/reg-wheel.out; echo "FAIL #11: lacks: $l"; exit 1; }
 done

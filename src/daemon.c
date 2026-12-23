@@ -114,7 +114,7 @@ static unsigned long long n_signature(const nview_t *v) {
 }
 static int n_clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
 static int n_render(uint8_t *fb, int W, int H) {
-    if (!P.ok || P.tab < 0 || P.tab >= P.ntabs || strcmp(P.tabname[P.tab], "DISCOVER") && strcmp(P.tabname[P.tab], "PLUGINS")) return 0;   /* PLUGINS: the name the skins of 2.x give the same tab */
+    if (!P.ok || P.tab < 0 || P.tab >= P.ntabs || (strcmp(P.tabname[P.tab], "DISCOVER") && strcmp(P.tabname[P.tab], "PLUGINS"))) return 0;   /* PLUGINS: the name the skins of 2.x give the same tab */
     char fr[16];
     snprintf(fr, sizeof fr, "%d", N_sy > N_nat.hdr_h ? (N_sy - N_nat.hdr_h) / NAT_RH : 0);
     mgr_set_param(N_m, "nfirst", fr);   /* the engine sends the rows from here */

@@ -107,6 +107,12 @@ for tid, tname in (("twin-a", "Twin A"), ("twin-b", "Twin B")):
     pkg(tname.replace(" ", ""), [(tname.replace(" ", "") + "-1.0.0/install.sh", "#!/bin/sh\nexit 0\n")], "2024-09-01")
     plugins[-1].update({"id": tid, "name": tname})
     if tid == "twin-a": plugins[-1]["components"] = [{"uid": "TWN1", "name": tname}]   # only the first lists the uid, as machinemodule does (the Gen2 entry does not)
+# plugins put on the drive by hand (tests/run.sh, section regress): "Xamp & Co" is listed by MPC as "Xamp &amp; Co"; "XLYX - Digital Delay & Pitch" is "DLY X Digital Pitch"
+# in MPC (its release manifest says so, with the uid), as LIVEWIRED's LW1580 is
+for hid, hname, mf in (("amp-co", "Xamp & Co", None), ("dly-x", "XLYX - Digital Delay & Pitch", {"uid": "44594c58", "name": "DLY X Digital Pitch"})):
+    pkg(hid.replace("-", ""), [(hid.replace("-", "") + "-1.0.0/install.sh", "#!/bin/sh\nexit 0\n")], "2024-08-01")
+    plugins[-1].update({"id": hid, "name": hname})
+    if mf: plugins[-1]["versions"][0]["manifest"] = mf
 import copy
 so = copy.deepcopy(plugins[0])   # an entry made for another MPC (the catalog's "devices"): hidden when the model is known and not listed
 so.update({"id": "sample-only", "name": "Sample only addin", "devices": ["mpc-sample"]})
