@@ -121,7 +121,7 @@ static const char *nat_state_label(int s, uint32_t *bg, uint32_t *ink, int *ring
     }
 }
 
-static int nat_right = 1184;   /* where a scrolling list ends: 1184 beside the column of scroll buttons, 1256 full width (MANAGE) */
+static int nat_right = 1256;   /* where a list ends (the details stop their text at 1184, clear of TOP and BOTTOM) */
 #define NAT_RIGHT nat_right
 /* one chip row under its name (TYPE, STYLE, TAG ...): the name at the left, the chips right of it, so a row costs no height of its own */
 #define NAT_CHIPX 112
@@ -189,7 +189,6 @@ static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int pagin
     }
 }
 
-/* the scroll buttons at the right edge, beside a page that scrolls: to the top, a page up, a page down, to the bottom; a thin bar shows where it is */
 /* a scroll button: an arrow (up or down), with a bar for "to the end"; dimmed when there is nowhere to go */
 static void nat_arrow(ui_t *u, native_t *n, int x, int y, int up, int end, int live, const char *key) {
     uint32_t ink = live ? C_INK : C_DIM;
@@ -206,15 +205,7 @@ static void nat_bar(ui_t *u, const native_t *n, int x, int top, int h, int sy) {
     ui_fill(u, x, top, 4, h, C_TRACK);
     ui_fill(u, x, top + (h - th) * (sy > n->max_y ? n->max_y : sy) / n->max_y, 4, th, C_DIM);
 }
-/* the scroll buttons at the right edge, beside a page that scrolls: to the top, a page up, a page down, to the bottom; a thin bar shows where it is */
-static void nat_nav(ui_t *u, native_t *n, int top, int h, int sy) {
-    if (n->max_y <= 0) return;
-    static const char *keys[4] = { "scroll_top", "scroll_up", "scroll_down", "scroll_end" };
-    int y = top + (h - (4 * 72 + 3 * 12)) / 2;
-    nat_bar(u, n, 1190, top, h, sy);
-    for (int i = 0; i < 4; i++, y += 72 + 12) nat_arrow(u, n, 1200, y, i < 2, i == 0 || i == 3, i < 2 ? sy > 0 : sy < n->max_y, keys[i]);
-}
-/* a full-width page (MANAGE, the home): TOP and BOTTOM only, floating under REFRESH over the page's right edge */
+/* every page that scrolls: TOP and BOTTOM, floating under REFRESH over the page's right edge (the wheel and a drag do the rest) */
 static void nat_ends(ui_t *u, native_t *n, int top, int h, int sy) {
     if (n->max_y <= 0) return;
     nat_bar(u, n, 1268, top, h, sy);
@@ -349,7 +340,7 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     {
         int end = (lend > y ? lend : y) + sy - vtop + 16;   /* the content's height, from the body's top */
         n->max_y = end > vh ? end - vh : 0;
-        nat_nav(u, n, vtop, vh, sy > n->max_y ? n->max_y : sy);
+        nat_ends(u, n, vtop, vh, sy > n->max_y ? n->max_y : sy);
     }
     nat_footer(u, n, v, Hc, 0);
 }
@@ -381,7 +372,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     nat_light = v->light;
     if (v->det) { native_draw_detail(u, n, v, Hc); return; }
     n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; memset(n->shelf_y0, 0, sizeof n->shelf_y0); memset(n->shelf_y1, 0, sizeof n->shelf_y1);
-    nat_right = v->manage ? 1256 : 1184;
+    nat_right = 1256;
     ui_fill(u, 0, 0, u->W, Hc, C_BG);
     int y = 12;
     /* the top row: whose this is, the shelves button, the search, grid or list, refresh */
@@ -652,8 +643,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         }
         ui_noclip(u);
         nat_clamp_hits(n, hit0, 0, u->W, ctop, ctop + vh);
-        if (!v->manage) nat_nav(u, n, ctop, vh, sy);
-        else nat_ends(u, n, ctop, vh, sy);
+        nat_ends(u, n, ctop, vh, sy);
         if (v->nrow == 0) ui_text(u, 24, y + 40, 28, 0, C_DIM, v->manage == 2 ? "Everything is up to date" : v->manage ? "No catalog plugins installed yet"
                                   : v->kind == 5 ? "No MPC apps listed yet" : "Nothing here: try another style or clear the filter", 1000, 0);
     }

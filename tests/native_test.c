@@ -72,9 +72,9 @@ int main(void) {
     for (int i = 0; i < n.nhit; i++) rows_drawn += !strncmp(n.hit[i].key, "row", 3) && strstr(n.hit[i].key, "_open") && n.hit[i].h > 0;
     CHECK(rows_drawn >= 4 && rows_drawn <= 5, "four rows and the top of a fifth show: %d", rows_drawn);
     CHECK(n.pos_n == 30 && n.pos_a == 1 && n.pos_b >= 4 && n.pos_b <= 5, "the footer says rows %d-%d of %d", n.pos_a, n.pos_b, n.pos_n);
-    CHECK(n.max_y == n.hdr_h + 30 * NAT_RH - (n.vp_y1 - n.vp_y0) && has(&n, "scroll_top", "1") && has(&n, "scroll_up", "1") && has(&n, "scroll_down", "1") && has(&n, "scroll_end", "1"), "scrolls %d, the four scroll buttons are there", n.max_y);
+    CHECK(n.max_y == n.hdr_h + 30 * NAT_RH - (n.vp_y1 - n.vp_y0) && has(&n, "scroll_top", "1") && !has(&n, "scroll_up", NULL) && !has(&n, "scroll_down", NULL) && has(&n, "scroll_end", "1"), "scrolls %d, TOP and BOTTOM are there", n.max_y);
     for (int i = 0; i < n.nhit; i++) if (!strncmp(n.hit[i].key, "scroll_", 7)) CHECK(n.hit[i].w >= 64 && n.hit[i].h >= 64 && n.hit[i].x >= 1184 && n.hit[i].x + n.hit[i].w <= 1280, "scroll button %s: big enough, right of the rows", n.hit[i].key);
-    for (int i = 0; i < n.nhit; i++) if (!strncmp(n.hit[i].key, "row", 3)) CHECK(n.hit[i].x + n.hit[i].w <= 1184, "row hit %s ends left of the buttons", n.hit[i].key);
+    for (int i = 0; i < n.nhit; i++) if (!strncmp(n.hit[i].key, "row", 3)) CHECK(n.hit[i].x + n.hit[i].w <= 1256, "row hit %s within the page", n.hit[i].key);
     for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 740 && n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1281, "hit area %s inside the screen", n.hit[i].key);
     /* an empty list says so */
     v.nrow = 0; v.total = 0; v.pages = 1; v.apply = 0; v.updates = 0;
@@ -91,7 +91,7 @@ int main(void) {
         for (int i = 0; i < 9; i++) snprintf(v.row[i].name, 72, "Row %d", i + 3);
         native_draw(&u, &n, &v, 738);
         int y3 = 0; for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "row3_open")) y3 = n.hit[i].y;
-        CHECK(has(&n, "scroll_up", "1") && !has(&n, "row1_open", NULL) && y3 && y3 < y0 + 2 * NAT_RH, "scrolled: row 3 moved up (%d vs %d)", y3, y0);
+        CHECK(has(&n, "scroll_top", "1") && !has(&n, "row1_open", NULL) && y3 && y3 < y0 + 2 * NAT_RH, "scrolled: row 3 moved up (%d vs %d)", y3, y0);
         CHECK(n.pos_a == 3 && n.pos_n == 40, "footer position starts at row %d of %d", n.pos_a, n.pos_n);
         for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h == 0 || (n.hit[i].y >= 0 && n.hit[i].y + n.hit[i].h <= 740), "scrolled hit area %s inside the screen", n.hit[i].key);
         n.sy = 99999; native_draw(&u, &n, &v, 738);   /* the host clamps by max_y; the draw itself never goes past the end */
