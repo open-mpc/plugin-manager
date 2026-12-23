@@ -120,9 +120,10 @@ static float ui_scale(const stbtt_fontinfo *f, float height) {
     return height / (float)(asc - desc);
 }
 
+#define UI_TEXT_SCALE 1.08f   /* every text a little larger than the sizes the screens name (read at arm's length on a 7" screen) */
 static float ui_text_w(const ui_t *u, int bold, float height, const char *text, const char *stop) {
     const stbtt_fontinfo *f = &u->font[bold ? 1 : 0];
-    float sc = ui_scale(f, height), w = 0;
+    float sc = ui_scale(f, height * UI_TEXT_SCALE), w = 0;
     for (const char *s = text; *s && (!stop || s < stop);) {
         int adv, lsb;
         stbtt_GetCodepointHMetrics(f, (int)ui_utf8(&s), &adv, &lsb);
@@ -156,7 +157,7 @@ static float ui_text(ui_t *u, int x, int y, float h, int bold, uint32_t rgb, con
     char cut[256];
     if (maxw > 0) { ui_fit(u, bold, h, text, maxw, cut, sizeof cut); text = cut; }
     const stbtt_fontinfo *f = &u->font[bold ? 1 : 0];
-    float sc = ui_scale(f, h), width = ui_text_w(u, bold, h, text, NULL), px = (float)x;
+    float sc = ui_scale(f, h * UI_TEXT_SCALE), width = ui_text_w(u, bold, h, text, NULL), px = (float)x;
     if (maxw > 0 && align == 1) px += (maxw - width) / 2;
     else if (maxw > 0 && align == 2) px += maxw - width;
     int asc, desc, gap;

@@ -101,6 +101,20 @@ int main(void) {
         draw(NULL);
         CHECK(V.home, "home again (home %d)", V.home);
     }
+    /* the further shelves (the site's trending, recently updated and starter packs): the starter pack of instruments holds one per style, and a
+     * tile of it opens that plugin */
+    mgr_set_param(M, "home_show", "1"); mgr_set_param(M, "home_show", "0"); usleep(300000);
+    draw(NULL);
+    CHECK(V.home && !strcmp(V.extra[2].head, "FIRST INSTRUMENTS") && !strcmp(V.extra[1].head, "RECENTLY UPDATED"), "shelf heads: '%s', '%s'", V.extra[2].head, V.extra[1].head);
+    CHECK(V.extra[2].n >= 1 && V.extra[2].n <= NV_TILES, "the instrument pack holds %d", V.extra[2].n);
+    {
+        char first[40]; snprintf(first, sizeof first, "%s", V.extra[2].t[0].id);
+        mgr_set_param(M, "hx2_t1", "1"); mgr_set_param(M, "hx2_t1", "0"); usleep(300000);
+        draw(NULL);
+        CHECK(V.det && !strcmp(V.d.id, first), "its first tile opens that plugin: %d %s vs %s", V.det, V.d.id, first);
+        mgr_set_param(M, "d_back", "1"); mgr_set_param(M, "d_back", "0"); usleep(300000);
+        draw(NULL);   /* the screen again, for the next tap */
+    }
     /* the list scrolls: the engine sends the window from nfirst, and a row is opened by its number in the whole list */
     CHECK(tap_key("hk_open1") == 0, "tap the Instruments pad");
     mgr_set_param(M, "nfirst", "0"); draw(NULL);

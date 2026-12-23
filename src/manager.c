@@ -187,7 +187,7 @@ typedef struct {
     char azf;                     /* the A-Z filter: 0 none, '#' or 'A'..'Z' (the first letter or digit of the name) */
     int menu_open;                /* the header's dropdown that is open: 0 none, 1 filter, 2 sort, 3 drive, 4 A-Z, 5 source */
     int srcf;                     /* the source filter: 0 all, 1 open source, 2 closed source (not saved) */
-    struct count { char id[40]; int likes, works; } *counts; int ncounts;   /* the community's likes and "works for me", by id (the signals service) */
+    struct count { char id[40]; int likes, works, recent, rlikes; } *counts; int ncounts;   /* recent, rlikes: the last 7 days' */   /* the community's likes and "works for me", by id (the signals service) */
     int kb;                       /* the search keyboard is open */
     char q[28];                   /* the search (typed on the drawn keyboard), "" none */
     int view;                     /* the skin tab up: 0 DISCOVER, 1 MANAGE (tab_shown) */
@@ -1483,6 +1483,8 @@ static const char *count_member(const char *k, const char *v, void *ud) {
     if (*v >= '0' && *v <= '9') {
         if (!strcmp(k, "likes")) c->likes = atoi(v);
         else if (!strcmp(k, "working")) c->works = atoi(v);
+        else if (!strcmp(k, "recent")) c->recent = atoi(v);
+        else if (!strcmp(k, "recent_likes")) c->rlikes = atoi(v);
     }
     return NULL;
 }
@@ -5215,6 +5217,70 @@ static int home_picks(const mgr_t *m, int *out, int cap) {
     return n;
 }
 
+/* The home's further shelves, ranked as the catalog site's home does (app.js overview): 0 Trending (reports and likes of the last 7 days, a
+ * report counting more than a like), 1 Recently updated (the 21 days up to the newest update, first releases not counted), 2..4 the starter
+ * packs (the best plugin of each style, each from another developer). Never more than two in a row from one developer (the site's spread). */
+static const char *const PACK_HEAD[3] = { "FIRST INSTRUMENTS", "MIXING BASICS", "BEAT MAKING" };
+static int trend_of(const struct count *c) { return c ? (c->recent < 6 ? c->recent : 6) * 25 + (c->rlikes < 6 ? c->rlikes : 6) * 10 : 0; }
+static long long rec_of(const mgr_t *m, const pkg_t *p) {   /* featured, tested on a device, Works for me, likes, then downloads */
+    const struct count *c = count_of(m, p->id);
+    long long v = p->featured * 50 + (p->tested[0] ? 30 : 0) + (c ? c->works * 10 + c->likes * 2 : 0) + trend_of(c);
+    return (v << 32) + p->downloads;
+}
+static int home_extra(const mgr_t *m, int kind, int *out, int cap) {
+    static const char *const styles[3][9] = {
+        { NULL },   /* every instrument style */
+        { "dynamics", "filter-eq", "reverb", "delay", "distortion", "mixing", "lofi-tape", "modulation", NULL },
+        { "drum-machine", "sampler-rompler", "groovebox", "step-sequencer", "lofi-tape", "glitch-performance", "dynamics", NULL } };
+    int idx[MAXPKG], n = 0;
+    long long sc[MAXPKG];
+    int newest = -1;
+    if (kind == 1) for (int i = 0; i < m->npkg; i++) { int d = m->pkg[i].url[0] ? day_of(m->pkg[i].updated) : -1; if (d > newest) newest = d; }
+    for (int i = 0; i < m->npkg; i++) {
+        const pkg_t *p = &m->pkg[i];
+        if (!home_ok(m, p)) continue;
+        long long v;
+        if (kind == 0) {
+            int t = trend_of(count_of(m, p->id));
+            if (!t) continue;
+            v = ((long long)t << 48) + (rec_of(m, p) >> 16);
+        } else if (kind == 1) {
+            int d = day_of(p->updated);
+            if (d < 0 || newest - d > 21 || !strncmp(p->updated, p->first, 10)) continue;
+            v = ((long long)d << 32) + p->downloads;
+        } else {
+            int pk = kind - 2, k = kind_of(p), in = pk == 0 ? k == 1 : 0;
+            if (pk == 1 && k != 2) continue;
+            for (int q = 0; pk && q < 9 && styles[pk][q]; q++) in |= !strcmp(p->style, styles[pk][q]);
+            if (!in || !p->style[0]) continue;
+            v = rec_of(m, p);
+        }
+        int at = n;
+        while (at > 0 && sc[at - 1] < v) { sc[at] = sc[at - 1]; idx[at] = idx[at - 1]; at--; }
+        sc[at] = v; idx[at] = i; n++;
+    }
+    int got = 0;
+    if (kind >= 2) {   /* a pack: the best of each style, a developer once */
+        for (int k = 0; k < n && got < cap; k++) {
+            const pkg_t *p = &m->pkg[idx[k]];
+            int seen = 0;
+            for (int j = 0; j < got && !seen; j++) seen = !strcmp(m->pkg[out[j]].style, p->style) || !strcmp(m->pkg[out[j]].author, p->author);
+            if (!seen) out[got++] = idx[k];
+        }
+        return got;
+    }
+    char used[MAXPKG] = {0};
+    while (got < cap && got < n) {
+        const char *a = got > 1 && !strcmp(m->pkg[out[got - 1]].author, m->pkg[out[got - 2]].author) ? m->pkg[out[got - 1]].author : NULL;
+        int pick = -1;
+        for (int j = 0; j < n && pick < 0; j++) if (!used[j] && (!a || strcmp(m->pkg[idx[j]].author, a))) pick = j;
+        for (int j = 0; j < n && pick < 0; j++) if (!used[j]) pick = j;
+        used[pick] = 1;
+        out[got++] = idx[pick];
+    }
+    return got;
+}
+
 static void home_when(int day, int top, const char *iso, char *b, int n) {   /* "today", "yesterday", else "15 Dec" */
     if (day == top) snprintf(b, n, "today");
     else if (day == top - 1) snprintf(b, n, "yesterday");
@@ -5484,7 +5550,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->detail[0] = 0;
     } else if (v >= 0.5 && !strcmp(key, "app_back")) {
         m->appd = 0;
-    } else if (v >= 0.5 && (!strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) ||
+    } else if (v >= 0.5 && (!strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) || !strncmp(key, "hx", 2) ||
                             !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev"))) {   /* the shelf home's taps */
         if (!strcmp(key, "home_show")) home_reset(m);
         else if (!m->loaded || busy) {}
@@ -5504,6 +5570,9 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
             m->sort = !strcmp(key, "hn_all") ? 1 : m->sort;
             m->home = 0;
             m->page = 0;
+        } else if (!strncmp(key, "hx", 2) && key[2] >= '0' && key[2] < '0' + NV_EXTRA && !strncmp(key + 3, "_t", 2) && key[5] >= '1' && key[5] <= '9') {   /* hx<shelf>_t<N>: the further shelves' tiles */
+            int pk[NV_TILES], np = home_extra(m, key[2] - '0', pk, NV_TILES), k = atoi(key + 5) - 1;
+            if (k >= 0 && k < np) { m->sel = pk[k]; snprintf(m->detail, sizeof m->detail, "%s", m->pkg[pk[k]].id); }
         } else if ((!strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4)) && key[4] >= '1' && key[4] <= '9') {   /* the native screen's tiles: hn_t<N> / hp_t<N>, N counted from the first tile of the shelf */
             int k = atoi(key + 4) - 1;
             if (key[1] == 'n') {
@@ -5906,6 +5975,20 @@ static void nview_fill(mgr_t *m, nview_t *v) {
             else snprintf(x->sub, sizeof x->sub, "by %s  \xc2\xb7  %s", p->author, when);
             if (t[k].n > 1) snprintf(x->badge, sizeof x->badge, "%d NEW", t[k].n); else snprintf(x->badge, sizeof x->badge, "NEW");
             x->batch = t[k].n > 1;
+        }
+        for (int e = 0; e < NV_EXTRA; e++) {
+            nshelf_t *sh = &v->extra[e];
+            int px[NV_TILES], np = home_extra(m, e, px, NV_TILES), newest = -1;
+            snprintf(sh->head, sizeof sh->head, "%s", e == 0 ? "TRENDING" : e == 1 ? "RECENTLY UPDATED" : PACK_HEAD[e - 2]);
+            if (e == 1) for (int i = 0; i < m->npkg; i++) { int d = m->pkg[i].url[0] ? day_of(m->pkg[i].updated) : -1; if (d > newest) newest = d; }
+            for (int i = 0; i < np; i++) {
+                const pkg_t *p = &m->pkg[px[i]];
+                ntile_t *x = &sh->t[sh->n++];
+                snprintf(x->id, sizeof x->id, "%s", p->id);
+                snprintf(x->title, sizeof x->title, "%s", p->name);
+                if (e == 1) { char when[16]; home_when(day_of(p->updated), newest, p->updated, when, sizeof when); snprintf(x->sub, sizeof x->sub, "by %s  \xc2\xb7  %s", p->author, when); }
+                else snprintf(x->sub, sizeof x->sub, "by %s", p->author);
+            }
         }
         int pk[8], np = home_picks(m, pk, 8);
         for (int i = 0; i < np && i < NV_TILES; i++) {
@@ -6358,7 +6441,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
                !strcmp(key, "app_back") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "src_set", 7) || !strncmp(key, "az_set", 6) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
-               !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) ||
+               !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) || !strncmp(key, "hx", 2) ||
                !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");
     else ok = 0;

@@ -28,6 +28,7 @@ static int nat_light;   /* the theme of the screen being drawn (the snapshot's) 
 #define C_PURPLE NAT_C(0xc3a6ff, 0x6a3bd0)
 #define C_BLUE   NAT_C(0x7fb5ff, 0x1d62c4)
 
+#define NAT_SHELVES 7   /* the home's rows of tiles */
 typedef struct { int x, y, w, h; char key[24], val[8]; int momentary; } nhit_t;
 typedef struct {
     nhit_t hit[200]; int nhit;
@@ -36,10 +37,10 @@ typedef struct {
     void *tile_ud;
     int fit;   /* rows the list had room for at the last draw */
     /* scrolling: the host sets sy / sx before native_draw (pixels, clamped by it to max_y / max_sx from the last draw) */
-    int sy, sx[2];
-    int max_y, max_sx[2];          /* how far the list (or the details) and each shelf can scroll */
+    int sy, sx[NAT_SHELVES];
+    int max_y, max_sx[NAT_SHELVES];   /* how far the page and each shelf can scroll */
     int vp_y0, vp_y1;              /* the area sy scrolls (0, 0: nothing scrolls vertically) */
-    int shelf_y0[2], shelf_y1[2];  /* the rows of tiles on the home that swipe sideways (0: none) */
+    int shelf_y0[NAT_SHELVES], shelf_y1[NAT_SHELVES];  /* the rows of tiles on the home that swipe sideways, in the order drawn (0: none) */
     int pos_a, pos_b, pos_n;       /* the list's visible rows a..b of n, for the footer */
     int hdr_h;                     /* the list: the height of the chips above its first row (they scroll away with it) */
     int list_view;                 /* the host's: 0 the grid (three a line), 1 the list */
@@ -119,7 +120,8 @@ static const char *nat_state_label(int s, uint32_t *bg, uint32_t *ink, int *ring
     }
 }
 
-#define NAT_RIGHT 1184   /* where a scrolling page ends: the scroll buttons stand right of it */
+static int nat_right = 1184;   /* where a scrolling list ends: 1184 beside the column of scroll buttons, 1256 full width (MANAGE) */
+#define NAT_RIGHT nat_right
 /* one chip row under its name (TYPE, STYLE, TAG ...): the name at the left, the chips right of it, so a row costs no height of its own */
 #define NAT_CHIPX 112
 static void nat_row_label(ui_t *u, int y, int h, const char *label) { ui_text(u, 24, y + (h - 24) / 2, 19, 1, C_DIM, label, 80, 0); }
@@ -255,8 +257,9 @@ static int nat_para_h(const ui_t *u, int w, float fs, int bold, const char *text
 /* One plugin's details (the same things the skin page shows): picture and facts on the left; the actions, text, notes and tags on the right.
  * Keys are the skin page's own: d_back, d_act, d_more, d_reinstall, d_remove, d_tag1..8. */
 static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
+    nat_right = 1184;
     const ndet_t *d = &v->d;
-    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; n->shelf_y0[0] = n->shelf_y0[1] = 0;
+    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; memset(n->shelf_y0, 0, sizeof n->shelf_y0); memset(n->shelf_y1, 0, sizeof n->shelf_y1);
     ui_fill(u, 0, 0, u->W, Hc, C_BG);
     int y = 12;
     nat_button(u, n, 24, y, 160, 52, "BACK", C_LINE, C_INK, 1, "d_back", "1", 1);
@@ -341,7 +344,8 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
 static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     nat_light = v->light;
     if (v->det) { native_draw_detail(u, n, v, Hc); return; }
-    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; n->shelf_y0[0] = n->shelf_y0[1] = 0;
+    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; memset(n->shelf_y0, 0, sizeof n->shelf_y0); memset(n->shelf_y1, 0, sizeof n->shelf_y1);
+    nat_right = v->manage ? 1256 : 1184;
     ui_fill(u, 0, 0, u->W, Hc, C_BG);
     int y = 12;
     /* the top row: the shelves or MANAGE's switch, the search, grid or list, refresh */
@@ -350,13 +354,19 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     } else if (!v->home) { nat_button(u, n, x, y, 170, 52, "SHELVES", C_LINE, C_INK, 1, "home_show", "1", 1); x += 182; }
     int rx = 1256 - 170;
     nat_button(u, n, rx, y, 170, 52, "REFRESH", C_LINE, C_INK, 1, "refresh", "1", 1);   /* read the catalog and the drive again */
+    if (v->manage || v->home) {   /* a full-width page: to the top and to the bottom, up here */
+        rx -= 12 + 130;
+        nat_button(u, n, rx, y, 130, 52, "BOTTOM", C_LINE, C_INK, 1, "scroll_end", "1", 1);
+        rx -= 12 + 90;
+        nat_button(u, n, rx, y, 90, 52, "TOP", C_LINE, C_INK, 1, "scroll_top", "1", 1);
+    }
     if (!v->home) {
         rx -= 12 + 180;
         nat_button(u, n, rx, y, 90, 52, "GRID", !n->list_view ? C_SOLID : C_LINE, !n->list_view ? C_BG : C_INK, n->list_view, "view_grid", "1", 1);
         nat_button(u, n, rx + 90, y, 90, 52, "LIST", n->list_view ? C_SOLID : C_LINE, n->list_view ? C_BG : C_INK, !n->list_view, "view_list", "1", 1);
     }
     {
-        int sw = v->home ? 680 : rx - 12 - x;
+        int sw = rx - 12 - x;
         ui_rrect(u, x, y, sw, 52, 26, C_PANEL, 0);
         ui_rrect(u, x, y, sw, 52, 26, C_LINE, 2);
         ui_text(u, x + 22, y + 12, 27, 0, v->query[0] ? C_INK : C_DIM, v->query[0] ? v->query : "Search plugins", (float)(sw - 70), 0);
@@ -366,10 +376,15 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     y += 52 + 14;
 
     if (v->home) {
-        /* kind pads */
+        /* the kind pads and the shelves are one tall page under the top row */
+        int ctop = y - 6, foot = Hc - 70, vh = foot + 6 - ctop, hit0 = n->nhit;
+        int sy = n->sy < 0 ? 0 : n->sy;
+        n->vp_y0 = ctop; n->vp_y1 = ctop + vh;
+        y = ctop + 6 - sy;
         static const char *kn[6] = { "Instruments", "Effects", "MIDI", "Addins", "Apps", "Controllers" };
         static const int kk[6] = { 1, 2, 4, 3, 5, 6 };
         static const uint32_t kc[6] = { 0xe0342c, 0xf0a830, 0x7fd6a8, 0xc3a6ff, 0x7fb5ff, 0xff8fb8 };
+        ui_clip(u, 0, ctop, u->W, vh);
         ui_text(u, 24, y, 20, 1, C_DIM, "BROWSE BY KIND", 0, 0);
         y += 28;
         for (int i = 0; i < 6; i++) {
@@ -384,19 +399,33 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
             snprintf(key, sizeof key, "hk_open%d", kk[i]);
             nat_hit(n, px, y, 195, 54, key, "1", 1);
         }
+        nat_clamp_hits(n, hit0, 0, u->W, ctop, ctop + vh);
         y += 68 + 22;
-        for (int sec = 0; sec < 2; sec++) {
-            const ntile_t *t = sec ? v->picks : v->news;
-            int nt = sec ? v->npicks : v->nnews;
-            ui_text(u, 24, y, 20, 1, C_DIM, sec ? "PICKS" : (v->news_head[0] ? v->news_head : "NEW THIS WEEK"), 0, 0);
-            if (!sec) nat_button(u, n, 1256 - 190, y - 10, 190, 40, "SEE ALL NEW", C_LINE, C_INK, 1, "hn_all", "1", 1);
+        /* in the catalog site's order: picks, trending, new this week, recently updated, the starter packs; a shelf with nothing is left out */
+        int sec = 0;
+        for (int row = 0; row < NAT_SHELVES; row++) {
+            const ntile_t *t;
+            const char *head;
+            char fmt[16];
+            int nt;
+            if (row == 0) { t = v->picks; nt = v->npicks; head = "PICKS"; snprintf(fmt, sizeof fmt, "hp_t"); }
+            else if (row == 2) { t = v->news; nt = v->nnews; head = v->news_head[0] ? v->news_head : "NEW THIS WEEK"; snprintf(fmt, sizeof fmt, "hn_t"); }
+            else {
+                int e = row == 1 ? 0 : row - 2;
+                t = v->extra[e].t; nt = v->extra[e].n; head = v->extra[e].head;
+                snprintf(fmt, sizeof fmt, "hx%c_t", (char)('0' + e));
+            }
+            if (nt <= 0) continue;
+            int tw = 400, gap = 16, ntiles = nt < NV_TILES ? nt : NV_TILES;
+            ui_text(u, 24, y, 20, 1, C_DIM, head, 0, 0);
+            if (row == 2) { int b0 = n->nhit; nat_button(u, n, 1256 - 210, y - 10, 210, 40, "SEE ALL NEW", C_LINE, C_INK, 1, "hn_all", "1", 1); nat_clamp_hits(n, b0, 0, u->W, ctop, ctop + vh); }
             y += 34;
-            {   /* a row of tiles that swipes sideways: the tiles are drawn shifted by sx and clipped to the row */
-                int hit0 = n->nhit, tw = 400, gap = 16, ntiles = nt < NV_TILES ? nt : NV_TILES;
-                n->shelf_y0[sec] = y; n->shelf_y1[sec] = y + 136;
-                n->max_sx[sec] = ntiles * (tw + gap) - gap - 1232 > 0 ? ntiles * (tw + gap) - gap - 1232 : 0;
-                int sx = n->sx[sec] < 0 ? 0 : n->sx[sec] > n->max_sx[sec] ? n->max_sx[sec] : n->sx[sec];
-                ui_clip(u, 12, y, 1256, 136);
+            int cy0 = y > ctop ? y : ctop, cy1 = y + 136 < ctop + vh ? y + 136 : ctop + vh, shit0 = n->nhit;
+            if (cy1 > cy0) { n->shelf_y0[sec] = cy0; n->shelf_y1[sec] = cy1; }
+            n->max_sx[sec] = ntiles * (tw + gap) - gap - 1232 > 0 ? ntiles * (tw + gap) - gap - 1232 : 0;
+            int sx = n->sx[sec] < 0 ? 0 : n->sx[sec] > n->max_sx[sec] ? n->max_sx[sec] : n->sx[sec];
+            if (cy1 > cy0) {
+                ui_clip(u, 12, cy0, 1256, cy1 - cy0);
                 for (int i = 0; i < ntiles; i++) {
                     int tx = 24 + i * (tw + gap) - sx;
                     char key[24];
@@ -407,19 +436,29 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                     if (t[i].badge[0]) { ui_rrect(u, tx + 12, y + 96, 136, 28, 14, C_ACCENT, 0); ui_text(u, tx + 12, y + 99, 19, 1, 0xffffff, t[i].badge, 136, 1); }
                     ui_text(u, tx + 164, y + 14, 30, 1, C_INK, t[i].title, 226, 0);
                     ui_text(u, tx + 164, y + 56, 23, 0, C_MUTED, t[i].sub, 226, 0);
-                    snprintf(key, sizeof key, sec ? "hp_t%d" : "hn_t%d", i + 1);
+                    snprintf(key, sizeof key, "%.8s%d", fmt, i + 1);
                     nat_hit(n, tx, y, tw, 136, key, "1", 1);
                 }
-                ui_noclip(u);
-                nat_clamp_hits(n, hit0, 12, 1268, y, y + 136);
-                if (n->max_sx[sec] > 0) {   /* where in the row: a thin bar under it */
-                    int tw2 = 1232, th = tw2 * 1232 / (1232 + n->max_sx[sec]);
-                    ui_fill(u, 24, y + 142, tw2, 4, C_EDGE);
-                    ui_fill(u, 24 + (tw2 - th) * sx / n->max_sx[sec], y + 142, th, 4, C_DIM);
-                }
+                nat_clamp_hits(n, shit0, 12, 1268, cy0, cy1);
+                ui_clip(u, 0, ctop, u->W, vh);
+            }
+            if (n->max_sx[sec] > 0) {   /* where in the row: a thin bar under it */
+                int tw2 = 1232, th = tw2 * 1232 / (1232 + n->max_sx[sec]);
+                ui_fill(u, 24, y + 142, tw2, 4, C_EDGE);
+                ui_fill(u, 24 + (tw2 - th) * sx / n->max_sx[sec], y + 142, th, 4, C_DIM);
             }
             y += 136 + 24;
+            sec++;
         }
+        ui_noclip(u);
+        n->max_y = y + sy - (ctop + vh) > 0 ? y + sy - (ctop + vh) : 0;
+        if (n->max_y > 0) {
+            int th = vh * vh / (vh + n->max_y);
+            if (th < 40) th = 40;
+            ui_fill(u, 1268, ctop, 6, vh, C_TRACK);
+            ui_fill(u, 1268, ctop + (vh - th) * (sy > n->max_y ? n->max_y : sy) / n->max_y, 6, th, C_DIM);
+        }
+        n->item_h = NAT_RH;
     } else {
         /* the chips and the rows are one tall page that scrolls by sy under the top row and above the footer */
         int ctop = y, foot = Hc - 70, vh = foot + 6 - ctop, hit0 = n->nhit;
@@ -578,7 +617,8 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         }
         ui_noclip(u);
         nat_clamp_hits(n, hit0, 0, u->W, ctop, ctop + vh);
-        nat_nav(u, n, ctop, vh, sy);
+        if (!v->manage) nat_nav(u, n, ctop, vh, sy);
+        else if (n->max_y > 0) { int th = vh * vh / (vh + n->max_y); if (th < 40) th = 40; ui_fill(u, 1268, ctop, 6, vh, C_TRACK); ui_fill(u, 1268, ctop + (vh - th) * sy / n->max_y, 6, th, C_DIM); }
         if (v->nrow == 0) ui_text(u, 24, y + 40, 28, 0, C_DIM, v->manage == 2 ? "Everything is up to date" : v->manage ? "No catalog plugins installed yet"
                                   : v->kind == 5 ? "No MPC apps listed yet" : "Nothing here: try another style or clear the filter", 1000, 0);
     }
@@ -608,7 +648,7 @@ static void nat_pager(ui_t *u, native_t *n, int pages, const char *page, const c
 
 static void native_draw_sheet(ui_t *u, native_t *n, const nview_t *v, const nsheet_t *s, int Hc) {
     nat_light = v->light;
-    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; n->shelf_y0[0] = n->shelf_y0[1] = 0;
+    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; memset(n->shelf_y0, 0, sizeof n->shelf_y0); memset(n->shelf_y1, 0, sizeof n->shelf_y1);
     ui_fill(u, 0, 0, u->W, Hc, C_BG);
     static const char *head[5] = { "", "Settings", "Install locations", "Patches to MPC", "About" };
     int y = 82;

@@ -95,7 +95,7 @@ static nview_t N_v;
 static nsheet_t N_s;
 static mgr_t *N_m;
 static int N_H, N_Hc;
-static int N_sy, N_sx[2];                  /* the scroll offsets, in pixels */
+static int N_sy, N_sx[NAT_SHELVES];        /* the scroll offsets, in pixels */
 static int N_cols = 3, N_item = 0;         /* the last draw's line: how many plugins, how high */
 static int N_reg, N_moved, N_x0, N_y0, N_lx, N_ly;   /* a touch: what it started on (1 list or details, 2 and 3 the shelves), whether it became a scroll */
 static unsigned long long N_sig;           /* what the list or page shows: when it changes the scroll starts again at the top */
@@ -141,7 +141,7 @@ static int n_render(uint8_t *fb, int W, int H) {
     if (!N_v.plain && !N_v.det) return 0;
     unsigned long long sig = n_signature(&N_v);
     if (sig != N_sig) {   /* another list or page: back to the top */
-        N_sig = sig; N_sy = N_sx[0] = N_sx[1] = 0;
+        N_sig = sig; N_sy = 0; memset(N_sx, 0, sizeof N_sx);
         mgr_set_param(N_m, "nfirst", "0");
         nview_fill(N_m, &N_v);
     }
@@ -150,10 +150,10 @@ static int n_render(uint8_t *fb, int W, int H) {
     N_Hc = content_h(H);
     for (int pass = 0; pass < 2; pass++) {
         memset(fb, 0, (size_t)W * H * 3);
-        N_nat.sy = N_sy = n_clamp(N_sy, N_nat.max_y > 0 || pass ? N_nat.max_y : N_sy); N_nat.sx[0] = N_sx[0]; N_nat.sx[1] = N_sx[1];
+        N_nat.sy = N_sy = n_clamp(N_sy, N_nat.max_y > 0 || pass ? N_nat.max_y : N_sy); memcpy(N_nat.sx, N_sx, sizeof N_sx);
         native_draw(&N_ui, &N_nat, &N_v, N_Hc);
-        N_sy = n_clamp(N_sy, N_nat.max_y); N_sx[0] = n_clamp(N_sx[0], N_nat.max_sx[0]); N_sx[1] = n_clamp(N_sx[1], N_nat.max_sx[1]);
-        if (N_v.det || N_v.home) break;
+        N_sy = n_clamp(N_sy, N_nat.max_y); for (int k = 0; k < NAT_SHELVES; k++) N_sx[k] = n_clamp(N_sx[k], N_nat.max_sx[k]);
+        if (N_v.det || N_v.home) { N_item = NAT_RH; N_cols = 1; break; }
         N_item = N_nat.item_h; N_cols = N_nat.cols;
         int need = N_item > 0 && N_sy > N_nat.hdr_h ? (N_sy - N_nat.hdr_h) / N_item * N_cols : 0;
         if (need == first) break;   /* the filters took another height than the last draw's: ask for the right plugins and draw again */
@@ -166,25 +166,30 @@ static int n_render(uint8_t *fb, int W, int H) {
 }
 /* a finger down or dragging (ev 0, 1), or the data wheel turned (ev 2, y the clicks, clockwise positive: a row each): a drag that starts in the list (or the details) scrolls it up and down, one that starts on a shelf of tiles swipes that shelf sideways */
 static int n_touch(int ev, int x, int y) {
+    static int shelf = -1;   /* the shelf the finger went down on */
     if (ev == 2) {
         int was = N_sy;
         N_sy = n_clamp(N_sy + y * (N_item > 0 ? N_item : NAT_RH), N_nat.max_y);   /* a click: a line */
         return N_sy != was;
     }
     if (ev == 0) {
-        N_x0 = N_lx = x; N_y0 = N_ly = y; N_moved = 0; N_reg = 0;
+        N_x0 = N_lx = x; N_y0 = N_ly = y; N_moved = 0; N_reg = 0; shelf = -1;
         if (N_nat.vp_y1 > 0 && y >= N_nat.vp_y0 && y < N_nat.vp_y1) N_reg = 1;
-        for (int s = 0; s < 2; s++) if (N_nat.shelf_y0[s] > 0 && y >= N_nat.shelf_y0[s] && y < N_nat.shelf_y1[s]) N_reg = 2 + s;
+        for (int k = 0; k < NAT_SHELVES; k++) if (N_nat.shelf_y1[k] > 0 && y >= N_nat.shelf_y0[k] && y < N_nat.shelf_y1[k]) shelf = k;
         return 0;
     }
-    if (!N_reg) return 0;
-    int moved = (N_reg == 1 ? abs(y - N_y0) : abs(x - N_x0)) >= 16;   /* below that it is still a tap */
-    if (!N_moved && !moved) return 0;
-    if (!N_moved) { N_moved = 1; N_lx = N_x0; N_ly = N_y0; }
+    if (!N_reg && shelf < 0) return 0;
+    if (!N_moved) {
+        int ax = abs(x - N_x0), ay = abs(y - N_y0);
+        if (ax < 16 && ay < 16) return 0;   /* below that it is still a tap */
+        N_reg = shelf >= 0 && ax > ay ? 2 : N_reg ? 1 : 0;   /* sideways on a shelf swipes it; else the page scrolls */
+        if (!N_reg) return 0;
+        N_moved = 1; N_lx = N_x0; N_ly = N_y0;
+    }
     int dx = x - N_lx, dy = y - N_ly;
     N_lx = x; N_ly = y;
     if (N_reg == 1) N_sy = n_clamp(N_sy - dy, N_nat.max_y);
-    else N_sx[N_reg - 2] = n_clamp(N_sx[N_reg - 2] - dx, N_nat.max_sx[N_reg - 2]);
+    else N_sx[shelf] = n_clamp(N_sx[shelf] - dx, N_nat.max_sx[shelf]);
     return 1;
 }
 static int n_tap(int x, int y) {
