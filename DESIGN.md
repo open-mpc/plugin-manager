@@ -680,3 +680,14 @@ Two things seen on the device that are not about device mode: adding a Plugin tr
 - Controller script: INSTALL put `PmInstallTest/` (`.ini`, `.lua`, `.pm-installed`) in `/nvme/MPC Documents/Devices`, the button became INSTALLED, the status named UNVERIFIED CONTROLLER SCRIPTS; two taps removed it. Launcher app: INSTALL put `pm-install-test/` in `/nvme/Launchers`; MPC listed it on page 3 of the Mode menu next to Engine DJ, Force Link and Melodee without a restart; two taps ran its `uninstall.sh` and removed it. An entry with min_os 9.9 lost its INSTALL button. Everything was removed again; the normal daemon unit was restarted with the app's start script.
 - Two bugs the device found, both fixed: (1) launcher apps went to `/data/Launchers` (the plugin install drive), not `/nvme/Launchers`, where MPC looks and where the existing launchers are: the root is now the internal drive (first of /nvme, /sdcard, /data/UserData holding MPC Documents, Force Documents or Launchers); (2) the MPC OS version is not a folder in /usr/share/Akai: it is the first line of `/usr/share/Akai/SME0/VERSION` (Live III `3.11.0.12`, Force `3.10.1.12`), so `min_os` was not enforced until that was read. On the Force it now reads 3.10.1.12, so a 3.11 entry shows no INSTALL there.
 - Not tested: the Force (needs 3.11), a real catalog entry, the release zip as a launcher, the page shown through the real launcher heartbeat.
+
+## The data wheel and the hardware buttons in 3.0 (2026-12-24; host tests only, not yet tried on a device)
+
+- **Wheel:** a highlight goes from card to card (the home's pads and shelves, the grid, the list) and the page follows it; a press opens the
+  card, BACK returns to the same place, a touch takes the highlight away. On pages without cards (a plugin's page) the wheel scrolls.
+- **Mode buttons:** a button that changes MPC's screen closes the Manager, and MPC still gets the press. The notes differ by model: the table
+  is `src/pmbuttons.h`, made by `tools/gen_pmbuttons.py` from the maps in Akai's MPC SDK, chosen by `/proc/device-tree/model`. An unknown
+  model has MENU and MAIN only.
+- **Without the display add-in** (the Manager drawn with MPC stopped) there is no wheel: touch only.
+- **MANAGE** lists installed launcher apps and controller scripts beside the plugins; UPDATE ALL takes them too (not the Manager itself,
+  which restarts when it updates: its own card does that).
