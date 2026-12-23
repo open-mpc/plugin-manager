@@ -177,6 +177,23 @@ int main(void) {
         CHECK(has(&n, "pat1_chk", "1") && has(&n, "pat3_act", "1") && !has(&n, "pat_next", NULL), "patches' buttons");
         for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 738, "patches %s on the screen", n.hit[i].key);
     }
+    /* what covers a page: the keyboard's keys are the engine's k_ keys, the questions' buttons its confirm_ and cwarn_ ones */
+    {
+        memset(&v, 0, sizeof v);
+        v.modal = MODAL_KB; strcpy(v.typed, "ACID"); strcpy(v.found, "3 plugins");
+        native_draw_modal(&u, &n, &v, 738);
+        save(&u, "/tmp/native_kb.ppm");
+        CHECK(has(&n, "k_A", "1") && has(&n, "k_0", "1") && has(&n, "k_M", "1") && has(&n, "k_space", "1") && has(&n, "k_back", "1") && has(&n, "k_clear", "1") && has(&n, "k_done", "1"), "the keyboard's keys");
+        for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1280 && n.hit[i].y + n.hit[i].h <= 738, "key %s on the screen", n.hit[i].key);
+        v.modal = MODAL_CONFIRM; strcpy(v.ask1, "Install Acid-303 2.1.1"); strcpy(v.dest, "Install to: Internal  (1 of 2)"); v.pick = 1;
+        native_draw_modal(&u, &n, &v, 738);
+        save(&u, "/tmp/native_confirm.ppm");
+        CHECK(has(&n, "confirm_go", "1") && has(&n, "confirm_cancel", "1") && has(&n, "target_next", "1") && n.nhit == 3, "the restart question: %d", n.nhit);
+        v.modal = MODAL_CWARN; native_draw_modal(&u, &n, &v, 738);
+        CHECK(has(&n, "cwarn_go", "1") && has(&n, "cwarn_cancel", "1") && n.nhit == 2, "the closed-source question");
+        v.modal = MODAL_BUSY; v.busy = 10; native_draw_modal(&u, &n, &v, 738);
+        CHECK(n.nhit == 0, "the download takes no taps");
+    }
     /* a plugin's details */
     memset(&v, 0, sizeof v);
     v.det = 1;

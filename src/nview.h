@@ -37,6 +37,8 @@ typedef struct {
     int theme_can; char theme[32], beta[32], server[32], url[80], cache[64];
     char ver[96], inst[160], mpc[160], net[64];
 } nsheet_t;
+/* what covers a page: the search keyboard, a question before MPC restarts or before closed source, or the download */
+enum { MODAL_NONE, MODAL_KB, MODAL_CONFIRM, MODAL_CWARN, MODAL_BUSY };
 typedef struct {
     int plain;       /* 1: the native screen may draw (no keyboard, menu, details, prompt or busy overlay); 0: the skin page draws */
     int det;         /* 1: a plugin's details are up and the native screen draws them (d); 0: not */
@@ -49,6 +51,9 @@ typedef struct {
     int azf;         /* the A-Z filter: 0 none, '#' or 'A'..'Z' */
     int light;       /* the light theme */
     int clear;       /* no keyboard, menu, question or download is up: a sheet may be drawn */
+    int modal;       /* MODAL_*: drawn over whatever tab is up */
+    char typed[32], found[64];   /* the keyboard: what is typed, how many match */
+    char ask1[80], ask2[80], dest[200]; int pick;   /* the restart question: the queued changes, where installs go, whether that can be changed */
     int kind_n[7];   /* counts per kind (the pads; [0] is all) */
     int sort;        /* 0 last updated, 1 newest, 2 downloads, 3 name (the engine's order) */
     char query[64], style[32], tag[40];

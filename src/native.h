@@ -724,4 +724,63 @@ static void native_draw_sheet(ui_t *u, native_t *n, const nview_t *v, const nshe
     nat_footer(u, n, v, Hc, 0);
     if ((s->kind == SHEET_LOCATIONS || s->kind == SHEET_PATCHES) && s->foot[0] && Hc - 92 > y) ui_text(u, 24, Hc - 94, 19, 0, C_DIM, s->foot, 1232, 0);
 }
+/* ---- what covers a page: the keyboard, the two questions, the download ---- */
+static void native_draw_modal(ui_t *u, native_t *n, const nview_t *v, int Hc) {
+    nat_light = v->light;
+    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; memset(n->shelf_y0, 0, sizeof n->shelf_y0); memset(n->shelf_y1, 0, sizeof n->shelf_y1);
+    ui_fill(u, 0, 0, u->W, Hc, C_BG);
+    if (v->modal == MODAL_KB) {
+        static const char *const rows[4] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
+        ui_rrect(u, 24, 24, 1232, 72, 36, C_PANEL, 0);
+        ui_rrect(u, 24, 24, 1232, 72, 36, C_LINE, 2);
+        char t[40];
+        snprintf(t, sizeof t, "%s|", v->typed);
+        ui_text(u, 56, 42, 32, 1, C_INK, t, 1160, 0);
+        ui_text(u, 40, 112, 23, 0, C_MUTED, v->found, 1200, 0);
+        int y = 162;
+        for (int r = 0; r < 4; r++, y += 92) {
+            int len = (int)strlen(rows[r]), x = (1280 - (len * 120 - 8)) / 2;
+            for (int i = 0; i < len; i++, x += 120) {
+                char key[8] = { 'k', '_', rows[r][i], 0 }, lab[2] = { rows[r][i], 0 };
+                nat_button(u, n, x, y, 112, 80, lab, C_LINE, C_INK, 0, key, "1", 1);
+            }
+        }
+        nat_button(u, n, 64, y, 220, 80, "CLEAR", C_LINE, C_INK, 1, "k_clear", "1", 1);
+        nat_button(u, n, 300, y, 500, 80, "SPACE", C_LINE, C_INK, 0, "k_space", "1", 1);
+        nat_button(u, n, 816, y, 190, 80, "DELETE", C_LINE, C_INK, 1, "k_back", "1", 1);
+        nat_button(u, n, 1022, y, 194, 80, "DONE", C_ACCENT, 0xffffff, 0, "k_done", "1", 1);
+        return;
+    }
+    int cx = 240, cw = 800, cy = 110, ch = 500;
+    ui_rrect(u, cx, cy, cw, ch, 16, C_PANEL, 0);
+    ui_rrect(u, cx, cy, cw, ch, 16, C_EDGE, 2);
+    int x = cx + 40, w = cw - 80;
+    if (v->modal == MODAL_CONFIRM) {
+        ui_text(u, x, cy + 30, 36, 1, C_INK, "Restart MPC?", (float)w, 0);
+        ui_text(u, x, cy + 90, 24, 0, C_MUTED, "MPC closes and opens again to apply:", (float)w, 0);
+        ui_text(u, x, cy + 132, 24, 1, C_INK, v->ask1, (float)w, 0);
+        ui_text(u, x, cy + 166, 24, 1, C_INK, v->ask2, (float)w, 0);
+        ui_text(u, x, cy + 232, 24, 1, C_WARN, "Anything not saved in your project will be lost.", (float)w, 0);
+        if (v->dest[0] && strcmp(v->dest, " ")) ui_text(u, x, cy + 302, 22, 0, C_MUTED, v->dest, (float)(v->pick ? w - 190 : w), 0);
+        if (v->pick) nat_button(u, n, cx + cw - 40 - 170, cy + 290, 170, 52, "CHANGE", C_MUTED, C_INK, 1, "target_next", "1", 1);
+        nat_button(u, n, x, cy + ch - 96, 340, 64, "CANCEL", C_MUTED, C_INK, 1, "confirm_cancel", "1", 1);
+        nat_button(u, n, cx + cw - 40 - 340, cy + ch - 96, 340, 64, "RESTART MPC", C_ACCENT, 0xffffff, 0, "confirm_go", "1", 1);
+    } else if (v->modal == MODAL_CWARN) {
+        static const char *const l[7] = { "The code of this plugin is private: nobody outside the developer can read",
+            "or rebuild it. OpenMPC checks the file's checksum, what it asks the system",
+            "for and its branding, but not what it does.", "",
+            "A plugin runs inside MPC with full access to the device and your projects.",
+            "Install it only if you trust its developer.", "" };
+        ui_text(u, x, cy + 30, 36, 1, C_INK, "Closed-source plugin", (float)w, 0);
+        for (int i = 0; i < 7; i++) ui_text(u, x, cy + 100 + i * 34, 23, 0, C_MUTED, l[i], (float)w, 0);
+        nat_button(u, n, x, cy + ch - 96, 340, 64, "CANCEL", C_MUTED, C_INK, 1, "cwarn_cancel", "1", 1);
+        nat_button(u, n, cx + cw - 40 - 340, cy + ch - 96, 340, 64, "I UNDERSTAND", C_ACCENT, 0xffffff, 0, "cwarn_go", "1", 1);
+    } else {
+        ui_text(u, x, cy + 150, 36, 1, C_INK, "Getting your changes ready", (float)w, 1);
+        ui_rrect(u, x, cy + 240, w, 16, 8, C_TRACK, 0);
+        int bw = w * (v->busy < 0 ? 0 : v->busy > 20 ? 20 : v->busy) / 20;
+        if (bw >= 16) ui_rrect(u, x, cy + 240, bw, 16, 8, C_ACCENT, 0);
+        ui_text(u, x, cy + 290, 22, 0, C_MUTED, v->status, (float)w, 1);
+    }
+}
 #endif

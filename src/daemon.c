@@ -117,6 +117,16 @@ static unsigned long long n_signature(const nview_t *v) {
 static int n_clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
 static int n_render(uint8_t *fb, int W, int H) {
     if (!P.ok || P.tab < 0 || P.tab >= P.ntabs) return 0;
+    nview_fill(N_m, &N_v);
+    if (N_v.modal) {   /* the keyboard, a question or the download: over any tab */
+        N_ui.fb = fb; N_ui.W = W; N_ui.H = H;
+        N_H = H;
+        N_Hc = content_h(H);
+        memset(fb, 0, (size_t)W * H * 3);
+        native_draw_modal(&N_ui, &N_nat, &N_v, N_Hc);
+        if (P.tabbar) draw_tabbar(fb, W, H, N_Hc);
+        return 1;
+    }
     static const char *const sheets[] = { "SETTINGS", "LOCATIONS", "PATCHES", "ABOUT" };   /* SHEET_SETTINGS... in order */
     for (int i = 0; i < 4; i++) {
         if (strcmp(P.tabname[P.tab], sheets[i])) continue;

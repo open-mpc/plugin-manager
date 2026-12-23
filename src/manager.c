@@ -5847,6 +5847,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     int idx[MAXPKG], nv = visible(m, idx);
     int al = apps_list(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     v->rev = m->rev;
+    v->modal = !m->loaded ? MODAL_NONE : m->confirm && m->ready && !busy ? MODAL_CONFIRM : m->cwarn[0] ? MODAL_CWARN : busy ? MODAL_BUSY : m->kb ? MODAL_KB : MODAL_NONE;
     v->clear = m->loaded && !m->kb && !m->menu_open && !m->confirm && !m->cwarn[0] && !busy;
     v->plain = m->loaded && m->tab >= 0 && m->tab <= 2 && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
     int di = detail_of(m);
@@ -6021,6 +6022,16 @@ static void nview_fill(mgr_t *m, nview_t *v) {
             if (!strcmp(dst, " ")) dst[0] = 0;   /* the skin page's "blank" */
         }
         if (mgr_get_param(m, "d_cpuk", tmp, sizeof tmp) >= 0) d->cpuk = atoi(tmp);
+    }
+    if (v->modal == MODAL_KB) {
+        snprintf(v->typed, sizeof v->typed, "%s", v->query);
+        if (mgr_get_param(m, "kb_count", v->found, sizeof v->found) < 0) v->found[0] = 0;
+    } else if (v->modal == MODAL_CONFIRM) {
+        char b[8];
+        if (mgr_get_param(m, "confirm_txt1", v->ask1, sizeof v->ask1) < 0) v->ask1[0] = 0;
+        if (mgr_get_param(m, "confirm_txt2", v->ask2, sizeof v->ask2) < 0) v->ask2[0] = 0;
+        if (mgr_get_param(m, "confirm_dest", v->dest, sizeof v->dest) < 0) v->dest[0] = 0;
+        v->pick = mgr_get_param(m, "confirm_pick", b, sizeof b) >= 0 && atoi(b);
     }
 }
 

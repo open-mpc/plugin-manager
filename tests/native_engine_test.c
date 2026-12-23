@@ -201,6 +201,16 @@ int main(void) {
         draw(NULL);
         CHECK(V.clear, "nothing up that a sheet would cover");
     }
+    /* the keyboard is drawn natively: typing reaches the search */
+    mgr_set_param(M, "search_btn", "1"); mgr_set_param(M, "search_btn", "0"); usleep(300000);
+    draw(NULL);
+    CHECK(V.modal == MODAL_KB, "the keyboard is up: %d", V.modal);
+    mgr_set_param(M, "k_A", "1"); mgr_set_param(M, "k_A", "0"); usleep(300000);
+    draw(NULL);
+    CHECK(!strcmp(V.typed, "A") && V.found[0], "typed '%s', found '%s'", V.typed, V.found);
+    mgr_set_param(M, "k_done", "1"); mgr_set_param(M, "k_done", "0"); usleep(300000);
+    draw(NULL);
+    CHECK(V.modal == MODAL_NONE, "DONE closes it: %d", V.modal);
     mgr_destroy(M);
     printf(bad ? "native_engine_test: %d FAILED\n" : "native_engine_test OK\n", bad);
     return bad != 0;
