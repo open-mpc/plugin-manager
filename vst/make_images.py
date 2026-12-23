@@ -119,7 +119,8 @@ def main():
     for nm, title, desc in (("theme", "THEME", "Light or dark. Discover and Manage change at once; these other pages after a restart."),
                             ("beta", "BETA PLUGINS", "Show beta releases in Discover. Plugins you have installed always show."),
                             ("bgsrv", "BACKGROUND SERVER", "Serve the plugin list on your network (port 8790) whenever MPC is on."),
-                            ("cache", "IMAGE CACHE", "MPC's skin cache fills up and then skins draw black. Clearing restarts MPC (APPLY).")):
+                            ("cache", "IMAGE CACHE", "MPC's skin cache fills up and then skins draw black. Clearing restarts MPC (APPLY)."),
+                            ("about", "ABOUT", "Version, this MPC, credits and licences.")):
         svg("set_row_%s.svg" % nm, 1232, 72, '<rect x="0.5" y="0.5" width="1231" height="71" rx="8" fill="%s" stroke="%s"/>' % (PANEL, LINE)
             + text(28, 30, title, 26, INK, 700, spacing=1) + text(28, 58, desc, 21, DIM, 600))
     svg("set_get.svg", 150, 46, '<rect x="1" y="1" width="148" height="44" rx="8" fill="%s" stroke="%s" stroke-width="2"/>' % (PANEL, AMBER)
@@ -130,7 +131,10 @@ def main():
         + text(75, 30, "CLEAR", 17, INK, 700, anchor="middle", spacing=1.5))
     svg("set_btn.svg", 150, 46, '<rect x="1" y="1" width="148" height="44" rx="8" fill="%s" stroke="%s" stroke-width="2"/>' % (PANEL, DIM)
         + text(75, 30, "CHANGE", 17, INK, 700, anchor="middle", spacing=1.5))
-    # the ABOUT tab: header, footer and four cards; the version, the installed copy and this MPC are live readouts, the credits are drawn in
+    for nm, lab in (("set_open", "OPEN"), ("about_back", "BACK")):
+        svg("%s.svg" % nm, 150, 46, '<rect x="1" y="1" width="148" height="44" rx="8" fill="%s" stroke="%s" stroke-width="2"/>' % (PANEL, DIM)
+            + text(75, 30, lab, 17, INK, 700, anchor="middle", spacing=1.5))
+    # the ABOUT page: header, footer and four cards; the version, the installed copy and this MPC are live readouts, the credits are drawn in
     svg("about_bg.svg", 1280, 628,
         '<rect width="1280" height="628" fill="%s"/>' % BG
         + '<rect width="1280" height="60" fill="%s"/><rect y="60" width="1280" height="1" fill="%s"/>' % (PANEL, LINE)

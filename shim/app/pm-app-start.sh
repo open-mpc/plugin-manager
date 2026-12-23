@@ -14,6 +14,8 @@
 #      unit on Gen2, a persistent one on Gen1 and Force: the app wins, one daemon only, as both use port 8790 and the
 #      same work folder) and start this one in its own unit
 D=$(cd "$(dirname "$0")" && pwd)
+# "pm-app-start.sh skin": only lay the skin again (the daemon calls it when the theme is switched, and keeps running)
+ONLY_SKIN=''; [ "${1:-}" = skin ] && ONLY_SKIN=1
 ST=${PM_STATE:-/data/mpc-addins/pm-shim}
 R=/run/openmpc-pm-app
 U=openmpc-pm-app
@@ -38,7 +40,7 @@ if [ ! -f "$R/skin.ok" ] || [ "$D/pm-skin.tar" -nt "$R/skin.ok" ]; then fresh=1;
 if [ -d "$S.dark" ] && [ "$(cat "$S/.theme" 2>/dev/null || echo light)" != "$theme" ]; then fresh=1; rm -f "$R/thumbs.misfit"; misfit=''; fi
 [ -n "$want" ] && [ "$want" != "$have" ] && [ "$want" != "$misfit" ] && fresh=1
 if [ $fresh = 1 ]; then
-    systemctl stop "$U" 2>/dev/null   # it reads the skin's id list and table once, at its start
+    [ -n "$ONLY_SKIN" ] || systemctl stop "$U" 2>/dev/null   # it reads the skin's id list and table once, at its start
     rm -rf "$S" "$S.dark" "$R/skin.ok" "$R/thumbs.new"
     unpack && touch "$R/skin.ok" || { log "could not unpack the skin"; exit 1; }
     if [ -n "$want" ] && [ -d "$P" ]; then
@@ -53,6 +55,8 @@ if [ $fresh = 1 ]; then
         fi
     fi
 fi
+
+[ -z "$ONLY_SKIN" ] || exit 0
 
 pid=$(systemctl show -p MainPID --value "$U" 2>/dev/null)
 if [ -n "$pid" ] && [ "$pid" != 0 ] && [ "$(readlink "/proc/$pid/exe")" = "$BIN" ]; then

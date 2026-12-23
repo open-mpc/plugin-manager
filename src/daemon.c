@@ -172,8 +172,8 @@ static int n_touch(int ev, int x, int y) {
 }
 static int n_tap(int x, int y) {
     if (P.tabbar && y >= N_Hc) {   /* the tab bar is the page's */
-        int t = x / TAB_W;
-        if (t < 0 || t >= P.ntabs || t >= 6 || t == P.tab) return 0;
+        int t = tab_of_slot(x / TAB_W);
+        if (t < 0 || t == P.tab) return 0;
         P.tab = t;
         announce_tab();
         return 1;

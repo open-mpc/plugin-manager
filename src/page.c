@@ -306,8 +306,11 @@ static void blit_item(uint8_t *fb, int W, int H, const pcomp_t *c, const pimage_
 
 /* Load the page table (vst/gen_page.py's openmpc_page.txt), the skin images from img_dir and the fonts from font_dir.
  * 0 on success. */
+static char PL_table[700], PL_fonts[700];   /* what page_load was given, to load again */
 static int page_load(const char *table, const char *img_dir, const char *font_dir, page_engine_t eng) {
     char path[700];
+    if (table != PL_table) snprintf(PL_table, sizeof PL_table, "%s", table);
+    if (font_dir != PL_fonts) snprintf(PL_fonts, sizeof PL_fonts, "%s", font_dir);
     snprintf(P.dir, sizeof P.dir, "%s", img_dir);
     P.eng = eng;
     snprintf(path, sizeof path, "%s/TitilliumWeb-SemiBold.ttf", font_dir);
@@ -412,6 +415,20 @@ static int page_load(const char *table, const char *img_dir, const char *font_di
 }
 
 /* Read every parameter the page uses: its option index and its text, as the wrapper would show them. */
+/* the skin was laid again with the other theme (manager.c do_theme): the table (its text colours) and the pictures are read afresh, the tab
+ * stays. The small arrays of the old table are left behind (a theme is switched by hand, rarely); the pictures and fonts are freed. */
+static void page_reload(void) {
+    char dir[512];
+    snprintf(dir, sizeof dir, "%s", P.dir);
+    page_engine_t eng = P.eng;
+    int tab = P.tab;
+    for (int i = 0; i < P.nimgs; i++) { free(P.imgs[i].rgba); free((void *)P.imgs[i].name); }
+    free(P.imgs); free(P.fontdata[0]); free(P.fontdata[1]);
+    memset(&P, 0, sizeof P);
+    if (page_load(PL_table, dir, PL_fonts, eng)) fprintf(stderr, "page: the skin could not be read again\n");
+    else P.tab = tab;
+}
+
 static uint64_t read_state(void) {
     uint64_t h = 1469598103934665603ull;
     for (int i = 0; i < P.nparams; i++) {
@@ -588,8 +605,14 @@ static void draw_text(uint8_t *fb, int W, int H, const pitem_t *it, int ox, int 
 
 /* Draw the page into fb (W x H, RGB); the page is drawn at its own size from the top left, the rest left black. */
 #define TABBAR_H 62    /* MPC's tab strip: 62 px along the bottom of the screen */
-#define TAB_W 182      /* seven slots across 1280: the skin's six tabs and EXIT */
-#define EXIT_X (6 * TAB_W)
+#define TAB_W 213      /* six slots across 1280: five tabs and EXIT (ABOUT is a page under SETTINGS) */
+#define EXIT_X (5 * TAB_W)
+static int tab_hidden(int t) { return !strcmp(P.tabname[t], "ABOUT"); }
+static int tab_named(const char *name) { for (int t = 0; t < P.ntabs; t++) if (!strcmp(P.tabname[t], name)) return t; return -1; }
+static int tab_of_slot(int slot) {   /* the tab in the bar's slot, -1 none */
+    for (int t = 0; t < P.ntabs; t++) if (!tab_hidden(t) && !slot--) return t;
+    return -1;
+}
 
 static void fill_rect(uint8_t *fb, int W, int H, int x0, int y0, int x1, int y1, uint32_t rgb) {
     for (int y = y0 < 0 ? 0 : y0; y < y1 && y < H; y++)
@@ -602,12 +625,15 @@ static void fill_rect(uint8_t *fb, int W, int H, int x0, int y0, int x1, int y1,
 /* The skin's tabs along the bottom, as MPC draws a plugin's: a bar over each (lit over the one shown), its name below. */
 static void draw_tabbar(uint8_t *fb, int W, int H, int y0) {
     fill_rect(fb, W, H, 0, y0, W, H, 0x000000);
-    for (int t = 0; t < P.ntabs && t < 6; t++) {
-        int cx = TAB_W * t + TAB_W / 2;
-        fill_rect(fb, W, H, cx - 90, y0 + 1, cx + 90, y0 + 7, t == P.tab ? 0xe8304a : 0x2c2c2c);
+    int lit = tab_hidden(P.tab) ? tab_named("SETTINGS") : P.tab;
+    for (int slot = 0; slot < 5; slot++) {
+        int t = tab_of_slot(slot);
+        if (t < 0) break;
+        int cx = TAB_W * slot + TAB_W / 2;
+        fill_rect(fb, W, H, cx - 90, y0 + 1, cx + 90, y0 + 7, t == lit ? 0xe8304a : 0x2c2c2c);
         pitem_t it = {0};
         it.type = IT_LABEL;
-        it.x = TAB_W * t; it.y = 8; it.w = TAB_W; it.h = TABBAR_H - 8;
+        it.x = TAB_W * slot; it.y = 8; it.w = TAB_W; it.h = TABBAR_H - 8;
         it.height = 29; it.colour = 0xffffffff; it.just = 1;   /* MPC's tab labels: about 15 px capitals */
         char name[24];
         snprintf(name, sizeof name, "%s", P.tabname[t]);
@@ -676,8 +702,8 @@ static void announce_tab(void) {
 static int page_tap(int x, int y) {
     if (!P.ok) return 0;
     if (P.tabbar && y >= P.h + P.dh) {   /* the tab bar */
-        int t = x / TAB_W;
-        if (t < 0 || t >= P.ntabs || t >= 6 || t == P.tab) return 0;
+        int t = tab_of_slot(x / TAB_W);
+        if (t < 0 || t == P.tab) return 0;
         P.tab = t;
         announce_tab();
         return 1;
@@ -689,6 +715,12 @@ static int page_tap(int x, int y) {
         if (!c->tap || c->param < 0 || x < c->x || y < cy || x >= c->x + c->w || y >= cy + stretch(c, c->h) || !comp_shown(c)) continue;
         pparam_t *p = param_of(c->param);
         if (!p) return 0;
+        if (!strncmp(p->key, "nav_", 4)) {   /* the page's own: ABOUT and back, not a setting of the engine */
+            int t = tab_named(!strcmp(p->key, "nav_about") ? "ABOUT" : "SETTINGS");
+            if (t < 0) return 0;
+            P.tab = t;
+            return 1;
+        }
         char v[16];
         if (p->kind == PK_MOMENTARY) {
             P.eng.set(P.eng.inst, p->key, "1");
@@ -793,7 +825,7 @@ __attribute__((unused)) static void *page_thread(void *arg) {
     snprintf(a.sun_path, sizeof a.sun_path, "%s", sock_path);
     unlink(sock_path);
     if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof a) != 0) return NULL;
-    int W = P.w, H = P.h, shown = 0, dirty = 1;
+    int W = P.w, H = P.h, shown = 0, dirty = 1, skin_gen = 0;
     uint8_t *fb = malloc((size_t)1280 * 800 * 3);
     if (!fb) return NULL;
     uint64_t last = 0;
@@ -820,6 +852,8 @@ __attribute__((unused)) static void *page_thread(void *arg) {
                 } else if (sscanf(buf, "up %d %d", &x, &y) == 2) { if ((native_drawn && page_native && page_native->tap(x, y)) || (!native_drawn && page_tap(x, y))) dirty = 1; }
             }
         }
+        char gen[16];
+        if (P.eng.get && P.eng.get(P.eng.inst, "skin_gen", gen, sizeof gen) > 0 && atoi(gen) != skin_gen) { skin_gen = atoi(gen); page_reload(); dirty = 1; }
         if (!shown && !dirty) continue;
         /* the engine changes on its own (downloads, the catalog): redraw when what the page shows changed */
         uint64_t h = read_state();

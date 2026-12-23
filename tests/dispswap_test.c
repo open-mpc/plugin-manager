@@ -87,7 +87,7 @@ int main(void) {
         CHECK(ds_route(&back, 0, 1, 1210, 770) == 2, "lifted on EXIT: leave");
         CHECK(ds_route(&back, 1, 0, 1200, 770) == 1 && ds_route(&back, 0, 1, 300, 300) == 1, "slid off EXIT before lifting: no leave, and not sent to the page");
         CHECK(ds_route(&back, 1, 0, 300, 300) == 0, "the next touch is the page's again");
-        CHECK(pm_in_back(1092, 738) && pm_in_back(1279, 799) && !pm_in_back(1091, 770) && !pm_in_back(1200, 737), "EXIT is the last slot of the tab bar");
+        CHECK(pm_in_back(1065, 738) && pm_in_back(1279, 799) && !pm_in_back(1064, 770) && !pm_in_back(1200, 737), "EXIT is the last slot of the tab bar");
     }
     printf(fails ? "dispswap_test: %d FAILED\n" : "dispswap_test OK\n", fails);
     return fails != 0;

@@ -142,7 +142,7 @@ typedef struct {
     char dir[256];        /* unpacked package (install.sh / uninstall.sh), set while preparing */
 } pkg_t;
 enum { Q_INSTALL = 1, Q_REMOVE = 2, Q_REGISTER = 3 };
-enum { J_NONE, J_REFRESH, J_PREPARE, J_LAUNCH, J_PATCH, J_PAPPLY, J_TOOL };
+enum { J_NONE, J_REFRESH, J_PREPARE, J_LAUNCH, J_PATCH, J_PAPPLY, J_TOOL, J_THEME };
 
 typedef struct device device_t;
 typedef struct {   /* PATCHES: one entry of patches.json (a change to MPC itself, run from a script) and what its `status` said */
@@ -175,6 +175,7 @@ typedef struct {
     char tap_key[32];             /* the button of that press */
     long long kb_t;               /* ms of the last accepted keyboard key (monotonic) */
     char kb_key[16];              /* that key */
+    int skin_gen;    /* the app: counts each time its skin is laid again (a theme switched); the page reads it and reloads */
     int theme_app;   /* this engine is the Plugin Manager app's daemon: its skins are the runtime copies pm-app-start.sh unpacks, beside PM_PAGE_SKIN */
     int theme, theme_applied, theme_can;   /* 0 dark, 1 light: the one wanted, the one in `Plugin Skins` at MPC's start, and whether the folder holds both skins */
     char own[300];                /* this plugin's own folder (its skins live there) */
@@ -2243,7 +2244,7 @@ static void cfg_base_guess(char *out, size_t n) {
     }
 }
 
-static int theme_dirty(const mgr_t *m) { return m->theme_can && m->theme != m->theme_applied; }
+static int theme_dirty(const mgr_t *m) { return m->theme_can && !m->theme_app && m->theme != m->theme_applied; }   /* the app switches at once (do_theme) */
 
 /* One line to <path>: tmp, then rename, and only a tmp that was written whole. On a full drive the old file is kept (an empty one, renamed
  * over it, read back as "Internal": the drive pick would not stick, plugin-manager #75). 0 when saved. */
@@ -3248,6 +3249,7 @@ static void load_closed(mgr_t *m, const char *catalog_url, list_t *l) {
     l->n = n;
 }
 
+static void do_theme(mgr_t *m);   /* below: the app lays its skin again */
 static void do_refresh(mgr_t *m) {
 #ifdef FS_ANY
     if (getenv("PM_REFRESH_MS")) usleep(atoi(getenv("PM_REFRESH_MS")) * 1000);   /* tests: a slow network */
@@ -3291,6 +3293,7 @@ static void do_refresh(mgr_t *m) {
     recover_cut_off(m);
     l.n = add_local(m->dev, tmp, l.n);
     theme_init(m);
+    if (m->theme_app && m->theme_can && m->theme != m->theme_applied && getenv("PM_APP_SERVER")) do_theme(m);
     tp_targets(m);
     if (retire_old_self(m) + repair_vst2_json(m)) probe_device(m->dev);   /* the old folder's entry is gone; repaired folders are listed */
     m->show_beta = cfg_get(m->dev->base, "beta", 1);
@@ -3365,7 +3368,8 @@ static void do_refresh(mgr_t *m) {
     show_patch_result(m);
     int cp = cache_used_pct();
     if (cp >= 85 && !m->dev->problem[0] && m->status_kind != ERR)
-        say_locked(m, WARN, "MPC's image cache is %d%% full: restart the MPC (or reboot) before parts of this screen draw black", cp);
+        say_locked(m, WARN, getenv("PM_APP_SERVER") ? "MPC's image cache is %d%% full: plugin screens may draw black. SETTINGS can clear it."
+                                                             : "MPC's image cache is %d%% full: restart the MPC (or reboot) before parts of this screen draw black", cp);
     pthread_mutex_unlock(&m->mu);
     free(tmp);
 }
@@ -4106,6 +4110,32 @@ static int tool_too_old(const app_t *t) {   /* the device is known to run an old
     mpc_os(os, sizeof os);
     return os[0] && t->minos[0] && ver_older(os, t->minos);
 }
+/* The app: its daemon draws every page itself, so a theme needs no MPC restart. The choice is written to "<APP_DIR>/theme", the start script
+ * lays the skin again ("skin": the daemon keeps running), and the page reloads when skin_gen moves. */
+static void do_theme(mgr_t *m) {   /* on the worker, without the lock: it runs a shell */
+    char dir[300] = "", cmd[400];
+    FILE *f = fopen(APP_DIR "/app.dir", "r");
+    if (f) { if (!fgets(dir, sizeof dir, f)) dir[0] = 0; fclose(f); }
+    dir[strcspn(dir, "\r\n")] = 0;
+    pthread_mutex_lock(&m->mu);
+    int want = m->theme;
+    pthread_mutex_unlock(&m->mu);
+    int rc = -1;
+    if (dir[0] == '/' && safe(dir)) {
+        if ((f = fopen(APP_DIR "/theme", "w"))) { fprintf(f, "%s\n", want ? "light" : "dark"); fclose(f); }
+        snprintf(cmd, sizeof cmd, "sh '%s/pm-app-start.sh' skin", dir);
+        rc = sh(cmd);
+    }
+    const char *ps = getenv("PM_PAGE_SKIN");
+    int got = ps ? theme_read(ps, ".theme", 1) : want;
+    pthread_mutex_lock(&m->mu);
+    m->theme_applied = got;
+    m->skin_gen++;
+    m->rev++;
+    if (got != want) say_locked(m, ERR, "The theme could not be switched on every page (exit %d).", rc);
+    pthread_mutex_unlock(&m->mu);
+}
+
 static void do_tool(mgr_t *m) {
     pthread_mutex_lock(&m->mu);
     int a = m->tool_a, op = m->tool_op, ctl = m->tool_ctl;
@@ -4247,6 +4277,7 @@ static void *worker(void *ud) {
         else if (job == J_PATCH) do_patch(m);
         else if (job == J_PAPPLY) do_papply(m);
         else if (job == J_TOOL) do_tool(m);
+        else if (job == J_THEME) do_theme(m);
         pthread_mutex_lock(&m->mu);
         m->busy = 0;
         if (m->prepq && !m->job) {   /* the APPLY that came in during the refresh */
@@ -5356,10 +5387,11 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         if (strcmp(key + 2, m->kb_key)) { snprintf(m->kb_key, sizeof m->kb_key, "%s", key + 2); repeated(&m->kb_t, 0); }
     }
     if (m->confirm && !m->reprompt && (!m->ready || busy)) m->confirm = 0;   /* nothing left to restart for */
-    if (v >= 0.5 && !strcmp(key, "theme_btn") && m->theme_can && !m->confirm && !busy) {   /* the next apply carries it */
+    if (v >= 0.5 && !strcmp(key, "theme_btn") && m->theme_can && !m->confirm && !busy) {   /* the next apply carries it; the app: at once */
         if (repeated(&m->theme_t, 700)) { pthread_mutex_unlock(&m->mu); return; }
         m->theme = !m->theme;
         theme_save(m);
+        if (m->theme_app) { post(m, J_THEME); m->rev++; pthread_mutex_unlock(&m->mu); return; }
         m->ready = 0;   /* a prepared apply.sh does not have the swap (or still has it): prepare again */
         pthread_mutex_unlock(&m->mu);
         return;
@@ -5928,6 +5960,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     int d = detail_of(m);
     if (d < 0) m->detail[0] = 0;   /* gone from the catalog on a refresh */
     if (!strcmp(key, "display_rev")) snprintf(b, n, "%u", m->rev);
+    else if (!strcmp(key, "skin_gen")) snprintf(b, n, "%d", m->skin_gen);
     else if (!strcmp(key, "wsel")) snprintf(b, n, "%d", !nv ? m->wsel_idle : m->wsel_on && m->wsel < nv ? 2 * m->wsel + m->wsel_half : 0);   /* the clamped value, in half cards: the host nudges from it */
     else if (!strcmp(key, "qpage")) snprintf(b, n, "%d", !nv ? m->qpage_idle : 2 * m->page + m->qpage_half);
     else if (!strcmp(key, "wsel_open")) snprintf(b, n, "0");

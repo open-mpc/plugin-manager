@@ -63,7 +63,7 @@ static inline void pm_to_page(int rot, int bw, int bh, int bx, int by, int *x, i
 
 /* The EXIT button at the free end of the tab bar (screen.c, and the display-swap shim draw and test the same one). */
 /* EXIT is the tab bar's last slot, drawn by the page (src/page.c draw_tabbar): a touch that starts on it is the host's */
-#define PM_BACK_X 1092
+#define PM_BACK_X 1065
 #define PM_BACK_Y 738
 static inline int pm_in_back(int x, int y) { return x >= PM_BACK_X && y >= PM_BACK_Y; }
 

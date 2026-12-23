@@ -301,9 +301,9 @@ int main(int argc, char **argv) {
   if (argc > 1 && (!strcmp(argv[1], "apptheme") || !strcmp(argv[1], "themeshow2"))) {   /* the app's daemon (PM_PAGE_SKIN): the theme switch */
     printf("APPTHEME can=%s now=%s\n", get("theme_can"), get("set_theme_txt"));
     if (!strcmp(argv[1], "apptheme")) {
-      press("theme_btn"); press("apply"); wait_for("apply_state", "3");
-      printf("APPTHEME ready=%s\n", get("apply_state"));
-      press("apply"); sleep(2);
+      press("theme_btn");   /* at once: no APPLY, no restart */
+      wait_for("skin_gen", "1");
+      printf("APPTHEME gen=%s now=%s apply=%s\n", get("skin_gen"), get("set_theme_txt"), get("apply_state"));
     }
     e->destroy(m); return 0;
   }
