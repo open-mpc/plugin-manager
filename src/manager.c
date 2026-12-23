@@ -160,6 +160,7 @@ typedef struct {
     pthread_cond_t cv;
     int quit, job, busy, ready;   /* ready: a prepared apply.sh waits for the second APPLY press */
     int prepq;                    /* APPLY was pressed while the catalog was being refreshed: prepare when that ends */
+    int refq;                     /* REFRESH was asked for during a refresh (which may have fetched already): refresh once more when it ends */
     pkg_t pkg[MAXPKG];
     int npkg, page, sel, menu;    /* sel, menu: pkg indexes (-1 none); menu = the card showing Reinstall/Remove */
     char detail[48];              /* the plugin in the detail view (its id: pkg indexes change on a refresh), "" the list */
@@ -4299,6 +4300,8 @@ static void *worker(void *ud) {
             m->prepq = 0;
             if (!m->ready && can_apply(m)) m->job = J_PREPARE;
         }
+        if (m->refq && !m->job && !m->ready) m->job = J_REFRESH;
+        if (m->job) m->refq = 0;
         m->rev++;
     }
     pthread_mutex_unlock(&m->mu);
@@ -4975,7 +4978,10 @@ static void mgr_destroy(void *inst) {
 }
 
 static void post(mgr_t *m, int job) {   /* called with mu held */
-    if (m->busy || m->job) return;
+    if (m->busy || m->job) {
+        if (job == J_REFRESH && m->busy == J_REFRESH) m->refq = 1;
+        return;
+    }
     m->job = job;
     pthread_cond_signal(&m->cv);
 }
@@ -4987,6 +4993,7 @@ static int post_prepare(mgr_t *m) {
     if (m->job == J_PREPARE || m->busy == J_PREPARE) return 1;
     if (m->busy != J_REFRESH && m->job != J_REFRESH) return 0;
     m->prepq = 1;
+    m->refq = 0;   /* the APPLY comes first */
     logf_("apply: pressed during a refresh, preparing when it ends");
     return 1;
 }
@@ -6335,6 +6342,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
         int addins = 0;
         for (int i = 0; i < m->npkg; i++) addins += is_addin(&m->pkg[i]) && m->pkg[i].url[0];
         snprintf(b, n, "%s", m->kindf == 6 ? "No controller scripts listed yet" : m->kindf == 5 ? "No MPC apps listed yet" : !m->online ? "Offline, and no zips in local-plugins yet"
+                             : m->q[0] && m->tab ? "Nothing installed matches the search"
                              : m->tab == 2 ? "Everything is up to date" : m->srcf == 2 && m->tab == 0 ? "No closed-source plugins to install here"
                              : m->tab == 1 ? "No catalog plugins installed yet"
                              : m->kindf == 3 && !addins ? "No addins in the catalog yet" : "Everything here is already installed");

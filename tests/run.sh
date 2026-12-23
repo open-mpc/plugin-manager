@@ -1083,6 +1083,9 @@ for how in "" screen; do
   PM_REFRESH_MS=3000 /tmp/drive_addins applyrefresh $how > /tmp/applyrefresh.out 2>&1 || true
   grep -qF "APPLYREFRESH state=3" /tmp/applyrefresh.out || { tail -n 4 /tmp/applyrefresh.out | cut -c1-300; echo "FAIL: APPLY during a refresh was lost ($how)"; exit 1; }
 done
+echo "-- REFRESH during a slow refresh: a second one follows"
+PM_REFRESH_MS=3000 /tmp/drive_addins refreshtwice > /tmp/refreshtwice.out 2>&1 || true
+grep -qF "\"busy\":1," /tmp/refreshtwice.out || { tail -n 4 /tmp/refreshtwice.out | cut -c1-300; echo "FAIL: REFRESH during a refresh was dropped"; exit 1; }
 echo "web OK"
 fi # web
 if want splash; then

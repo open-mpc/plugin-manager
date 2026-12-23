@@ -253,6 +253,16 @@ int main(int argc, char **argv) {
     printf("APPLYREFRESH state=%s\n", get("apply_state"));
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "refreshtwice")) {   /* REFRESH while a slow refresh runs: not dropped, a second one follows */
+    wait_for("apply_state", "0");
+    sleep(5);                                                          /* the first load is over */
+    http("POST", "/api/refresh", "X-PM: 1\r\n");
+    usleep(300 * 1000);
+    http("POST", "/api/refresh", "X-PM: 1\r\n");
+    sleep(4);                                                          /* the first (3 s) is over, the second is at work */
+    http_get("/api/state");
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "addinroom")) {   /* #99: a new addin that does not fit on /data is refused at the tap, and an installer's refusal is shown in one short line */
     setenv("PM_ADDINS_FREE_MB", "1", 1);
     set("kind", "3"); press("r1_act");

@@ -644,7 +644,8 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         ui_noclip(u);
         nat_clamp_hits(n, hit0, 0, u->W, ctop, ctop + vh);
         nat_ends(u, n, ctop, vh, sy);
-        if (v->nrow == 0) ui_text(u, 24, y + 40, 28, 0, C_DIM, v->manage == 2 ? "Everything is up to date" : v->manage ? "No catalog plugins installed yet"
+        if (v->nrow == 0) ui_text(u, 24, y + 40, 28, 0, C_DIM, v->manage && (v->query[0] || v->kind || v->srcf || v->azf || v->style[0] || v->tag[0])
+                                  ? "Nothing installed matches: clear the search or filters" : v->manage == 2 ? "Everything is up to date" : v->manage ? "No catalog plugins installed yet"
                                   : v->kind == 5 ? "No MPC apps listed yet" : "Nothing here: try another style or clear the filter", 1000, 0);
     }
     nat_footer(u, n, v, Hc, 1);
