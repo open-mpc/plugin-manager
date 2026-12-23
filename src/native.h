@@ -383,10 +383,13 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     nat_right = v->manage ? 1256 : 1184;
     ui_fill(u, 0, 0, u->W, Hc, C_BG);
     int y = 12;
-    /* the top row: the shelves or MANAGE's switch, the search, grid or list, refresh */
-    int x = 24;
+    /* the top row: whose this is, the shelves button, the search, grid or list, refresh */
+    ui_rrect(u, 26, y + 20, 12, 12, 6, C_ACCENT, 0);
+    ui_text(u, 48, y + 3, 20, 1, C_MUTED, "OPEN MPC", 0, 0);
+    ui_text(u, 48, y + 25, 23, 1, C_INK, "PLUGIN MANAGER", 0, 0);
+    int x = 258;
     if (v->manage) {   /* its switch: the two pads under this row */
-    } else if (!v->home) { nat_button(u, n, x, y, 170, 52, "SHELVES", C_LINE, C_INK, 1, "home_show", "1", 1); x += 182; }
+    } else if (!v->home) { nat_button(u, n, x, y, 140, 52, "SHELVES", C_LINE, C_INK, 1, "home_show", "1", 1); x += 152; }
     int rx = 1256 - 170;
     nat_button(u, n, rx, y, 170, 52, "REFRESH", C_LINE, C_INK, 1, "refresh", "1", 1);   /* read the catalog and the drive again */
     if (!v->home) {

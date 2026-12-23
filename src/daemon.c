@@ -212,6 +212,7 @@ static int n_touch(int ev, int x, int y) {
     return 1;
 }
 static int n_tap(int x, int y) {
+    if (N_moved) { N_moved = 0; N_reg = 0; return 1; }   /* the finger scrolled: that was no tap, on the tab bar either */
     if (P.tabbar && y >= N_Hc) {   /* the tab bar is the page's */
         int t = tab_of_slot(x / TAB_W);
         if (t < 0 || t == P.tab) return 0;
@@ -219,7 +220,6 @@ static int n_tap(int x, int y) {
         announce_tab();
         return 1;
     }
-    if (N_moved) { N_moved = 0; N_reg = 0; return 1; }   /* the finger scrolled: that was no tap */
     const nhit_t *h = nat_at(&N_nat, x, y);
     if (!h || !h->key[0]) return 0;
     if (!strncmp(h->key, "scroll_", 7)) {   /* the buttons at the right edge: a page is the view less one row, so one row carries over */
