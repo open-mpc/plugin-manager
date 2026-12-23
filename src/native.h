@@ -584,4 +584,102 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     }
     nat_footer(u, n, v, Hc, 1);
 }
+/* ---- SETTINGS, LOCATIONS, PATCHES and ABOUT ---- */
+
+static void nat_card(ui_t *u, int y, int h) {
+    ui_rrect(u, 24, y, 1232, h, 10, C_PANEL, 0);
+    ui_rrect(u, 24, y, 1232, h, 10, C_EDGE, 2);
+}
+/* a settings row: its name and what it does, the value, one button */
+static void nat_setting(ui_t *u, native_t *n, int y, const char *title, const char *desc, const char *value, const char *button, const char *key) {
+    nat_card(u, y, 88);
+    ui_text(u, 48, y + 14, 28, 1, C_INK, title, 420, 0);
+    ui_text(u, 48, y + 52, 21, 0, C_MUTED, desc, 820, 0);
+    if (value) ui_text(u, 700, y + 30, 23, 1, C_INK, value, 340, 2);
+    nat_button(u, n, 1070, y + 18, 170, 52, button, C_MUTED, C_INK, 1, key, "1", 1);
+}
+/* page arrows at the right of a sheet's heading */
+static void nat_pager(ui_t *u, native_t *n, int pages, const char *page, const char *prev, const char *next) {
+    if (!pages) return;
+    nat_button(u, n, 1256 - 84, 12, 84, 52, ">", C_LINE, C_INK, 1, next, "1", 1);
+    ui_text(u, 1256 - 84 - 110, 26, 23, 1, C_INK, page, 100, 1);
+    nat_button(u, n, 1256 - 84 - 110 - 94, 12, 84, 52, "<", C_LINE, C_INK, 1, prev, "1", 1);
+}
+
+static void native_draw_sheet(ui_t *u, native_t *n, const nview_t *v, const nsheet_t *s, int Hc) {
+    nat_light = v->light;
+    n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; n->shelf_y0[0] = n->shelf_y0[1] = 0;
+    ui_fill(u, 0, 0, u->W, Hc, C_BG);
+    static const char *head[5] = { "", "Settings", "Install locations", "Patches to MPC", "About" };
+    int y = 82;
+    ui_text(u, 24, 20, 34, 1, C_INK, head[s->kind], 700, 0);
+    if (s->kind == SHEET_SETTINGS) {
+        if (s->theme_can) { nat_setting(u, n, y, "Theme", "Light or dark, on every page at once.", s->theme, "CHANGE", "theme_btn"); y += 96; }
+        nat_setting(u, n, y, "Beta plugins", "Show beta releases in Discover. Plugins you have installed always show.", s->beta, "CHANGE", "set_beta_btn"); y += 96;
+        nat_setting(u, n, y, "Background server", "Serve the plugin list on your network whenever MPC is on.", s->server, "CHANGE", "set_bgsrv_btn");
+        if (s->url[0]) ui_text(u, 370, y + 19, 23, 1, C_MUTED, s->url, 420, 0);
+        y += 96;
+        nat_setting(u, n, y, "Image cache", "MPC's skin cache fills up and then plugin screens draw black. Clearing restarts MPC.", s->cache, "CLEAR", "set_cache_btn"); y += 96;
+        nat_setting(u, n, y, "About", "Version, this MPC, credits and licences.", NULL, "OPEN", "nav_about");
+    } else if (s->kind == SHEET_ABOUT) {
+        nat_button(u, n, 1256 - 170, 12, 170, 52, "BACK", C_LINE, C_INK, 1, "nav_settings", "1", 1);
+        const char *lab[3] = { "VERSION", "INSTALLED COPY", "THIS MPC" }, *val[3] = { s->ver, s->inst, s->mpc };
+        for (int i = 0; i < 3; i++, y += 104) {
+            nat_card(u, y, 96);
+            ui_text(u, 48, y + 14, 20, 1, C_DIM, lab[i], 0, 0);
+            ui_text(u, 48, y + 46, 28, 1, C_INK, val[i], 1180, 0);
+        }
+        nat_card(u, y, 128);
+        ui_text(u, 48, y + 14, 20, 1, C_DIM, "CREDITS AND LICENCES", 0, 0);
+        ui_text(u, 48, y + 46, 22, 0, C_MUTED, "Built on poloq's mpc-vst-manager (MIT). Addin support: jacob-sabella. Plugin licences are on each plugin.", 1180, 0);
+        ui_text(u, 48, y + 82, 22, 0, C_MUTED, "github.com/open-mpc/mpc-vst-plugins  -  NOTICE.md lists every licence.", 1180, 0);
+        if (s->net[0]) ui_text(u, 656, 26, 22, 0, C_MUTED, s->net, 400, 2);
+    } else if (s->kind == SHEET_LOCATIONS) {
+        nat_pager(u, n, s->pages, s->page, "loc_prev", "loc_next");
+        nat_button(u, n, s->pages ? 1256 - 84 - 110 - 94 - 190 : 1256 - 170, 12, 170, 52, "RESCAN", C_LINE, C_INK, 1, "loc_rescan", "1", 1);
+        for (int i = 0; i < 4; i++) {
+            const nloc_t *l = &s->loc[i];
+            if (!l->vis) continue;
+            char key[24];
+            nat_card(u, y, 116);
+            ui_text(u, 48, y + 12, 27, 1, C_INK, l->name, 800, 0);
+            ui_text(u, 48, y + 48, 21, 0, C_DIM, l->info, 800, 0);
+            ui_text(u, 48, y + 80, 21, 0, C_MUTED, l->state, 800, 0);
+            int rx = 1232;
+            if (l->ok) {
+                const char *t = l->ok == 1 ? "OK" : l->ok == 3 ? "NEW" : "NOT USABLE";
+                uint32_t c = l->ok == 1 ? C_GREEN : l->ok == 3 ? C_WARN : C_RED;
+                int w = (int)ui_text_w(u, 1, 20, t, NULL);
+                ui_text(u, rx - w, y + 16, 20, 1, c, t, 0, 0);
+                rx -= w + 24;
+            }
+            if (l->def) { int w = (int)ui_text_w(u, 1, 20, "DEFAULT", NULL); ui_text(u, rx - w, y + 16, 20, 1, C_ACCTXT, "DEFAULT", 0, 0); }
+            if (l->bar > 0) { ui_rrect(u, 880, y + 48, 352, 6, 3, C_TRACK, 0); int w = 352 * (l->bar > 20 ? 20 : l->bar) / 20; ui_rrect(u, 880, y + 48, w, 6, 3, C_MUTED, 0); }
+            if (l->canpick) { snprintf(key, sizeof key, "loc%d_pick", i + 1); nat_button(u, n, 1052, y + 64, 180, 44, "MAKE DEFAULT", C_MUTED, C_INK, 1, key, "1", 1); }
+            else if (l->canreg) { snprintf(key, sizeof key, "loc%d_reg", i + 1); nat_button(u, n, 1052, y + 64, 180, 44, l->canreg == 2 ? "QUEUED - CANCEL" : "REGISTER", l->canreg == 2 ? C_ACCENT : C_MUTED, l->canreg == 2 ? C_ACCTXT : C_INK, 1, key, "1", 1); }
+            y += 124;
+        }
+    } else if (s->kind == SHEET_PATCHES) {
+        nat_pager(u, n, s->pages, s->page, "pat_prev", "pat_next");
+        static const char *pill[7] = { "", "NOT CHECKED", "STOCK", "APPLIED", "NOT SUPPORTED", "OTHER DEVICE", "CHECK FAILED" };
+        static const char *act[5] = { "", "APPLY", "UNDO", "CONFIRM APPLY", "CONFIRM UNDO" };
+        for (int i = 0; i < 3; i++) {
+            const npat_t *p = &s->pat[i];
+            if (!p->vis) continue;
+            char key[24];
+            nat_card(u, y, 160);
+            ui_text(u, 48, y + 12, 27, 1, C_INK, p->title, 940, 0);
+            ui_text(u, 48, y + 46, 21, 0, C_MUTED, p->s1, 940, 0);
+            ui_text(u, 48, y + 72, 21, 0, C_MUTED, p->s2, 940, 0);
+            ui_text(u, 48, y + 102, 19, 0, C_DIM, p->meta, 940, 0);
+            ui_text(u, 48, y + 128, 19, 0, C_DIM, p->forw, 940, 0);
+            if (p->pill > 0 && p->pill < 7) ui_text(u, 1016, y + 16, 20, 1, p->pill == 3 ? C_GREEN : p->pill >= 4 ? C_WARN : C_DIM, pill[p->pill], 216, 2);
+            if (p->canchk) { snprintf(key, sizeof key, "pat%d_chk", i + 1); nat_button(u, n, 1012, y + 54, 220, 44, p->canchk == 2 ? "CHECK AGAIN" : "CHECK", C_MUTED, C_INK, 1, key, "1", 1); }
+            if (p->canact > 0 && p->canact < 5) { snprintf(key, sizeof key, "pat%d_act", i + 1); nat_button(u, n, 1012, y + 106, 220, 44, act[p->canact], C_ACCENT, p->canact >= 3 ? 0xffffff : C_ACCTXT, p->canact < 3, key, "1", 1); }
+            y += 168;
+        }
+    }
+    nat_footer(u, n, v, Hc, 0);
+    if ((s->kind == SHEET_LOCATIONS || s->kind == SHEET_PATCHES) && s->foot[0] && Hc - 92 > y) ui_text(u, 24, Hc - 94, 19, 0, C_DIM, s->foot, 1232, 0);
+}
 #endif

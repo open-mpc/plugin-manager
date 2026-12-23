@@ -24,6 +24,17 @@ typedef struct {
     int tested_ok, closed, wnk;
     int ntags; char tag[8][40];
 } ndet_t;
+/* SETTINGS, LOCATIONS, PATCHES and ABOUT: the engine's own strings and option numbers, as the skin pages show them */
+enum { SHEET_NONE, SHEET_SETTINGS, SHEET_LOCATIONS, SHEET_PATCHES, SHEET_ABOUT };
+typedef struct { int vis, bar, canpick, canreg, ok, def; char name[96], info[200], state[200]; } nloc_t;   /* ok: 1 usable, 2 not, 3 new */
+typedef struct { int vis, pill, canchk, canact; char title[96], s1[200], s2[200], meta[200], forw[200]; } npat_t;
+typedef struct {
+    int kind;
+    nloc_t loc[4]; npat_t pat[3];
+    char foot[200], page[16]; int pages;
+    int theme_can; char theme[32], beta[32], server[32], url[80], cache[64];
+    char ver[96], inst[160], mpc[160], net[64];
+} nsheet_t;
 typedef struct {
     int plain;       /* 1: the native screen may draw (no keyboard, menu, details, prompt or busy overlay); 0: the skin page draws */
     int det;         /* 1: a plugin's details are up and the native screen draws them (d); 0: not */
@@ -35,6 +46,7 @@ typedef struct {
     int srcf;        /* 0 all, 1 open source, 2 closed source */
     int azf;         /* the A-Z filter: 0 none, '#' or 'A'..'Z' */
     int light;       /* the light theme */
+    int clear;       /* no keyboard, menu, question or download is up: a sheet may be drawn */
     int kind_n[7];   /* counts per kind (the pads; [0] is all) */
     int sort;        /* 0 last updated, 1 newest, 2 downloads, 3 name (the engine's order) */
     char query[64], style[32], tag[40];

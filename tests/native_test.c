@@ -144,6 +144,33 @@ int main(void) {
         save(&u, "/tmp/native_light.ppm");
         v.light = 0; v.manage = 0; n.list_view = 1; n.sy = 0;
     }
+    /* SETTINGS, LOCATIONS, PATCHES, ABOUT: cards with the engine's strings, each button its skin key */
+    {
+        static nsheet_t s;
+        memset(&v, 0, sizeof v);
+        v.clear = 1; strcpy(v.status, "Ready");
+        memset(&s, 0, sizeof s); s.kind = SHEET_SETTINGS; s.theme_can = 1; strcpy(s.theme, "DARK"); strcpy(s.beta, "SHOWN"); strcpy(s.server, "ON"); strcpy(s.url, "http://192.168.2.217:8790"); strcpy(s.cache, "87% used");
+        native_draw_sheet(&u, &n, &v, &s, 738);
+        save(&u, "/tmp/native_settings.ppm");
+        CHECK(has(&n, "theme_btn", "1") && has(&n, "set_beta_btn", "1") && has(&n, "set_bgsrv_btn", "1") && has(&n, "set_cache_btn", "1") && has(&n, "nav_about", "1") && n.max_y == 0, "settings' five buttons, nothing to scroll");
+        for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 738, "settings %s on the screen", n.hit[i].key);
+        memset(&s, 0, sizeof s); s.kind = SHEET_ABOUT; strcpy(s.ver, "Plugin Manager 3.0.0");
+        native_draw_sheet(&u, &n, &v, &s, 738);
+        CHECK(has(&n, "nav_settings", "1"), "ABOUT has BACK");
+        memset(&s, 0, sizeof s); s.kind = SHEET_LOCATIONS; s.pages = 1; strcpy(s.page, "1 / 2");
+        for (int i = 0; i < 4; i++) { nloc_t *l = &s.loc[i]; l->vis = 1; l->ok = 1 + i % 3; l->bar = 5 * (i + 1); l->canpick = i == 1; l->canreg = i == 2 ? 1 : i == 3 ? 2 : 0; l->def = i == 0; snprintf(l->name, sizeof l->name, "Drive %d  /media/x/Synths", i); strcpy(l->info, "ext4  read-write"); strcpy(l->state, "Ready  12 plugins"); }
+        strcpy(s.foot, "4 Synths folders listed in MPC.settings");
+        native_draw_sheet(&u, &n, &v, &s, 738);
+        save(&u, "/tmp/native_locations.ppm");
+        CHECK(has(&n, "loc2_pick", "1") && has(&n, "loc3_reg", "1") && has(&n, "loc4_reg", "1") && !has(&n, "loc1_pick", NULL) && has(&n, "loc_rescan", "1") && has(&n, "loc_next", "1"), "locations' buttons");
+        for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 738, "locations %s on the screen", n.hit[i].key);
+        memset(&s, 0, sizeof s); s.kind = SHEET_PATCHES;
+        for (int i = 0; i < 3; i++) { npat_t *p = &s.pat[i]; p->vis = 1; p->pill = 2 + i; p->canchk = 1 + i % 2; p->canact = i + 1; snprintf(p->title, sizeof p->title, "Patch %d", i); strcpy(p->s1, "What it does, first line."); strcpy(p->s2, "Second line."); strcpy(p->meta, "by someone"); strcpy(p->forw, "MPC Live III, OS 3.11"); }
+        native_draw_sheet(&u, &n, &v, &s, 738);
+        save(&u, "/tmp/native_patches.ppm");
+        CHECK(has(&n, "pat1_chk", "1") && has(&n, "pat3_act", "1") && !has(&n, "pat_next", NULL), "patches' buttons");
+        for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 738, "patches %s on the screen", n.hit[i].key);
+    }
     /* a plugin's details */
     memset(&v, 0, sizeof v);
     v.det = 1;

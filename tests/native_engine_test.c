@@ -174,6 +174,19 @@ int main(void) {
     mgr_set_param(M, "az_set27", "1"); mgr_set_param(M, "az_set27", "0"); usleep(300000);
     draw(NULL);
     CHECK(!V.azf, "All letters again");
+    /* the sheets read the engine's own strings */
+    {
+        static nsheet_t S;
+        nsheet_fill(M, &S, SHEET_SETTINGS);
+        CHECK(S.beta[0] && S.server[0], "settings: beta '%s', server '%s'", S.beta, S.server);
+        nsheet_fill(M, &S, SHEET_ABOUT);
+        CHECK(S.ver[0] && S.mpc[0], "about: '%s', '%s'", S.ver, S.mpc);
+        nsheet_fill(M, &S, SHEET_LOCATIONS);
+        CHECK(!S.loc[0].vis || S.loc[0].name[0], "locations: %d '%s'", S.loc[0].vis, S.loc[0].name);
+        nsheet_fill(M, &S, SHEET_PATCHES);
+        draw(NULL);
+        CHECK(V.clear, "nothing up that a sheet would cover");
+    }
     mgr_destroy(M);
     printf(bad ? "native_engine_test: %d FAILED\n" : "native_engine_test OK\n", bad);
     return bad != 0;

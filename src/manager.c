@@ -5778,6 +5778,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     int idx[MAXPKG], nv = visible(m, idx);
     int al = apps_list(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     v->rev = m->rev;
+    v->clear = m->loaded && !m->kb && !m->menu_open && !m->confirm && !m->cwarn[0] && !busy;
     v->plain = m->loaded && m->tab >= 0 && m->tab <= 2 && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
     int di = detail_of(m);
     v->det = m->loaded && m->tab >= 0 && m->tab <= 2 && di >= 0 && !m->kb && !m->menu_open && (m->menu < 0 || m->menu == di) && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
@@ -5937,6 +5938,55 @@ static void nview_fill(mgr_t *m, nview_t *v) {
             if (!strcmp(dst, " ")) dst[0] = 0;   /* the skin page's "blank" */
         }
         if (mgr_get_param(m, "d_cpuk", tmp, sizeof tmp) >= 0) d->cpuk = atoi(tmp);
+    }
+}
+
+/* The sheet's values, asked with the keys the skin page shows them by (each takes the engine's lock itself). */
+static void nsheet_get(mgr_t *m, const char *key, char *out, size_t n) {
+    if (mgr_get_param(m, key, out, (int)n) < 0) out[0] = 0;
+    else if (!strcmp(out, " ")) out[0] = 0;
+}
+static int nsheet_num(mgr_t *m, const char *key) { char b[32]; nsheet_get(m, key, b, sizeof b); return atoi(b); }
+static void nsheet_fill(mgr_t *m, nsheet_t *s, int kind) {
+    char k[24];
+    memset(s, 0, sizeof *s);
+    s->kind = kind;
+    if (kind == SHEET_SETTINGS) {
+        s->theme_can = nsheet_num(m, "theme_can");
+        nsheet_get(m, "set_theme_txt", s->theme, sizeof s->theme);
+        nsheet_get(m, "set_beta_txt", s->beta, sizeof s->beta);
+        nsheet_get(m, "set_bgsrv_txt", s->server, sizeof s->server);
+        nsheet_get(m, "set_web_url", s->url, sizeof s->url);
+        nsheet_get(m, "set_cache_txt", s->cache, sizeof s->cache);
+    } else if (kind == SHEET_ABOUT) {
+        nsheet_get(m, "about_ver", s->ver, sizeof s->ver);
+        nsheet_get(m, "about_inst", s->inst, sizeof s->inst);
+        nsheet_get(m, "about_dev", s->mpc, sizeof s->mpc);
+        nsheet_get(m, "about_net", s->net, sizeof s->net);
+    } else if (kind == SHEET_LOCATIONS) {
+        for (int i = 0; i < 4; i++) {
+            nloc_t *l = &s->loc[i];
+            #define NL(f) (snprintf(k, sizeof k, "loc%d_" f, i + 1), k)
+            l->vis = nsheet_num(m, NL("vis")); l->bar = nsheet_num(m, NL("bar")); l->canpick = nsheet_num(m, NL("canpick"));
+            l->canreg = nsheet_num(m, NL("canreg")); l->ok = nsheet_num(m, NL("ok")); l->def = nsheet_num(m, NL("def"));
+            nsheet_get(m, NL("name"), l->name, sizeof l->name); nsheet_get(m, NL("info"), l->info, sizeof l->info); nsheet_get(m, NL("state"), l->state, sizeof l->state);
+            #undef NL
+        }
+        nsheet_get(m, "loc_foot", s->foot, sizeof s->foot);
+        nsheet_get(m, "loc_page", s->page, sizeof s->page);
+        s->pages = nsheet_num(m, "loc_pages");
+    } else if (kind == SHEET_PATCHES) {
+        for (int i = 0; i < 3; i++) {
+            npat_t *p = &s->pat[i];
+            #define NP(f) (snprintf(k, sizeof k, "pat%d_" f, i + 1), k)
+            p->vis = nsheet_num(m, NP("vis")); p->pill = nsheet_num(m, NP("pill")); p->canchk = nsheet_num(m, NP("canchk")); p->canact = nsheet_num(m, NP("canact"));
+            nsheet_get(m, NP("title"), p->title, sizeof p->title); nsheet_get(m, NP("s1"), p->s1, sizeof p->s1); nsheet_get(m, NP("s2"), p->s2, sizeof p->s2);
+            nsheet_get(m, NP("meta"), p->meta, sizeof p->meta); nsheet_get(m, NP("for"), p->forw, sizeof p->forw);
+            #undef NP
+        }
+        nsheet_get(m, "pat_foot", s->foot, sizeof s->foot);
+        nsheet_get(m, "pat_page", s->page, sizeof s->page);
+        s->pages = nsheet_num(m, "pat_pages");
     }
 }
 

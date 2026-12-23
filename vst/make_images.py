@@ -116,7 +116,7 @@ def main():
         + text(1256, 38, "SETTINGS", 20, MUTED, 700, anchor="end", spacing=2)
         + '<rect y="556" width="1280" height="72" fill="%s"/><rect y="556" width="1280" height="1" fill="%s"/>' % (PANEL, LINE)
         + text(40, 599, "Kept beside MPC.settings. Changes marked \"restart\" apply the next time MPC starts.", 22, DIM, 600))
-    for nm, title, desc in (("theme", "THEME", "Light or dark. Discover and Manage change at once; these other pages after a restart."),
+    for nm, title, desc in (("theme", "THEME", "Light or dark, on every page at once."),
                             ("beta", "BETA PLUGINS", "Show beta releases in Discover. Plugins you have installed always show."),
                             ("bgsrv", "BACKGROUND SERVER", "Serve the plugin list on your network (port 8790) whenever MPC is on."),
                             ("cache", "IMAGE CACHE", "MPC's skin cache fills up and then skins draw black. Clearing restarts MPC (APPLY)."),

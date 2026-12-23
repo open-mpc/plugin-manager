@@ -92,6 +92,7 @@ static void page_start(void *inst) {
 static ui_t N_ui;
 static native_t N_nat;
 static nview_t N_v;
+static nsheet_t N_s;
 static mgr_t *N_m;
 static int N_H, N_Hc;
 static int N_sy, N_sx[2];                  /* the scroll offsets, in pixels */
@@ -115,7 +116,23 @@ static unsigned long long n_signature(const nview_t *v) {
 }
 static int n_clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
 static int n_render(uint8_t *fb, int W, int H) {
-    if (!P.ok || P.tab < 0 || P.tab >= P.ntabs || (strcmp(P.tabname[P.tab], "DISCOVER") && strcmp(P.tabname[P.tab], "MANAGE") && strcmp(P.tabname[P.tab], "PLUGINS"))) return 0;   /* PLUGINS: the name the skins of 2.x give the same tab */
+    if (!P.ok || P.tab < 0 || P.tab >= P.ntabs) return 0;
+    static const char *const sheets[] = { "SETTINGS", "LOCATIONS", "PATCHES", "ABOUT" };   /* SHEET_SETTINGS... in order */
+    for (int i = 0; i < 4; i++) {
+        if (strcmp(P.tabname[P.tab], sheets[i])) continue;
+        nview_fill(N_m, &N_v);
+        if (!N_v.clear) return 0;   /* a question or the keyboard: the skin page draws it */
+        nsheet_fill(N_m, &N_s, i + 1);
+        N_ui.fb = fb; N_ui.W = W; N_ui.H = H;
+        N_H = H;
+        N_Hc = content_h(H);
+        N_sig = 0; N_sy = 0;
+        memset(fb, 0, (size_t)W * H * 3);
+        native_draw_sheet(&N_ui, &N_nat, &N_v, &N_s, N_Hc);
+        if (P.tabbar) draw_tabbar(fb, W, H, N_Hc);
+        return 1;
+    }
+    if ((strcmp(P.tabname[P.tab], "DISCOVER") && strcmp(P.tabname[P.tab], "MANAGE") && strcmp(P.tabname[P.tab], "PLUGINS"))) return 0;   /* PLUGINS: the name the skins of 2.x give the same tab */
     char fr[16];
     int first = N_item > 0 && N_sy > N_nat.hdr_h ? (N_sy - N_nat.hdr_h) / N_item * N_cols : 0;
     snprintf(fr, sizeof fr, "%d", first);
@@ -186,6 +203,12 @@ static int n_tap(int x, int y) {
         if (!strcmp(h->key, "scroll_top")) N_sy = 0;
         else if (!strcmp(h->key, "scroll_end")) N_sy = N_nat.max_y;
         else N_sy = n_clamp(N_sy + (!strcmp(h->key, "scroll_up") ? -page : page), N_nat.max_y);
+        return 1;
+    }
+    if (!strcmp(h->key, "nav_about") || !strcmp(h->key, "nav_settings")) {   /* ABOUT and back: the page's own */
+        int t = tab_named(!strcmp(h->key, "nav_about") ? "ABOUT" : "SETTINGS");
+        if (t < 0) return 0;
+        P.tab = t;
         return 1;
     }
     if (!strncmp(h->key, "view_", 5)) { N_nat.list_view = h->key[5] == 'l'; return 1; }   /* the screen's own: grid or list */
