@@ -16655,6 +16655,18 @@
    "name": "App page note",
    "type": "readout",
    "display": "string"
+  },
+  {
+   "key": "nav_about",
+   "name": "Settings: About",
+   "type": "trigger",
+   "momentary": true
+  },
+  {
+   "key": "nav_settings",
+   "name": "About: back to Settings",
+   "type": "trigger",
+   "momentary": true
   }
  ]
 }
