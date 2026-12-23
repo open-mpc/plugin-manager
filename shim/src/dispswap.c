@@ -388,8 +388,8 @@ __attribute__((visibility("default"))) int ioctl(int fd, unsigned long req, ...)
 }
 /* ---- the data wheel ----
  * MPC reads its control surface with snd_rawmidi_read (the port named "Private", as mpc-addin-remote finds it). While the page is on the
- * screen, the wheel's turns are taken out of what MPC gets (the hidden MPC would change whatever it had selected) and sent to the daemon as
- * "wheel N". Nothing else is touched, and nothing at all while the page is not shown. */
+ * screen, the wheel's turns and presses are taken out of what MPC gets (the hidden MPC would change whatever it had selected) and sent to the daemon as
+ * "wheel N" and "press". Nothing else is touched, and nothing at all while the page is not shown. */
 #include "../../src/pmwheel.h"
 typedef struct { void *h; int surface; pm_wheel_t w; unsigned char q[256 + PM_WHEEL_SPARE]; int qn; } ds_midi_t;
 static ds_midi_t ds_midi[8];
@@ -431,6 +431,26 @@ __attribute__((visibility("default"))) int snd_rawmidi_close(void *h) {   /* a p
     return real ? real(h) : -ENOSYS;
 }
 
+static const pm_model_t *ds_model(void) {
+    static const pm_model_t *md;
+    if (!md) {
+        char b[96] = "";
+        FILE *f = fopen("/proc/device-tree/model", "r");
+        if (f) { if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); }
+        md = pm_model_of(b);
+    }
+    return md;
+}
+static void ds_page(const char *msg) {   /* to the daemon's page, as the touches go */
+    static int s = -1;
+    struct sockaddr_un to;
+    memset(&to, 0, sizeof to);
+    to.sun_family = AF_UNIX;
+    snprintf(to.sun_path, sizeof to.sun_path, "%s/input.sock", D.dir);
+    if (s < 0) s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (s >= 0) ds_say(s, &to, msg);
+}
+
 __attribute__((visibility("default"))) long snd_rawmidi_read(void *h, void *buf, size_t size) {
     if (!real_rawread) real_rawread = (long (*)(void *, void *, size_t))dlsym(RTLD_NEXT, "snd_rawmidi_read");
     if (!real_rawread) return -ENOSYS;
@@ -443,26 +463,20 @@ __attribute__((visibility("default"))) long snd_rawmidi_read(void *h, void *buf,
         long r = real_rawread(h, in, sizeof in);
         if (r <= 0) return r;
         int steps = 0;
+        m->w.model = ds_model();
         m->qn = pm_wheel_filter(&m->w, in, (int)r, m->q, &steps);
         if (m->w.leave) {   /* MENU, MAIN, EDIT ...: MPC gets the press, the Manager leaves the screen (as EXIT does) */
             m->w.leave = 0;
-#if defined(__aarch64__)   /* the notes are the MPC Live III's */
             unlink(D.gate);
             ds_shown = 0;
-            steps = 0;
-#endif
+            steps = m->w.press = 0;
         }
         if (steps) {
-            static int s = -1;
-            struct sockaddr_un to;
-            memset(&to, 0, sizeof to);
-            to.sun_family = AF_UNIX;
-            snprintf(to.sun_path, sizeof to.sun_path, "%s/input.sock", D.dir);
-            if (s < 0) s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
             char msg[24];
             snprintf(msg, sizeof msg, "wheel %d", steps);
-            if (s >= 0) ds_say(s, &to, msg);
+            ds_page(msg);
         }
+        for (; m->w.press > 0; m->w.press--) ds_page("press");
     }
     int give = (size_t)m->qn < size ? m->qn : (int)size;   /* MPC may ask for less than was read: the rest is kept */
     memcpy(buf, m->q, (size_t)give);

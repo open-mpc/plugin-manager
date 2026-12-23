@@ -66,6 +66,7 @@ int main(void) {
     CHECK(!exists(L "/.pm-new-tool-good") && !exists(L "/.pm-old-tool-good"), "no staging folders left");
     /* update: an older marker, a stray file the new folder must not keep */
     system("echo 1.0.0 > " L "/tool-good/.pm-installed; echo old > " L "/tool-good/stray.txt");
+    M->rev++;   /* changed behind the engine: it looks again at the next change */
     CHECK(state(1) == S_UPDATE, "an older version offers UPDATE (%d)", state(1));
     tap(1);
     CHECK(state(1) == S_INSTALLED && !exists(L "/tool-good/stray.txt") && exists(L "/tool-good/launcher.json"), "updated: the folder is the new one");
@@ -78,6 +79,7 @@ int main(void) {
     CHECK(!exists(L "/tool-good") && exists("/tmp/pm-tool-uninstall-ran") && state(1) == S_INSTALL, "removed, its uninstall.sh ran");
     /* a folder put there by hand counts as installed, version unknown */
     system("mkdir -p " L "/tool-good && echo '{}' > " L "/tool-good/launcher.json");
+    M->rev++;
     CHECK(state(1) == S_INSTALLED, "a hand-made folder is INSTALLED (%d)", state(1));
     /* an MPC OS older than the entry needs (min_os 3.11): no button, and the install is refused; a newer or unknown one is fine */
     setenv("PM_MPC_OS", "3.10.1", 1);
@@ -88,6 +90,7 @@ int main(void) {
     status(st, sizeof st);
     CHECK(!exists(L "/tool-good") && strstr(st, "needs MPC OS 3.11"), "the install is refused (%s)", st);
     setenv("PM_MPC_OS", "3.11.0.12", 1);
+    M->rev++;
     CHECK(state(1) == S_INSTALL, "INSTALL on MPC OS 3.11.0.12 (%d)", state(1));
     unsetenv("PM_MPC_OS");
     /* the Controllers shelf: kind 6, its own list, installed into Devices (PM_DEVICES) */
@@ -114,6 +117,47 @@ int main(void) {
     CHECK(!exists(C "/CtlGood") && state(1) == S_INSTALL, "removed");
     mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
     CHECK(M->kindf == 5 && state(1) == S_INSTALL, "the Apps shelf is the Apps shelf again");
+    /* MANAGE: what is installed, launcher apps and controllers too, under their own kind and under All; removed from the row, update or not */
+    system("rm -rf " L "/tool-good " C "/CtlGood"); M->rev++;
+    mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
+    tap(1);
+    mgr_set_param(M, "nv_kind6", "1"); mgr_set_param(M, "nv_kind6", "0");
+    tap(1);
+    CHECK(exists(L "/tool-good/launcher.json") && exists(C "/CtlGood/pad.ini"), "installed again for MANAGE");
+    mgr_set_param(M, "tab", "1");
+    mgr_set_param(M, "nv_kind0", "1"); mgr_set_param(M, "nv_kind0", "0");
+    static nview_t sn;
+    nview_fill(M, &sn);
+    int napps = 0;
+    for (int i = 0; i < sn.nrow; i++) napps += sn.row[i].app;
+    CHECK(sn.manage == 1 && napps == 2 && sn.kind_n[5] == 1 && sn.kind_n[6] == 1 && sn.kind_n[0] >= 2 && sn.installed >= 2, "All lists them: %d rows, kinds %d %d (all %d)", napps, sn.kind_n[5], sn.kind_n[6], sn.kind_n[0]);
+    CHECK(sn.nrow >= 2 && strstr(sn.row[sn.nrow - 2].meta, "Launcher app") && strstr(sn.row[sn.nrow - 1].meta, "Controller"), "each says what it is");
+    mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
+    nview_fill(M, &sn);
+    CHECK(sn.nrow == 1 && !strcmp(sn.row[0].name, "tl-good title") && sn.row[0].state == S_INSTALLED, "Apps: the installed one (%d rows, %s)", sn.nrow, sn.row[0].name);
+    mgr_set_param(M, "tab", "2");
+    nview_fill(M, &sn);
+    CHECK(sn.nrow == 0 && sn.updates == 0, "no update waiting: UPDATES is empty (%d, %d)", sn.nrow, sn.updates);
+    system("echo 1.0.0 > " L "/tool-good/.pm-installed"); M->rev++;
+    nview_fill(M, &sn);
+    CHECK(sn.nrow == 1 && sn.row[0].state == S_UPDATE && sn.updates == 1 && sn.kind_n[5] == 1, "the update is listed and counted (%d rows, %d updates)", sn.nrow, sn.updates);
+    /* its page offers both; the first REMOVE only asks */
+    mgr_set_param(M, "row1_open", "1"); mgr_set_param(M, "row1_open", "0");
+    nview_fill(M, &sn);
+    CHECK(sn.app.n && sn.app.state == S_UPDATE && !strcmp(sn.app.title, "tl-good title"), "its page (%d %d %s)", sn.app.n, sn.app.state, sn.app.title);
+    mgr_set_param(M, "app_back", "1"); mgr_set_param(M, "app_back", "0");
+    /* UPDATE ALL takes it with the plugins */
+    mgr_set_param(M, "update_all", "1"); mgr_set_param(M, "update_all", "0"); settle(); usleep(300000);
+    nview_fill(M, &sn);
+    CHECK(sn.updates == 0 && sn.nrow == 0, "UPDATE ALL updated it (%d)", sn.updates);
+    system("echo 1.0.0 > " L "/tool-good/.pm-installed"); M->rev++;
+    mgr_set_param(M, "row1_remove", "1"); mgr_set_param(M, "row1_remove", "0"); settle(); usleep(300000);
+    CHECK(exists(L "/tool-good/launcher.json"), "the first REMOVE does not remove");
+    mgr_set_param(M, "row1_remove", "1"); mgr_set_param(M, "row1_remove", "0"); settle(); usleep(300000);
+    CHECK(!exists(L "/tool-good"), "removed with an update waiting");
+    system("rm -rf " C "/CtlGood"); M->rev++;
+    mgr_set_param(M, "tab", "0");
+    mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
     /* the Manager removing its own folder: its uninstall.sh stops the daemon's unit, so the removal is handed to a unit of its own. The engine
      * runs commands with a fixed PATH, so the stand-in systemd-run (records what it is given, then runs it) goes to /usr/bin: the test's
      * container has none */

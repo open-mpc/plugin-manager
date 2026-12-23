@@ -99,6 +99,9 @@ static int N_sy, N_sx[NAT_SHELVES];        /* the scroll offsets, in pixels */
 static int N_cols = 3, N_item = 0;         /* the last draw's line: how many plugins, how high */
 static int N_reg, N_moved, N_x0, N_y0, N_lx, N_ly;   /* a touch: what it started on (1 list or details, 2 and 3 the shelves), whether it became a scroll */
 static unsigned long long N_sig;           /* what the list or page shows: when it changes the scroll starts again at the top */
+static int N_follow;                       /* the wheel moved the highlight: scroll it into view */
+static int N_inner;                        /* a plugin's or an app's page is up, opened from a list */
+static struct { unsigned long long sig; int sy, sel, sx[NAT_SHELVES]; } N_back;   /* that list as it was left: BACK returns to it */
 
 static const uint8_t *n_tile(void *ud, const char *id, int large, int *w, int *h) {
     const tcache_ent_t *t = tile_get((mgr_t *)ud, id, large);
@@ -112,9 +115,29 @@ static unsigned long long n_signature(const nview_t *v) {
     for (int i = 0; i < 4; i++) for (const char *c = parts[i]; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ull;
     int ints[9] = { v->det, v->home, v->kind, v->sort, v->plain, v->manage, v->srcf, v->azf, N_nat.list_view };
     for (int i = 0; i < 9; i++) h = (h ^ (unsigned)ints[i]) * 1099511628211ull;
+    h = (h ^ (unsigned)v->app.n) * 1099511628211ull;
     return h;
 }
 static int n_clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
+/* Scroll (the page, and the shelf it is on) so that the highlighted card is wholly in view: 1 if anything moved. */
+static int n_follow(void) {
+    if (!N_nat.sel || !N_nat.sel_h) return 0;
+    int sy = N_sy, vh = N_nat.vp_y1 - N_nat.vp_y0, moved = 0;
+    if (N_nat.sel <= (N_v.home ? 6 : N_nat.cols)) sy = 0;   /* the first line: with what is above it */
+    else if (N_nat.sel_top < sy) sy = N_nat.sel_top - 6;
+    else if (N_nat.sel_top + N_nat.sel_h + 6 > sy + vh) sy = N_nat.sel_top + N_nat.sel_h + 6 - vh;
+    sy = n_clamp(sy, N_nat.max_y);
+    if (sy != N_sy) { N_sy = sy; moved = 1; }
+    int k = N_nat.sel_shelf;
+    if (k >= 0) {
+        int sx = N_sx[k];
+        if (N_nat.sel_left < sx) sx = N_nat.sel_left;
+        else if (N_nat.sel_left + N_nat.sel_w > sx + 1232) sx = N_nat.sel_left + N_nat.sel_w - 1232;
+        sx = n_clamp(sx, N_nat.max_sx[k]);
+        if (sx != N_sx[k]) { N_sx[k] = sx; moved = 1; }
+    }
+    return moved;
+}
 static int n_render(uint8_t *fb, int W, int H) {
     if (!P.ok || P.tab < 0 || P.tab >= P.ntabs) return 0;
     nview_fill(N_m, &N_v);
@@ -159,39 +182,59 @@ static int n_render(uint8_t *fb, int W, int H) {
         return 1;
     }
     unsigned long long sig = n_signature(&N_v);
-    if (sig != N_sig) {   /* another list or page: back to the top */
-        N_sig = sig; N_sy = 0; memset(N_sx, 0, sizeof N_sx);
+    if (sig != N_sig) {   /* another list or page: back to the top, or to where the list was left */
+        int inner = N_v.det || N_v.app.n;
+        if (inner && !N_inner) { N_back.sig = N_sig; N_back.sy = N_sy; N_back.sel = N_nat.sel; memcpy(N_back.sx, N_sx, sizeof N_sx); }
+        int back = N_inner && !inner && sig == N_back.sig;
+        N_inner = inner;
+        N_sig = sig; N_sy = back ? N_back.sy : 0; N_nat.sel = back ? N_back.sel : 0; N_follow = 0;
+        if (back) memcpy(N_sx, N_back.sx, sizeof N_sx); else memset(N_sx, 0, sizeof N_sx);
         mgr_set_param(N_m, "nfirst", "0");
         nview_fill(N_m, &N_v);
     }
     N_ui.fb = fb; N_ui.W = W; N_ui.H = H;
     N_H = H;
     N_Hc = content_h(H);
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < 4; pass++) {
         memset(fb, 0, (size_t)W * H * 3);
         N_nat.sy = N_sy = n_clamp(N_sy, N_nat.max_y > 0 || pass ? N_nat.max_y : N_sy); memcpy(N_nat.sx, N_sx, sizeof N_sx);
         native_draw(&N_ui, &N_nat, &N_v, N_Hc);
         N_sy = n_clamp(N_sy, N_nat.max_y); for (int k = 0; k < NAT_SHELVES; k++) N_sx[k] = n_clamp(N_sx[k], N_nat.max_sx[k]);
-        if (N_v.det || N_v.home) { N_item = NAT_RH; N_cols = 1; break; }
+        int again = N_follow && n_follow();   /* scrolled to the highlighted card: draw it there */
+        if (N_v.det || N_v.home) { N_item = NAT_RH; N_cols = 1; if (!again) break; continue; }
         N_item = N_nat.item_h; N_cols = N_nat.cols;
         int need = N_item > 0 && N_sy > N_nat.hdr_h ? (N_sy - N_nat.hdr_h) / N_item * N_cols : 0;
-        if (need == first) break;   /* the filters took another height than the last draw's: ask for the right plugins and draw again */
+        if (need == first && !again) break;   /* the filters took another height than the last draw's: ask for the right plugins and draw again */
+        if (need == first) continue;
         snprintf(fr, sizeof fr, "%d", first = need);
         mgr_set_param(N_m, "nfirst", fr);
         nview_fill(N_m, &N_v);
     }
+    N_follow = 0;
     if (P.tabbar) draw_tabbar(fb, W, H, N_Hc);
     return 1;
 }
 /* a finger down or dragging (ev 0, 1), or the data wheel turned (ev 2, y the clicks, clockwise positive: a row each): a drag that starts in the list (or the details) scrolls it up and down, one that starts on a shelf of tiles swipes that shelf sideways */
 static int n_touch(int ev, int x, int y) {
     static int shelf = -1;   /* the shelf the finger went down on */
+    if (ev == 3) {   /* the wheel pressed: open the highlighted card */
+        if (!N_nat.sel || N_nat.sel > N_nat.nsel || !N_nat.sel_key[0]) return 0;
+        mgr_set_param(N_m, N_nat.sel_key, "1"); mgr_set_param(N_m, N_nat.sel_key, "0");
+        return 1;
+    }
+    if (ev == 2 && N_nat.nsel > 0) {   /* from card to card; the first click highlights the first one in view */
+        int was = N_nat.sel;
+        N_nat.sel = !N_nat.sel ? (N_nat.sel_first ? N_nat.sel_first : 1) : n_clamp(N_nat.sel - 1 + y, N_nat.nsel - 1) + 1;
+        N_follow = 1;
+        return N_nat.sel != was;
+    }
     if (ev == 2) {
         int was = N_sy;
         N_sy = n_clamp(N_sy + y * (N_item > 0 ? N_item : NAT_RH), N_nat.max_y);   /* a click: a line */
         return N_sy != was;
     }
     if (ev == 0) {
+        N_nat.sel = 0;   /* a finger: the highlight goes */
         N_x0 = N_lx = x; N_y0 = N_ly = y; N_moved = 0; N_reg = 0; shelf = -1;
         if (N_nat.vp_y1 > 0 && y >= N_nat.vp_y0 && y < N_nat.vp_y1) N_reg = 1;
         for (int k = 0; k < NAT_SHELVES; k++) if (N_nat.shelf_y1[k] > 0 && y >= N_nat.shelf_y0[k] && y < N_nat.shelf_y1[k]) shelf = k;

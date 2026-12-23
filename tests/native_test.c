@@ -135,9 +135,9 @@ int main(void) {
         n.az_open = 1; v.azf = 'B'; v.srcf = 1; native_draw(&u, &n, &v, 738);
         CHECK(has(&n, "az_set0", "1") && has(&n, "az_set2", "1") && has(&n, "az_set27", "1"), "the letters are out");
         n.az_open = 0; v.azf = 0; v.srcf = 0;
-        /* MANAGE: its switch instead of SHELVES, no apps or controllers, an installed plugin offers MORE (its details) */
+        /* MANAGE: its switch instead of SHELVES, the same kinds as DISCOVER, an installed plugin offers MORE (its details) */
         v.manage = 1; v.installed = 40; v.updates = 2; v.row[0].state = 3; native_draw(&u, &n, &v, 738);
-        CHECK(has(&n, "m_inst", "1") && has(&n, "m_upd", "1") && !has(&n, "home_show", NULL) && !has(&n, "nv_kind5", NULL) && has(&n, "update_all", "1"), "MANAGE's top row and chips");
+        CHECK(has(&n, "m_inst", "1") && has(&n, "m_upd", "1") && !has(&n, "home_show", NULL) && has(&n, "nv_kind5", "1") && has(&n, "nv_kind6", "1") && has(&n, "update_all", "1"), "MANAGE's top row and chips");
         int acts1 = 0, opens1 = 0; for (int i = 0; i < n.nhit; i++) { acts1 += !strcmp(n.hit[i].key, "row1_act"); opens1 += !strcmp(n.hit[i].key, "row1_open"); }
         CHECK(!acts1 && opens1 == 1 && has(&n, "row1_remove", "1"), "an installed one: REMOVE on its card (%d %d)", acts1, opens1);
         /* a full-width page: only TOP and BOTTOM, square, stacked at the right under REFRESH, drawn over the page (they win the tap) */
@@ -201,7 +201,7 @@ int main(void) {
         memset(&v, 0, sizeof v);
         v.plain = 1; v.app.n = 2; v.app.state = 1; strcpy(v.app.title, "An app"); strcpy(v.app.by, "by someone"); strcpy(v.app.text, "What it does.");
         native_draw(&u, &n, &v, 738);
-        CHECK(has(&n, "app_back", "1") && has(&n, "row2_act", "1"), "the app's page: BACK and its row's action");
+        CHECK(has(&n, "app_back", "1") && has(&n, "app_act", "1"), "the app's page: BACK and its action");
         v.app.n = 0; v.modal = MODAL_LOADING; native_draw_modal(&u, &n, &v, 738);
         CHECK(has(&n, "refresh", "1") && n.nhit == 1, "loading: REFRESH only (%d)", n.nhit);
     }
@@ -240,7 +240,9 @@ int main(void) {
     strcpy(v.status, "MPC's image cache is nearly full: empty it under SETTINGS, then APPLY, or new plugin screens may stay blank until you do");
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_app.ppm");
-    CHECK(has(&n, "row2_act", "1"), "an installed app's page can remove it");
+    CHECK(has(&n, "app_remove", "1") && !has(&n, "app_act", NULL), "an installed app's page can remove it");
+    v.app.state = 2; native_draw(&u, &n, &v, 738);
+    CHECK(has(&n, "app_remove", "1") && has(&n, "app_act", "1"), "with an update waiting: update or remove");
     free(u.fb);
     ui_free(&u);
     printf(bad ? "native_test: %d FAILED\n" : "native_test OK\n", bad);

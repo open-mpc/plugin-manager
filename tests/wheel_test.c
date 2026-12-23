@@ -50,10 +50,38 @@ int main(void) {
         for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
             pm_wheel_t w;
             memset(&w, 0, sizeof w);
+            w.model = pm_model_of("Akai Professional MPC Live III\n");
             unsigned char out[8];
             int steps = 0, n = pm_wheel_filter(&w, t[i].m, 3, out, &steps);
             CHECK(n == 3 && !memcmp(out, t[i].m, 3) && w.leave == t[i].leave && !steps, "button %02x %d %d: leave %d", t[i].m[0], t[i].m[1], t[i].m[2], w.leave);
         }
+    }
+    {   /* the wheel's press and release are taken and counted once, also inside a running-status run */
+        unsigned char in[] = {0x90, 111, 127, 0x80, 111, 0, 0x90, 58, 127, 58, 0, 36, 5}, want[] = {0x90, 36, 5};
+        RUN("wheel press", in, want, 0);
+        pm_wheel_t w;
+        memset(&w, 0, sizeof w);
+        unsigned char out[32];
+        int steps = 0;
+        pm_wheel_filter(&w, in, sizeof in, out, &steps);
+        CHECK(w.press == 2 && !w.leave, "two presses (%d), no leaving", w.press);
+    }
+    {   /* each model's own notes */
+        static const struct { const char *model; unsigned char note; int leave, press; } t[] = {
+            { "Akai Professional Force", 2, 1, 0 }, { "Akai Professional Force", 123, 0, 0 }, { "Akai Professional Force", 111, 0, 1 }, { "Akai Professional Force", 58, 0, 0 },
+            { "Akai Professional MPC Live III", 123, 1, 0 }, { "Akai Professional MPC Live III", 111, 0, 1 }, { "Akai Professional MPC One+", 123, 1, 0 },
+            { "Akai Professional MPC One", 12, 0, 0 }, { "Akai Professional MPC X SE", 52, 1, 0 }, { "Akai Professional MPC Touch", 52, 1, 0 },
+            { "Some Other Thing", 123, 1, 0 }, { "", 52, 1, 0 } };
+        for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+            pm_wheel_t w;
+            memset(&w, 0, sizeof w);
+            w.model = pm_model_of(t[i].model);
+            unsigned char in[] = {0x90, t[i].note, 127}, out[8];
+            int steps = 0;
+            pm_wheel_filter(&w, in, 3, out, &steps);
+            CHECK(w.leave == t[i].leave && w.press == t[i].press, "%s note %d: leave %d press %d", t[i].model, t[i].note, w.leave, w.press);
+        }
+        CHECK(!strcmp(pm_model_of("Akai Professional MPC Key 61")->model, "mpc-key-61") && !pm_model_of("x")->model[0], "model names");
     }
     if (fails) { printf("wheel_test: %d FAILED\n", fails); return 1; }
     puts("wheel_test OK");

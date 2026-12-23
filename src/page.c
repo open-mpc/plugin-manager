@@ -857,6 +857,8 @@ __attribute__((unused)) static void *page_thread(void *arg) {
                     if (page_native->touch(buf[0] == 'd' && buf[1] == 'o' ? 0 : 1, x, y)) dirty = 1;
                 } else if (sscanf(buf, "wheel %d", &y) == 1 && native_drawn && page_native && page_native->touch) {   /* the data wheel, from the shim */
                     if (page_native->touch(2, 0, y)) dirty = 1;
+                } else if (!strcmp(buf, "press") && native_drawn && page_native && page_native->touch) {   /* the data wheel pressed */
+                    if (page_native->touch(3, 0, 0)) dirty = 1;
                 } else if (sscanf(buf, "up %d %d", &x, &y) == 2) { if ((native_drawn && page_native && page_native->tap(x, y)) || (!native_drawn && page_tap(x, y))) dirty = 1; }
             }
         }

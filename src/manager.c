@@ -219,7 +219,9 @@ typedef struct {
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
-    app_t app[APP_MAX], ctl[APP_MAX]; int napp, nctl, appd;   /* the Apps shelf (kind 5) and the Controllers shelf (kind 6); APPS(m) and NAPPS(m) are the one on show */
+    app_t app[APP_MAX], ctl[APP_MAX]; int napp, nctl, appd;   /* the Apps shelf (kind 5) and the Controllers shelf (kind 6). One of their entries is a "ref": its number | (1 << 8) for a
+                                                         * controller. appd: the open one's ref + 1, 0 none */
+    unsigned tst_rev; unsigned char tst[2][APP_MAX];   /* tool_state() of each, read once per change of rev */
     int tool_a, tool_ctl, tool_op, tool_conf_a; long long tool_conf_ms;   /* a launcher app (kind "tool") being installed (op 1) or removed (op 2); the app whose REMOVE awaits a second tap */
     /* the thumbnail tiles (tiles.h): the site's index, the requests the screen made, the converted tiles, and the thread that fetches them */
     tile_idx_t tidx; time_t tidx_at; tcache_t *tc;
@@ -234,8 +236,6 @@ typedef struct {
     locrow_t locs[16]; int nlocs, locpage;   /* LOCATIONS rows (built by the worker on each refresh), the page shown (4 per page) */
     int rows;                       /* plugin cards per page (ROWS_DEFAULT; the daemon's mode-slot page sets "rows") */
 } mgr_t;
-#define APPS(m) ((m)->kindf == 6 ? (m)->ctl : (m)->app)
-#define NAPPS(m) ((m)->kindf == 6 ? (m)->nctl : (m)->napp)
 
 /* ---- small helpers ---- */
 
@@ -1427,6 +1427,7 @@ static void shelf_load(mgr_t *m, int ctl) {   /* the Apps shelf (device_apps.jso
         snprintf(d->summary, sizeof d->summary, "%s", tmp[i].summary);
         snprintf(d->docs, sizeof d->docs, "%s", tmp[i].docs);
         d->tool = ap_is_tool(&tmp[i]);
+        m->tst_rev = 0;
         if (d->tool) {
             snprintf(d->dl, sizeof d->dl, "%s", tmp[i].dl);
             snprintf(d->sha, sizeof d->sha, "%s", tmp[i].sha);
@@ -4084,18 +4085,18 @@ static void tool_root(const mgr_t *m, int ctl, char *out, size_t n) {
     snprintf(out, n, "%s/%s/Devices", r, is_dir(d) ? "Force Documents" : "MPC Documents");
 }
 static const char *dirname_of(char *f) { char *sl = strrchr(f, '/'); if (sl) *sl = 0; return f; }
-static int tool_ver(const mgr_t *m, int a, char *out, size_t n) {   /* the installed version ("?" for a folder put there by hand), or 0 */
+static int tool_ver(const mgr_t *m, int ctl, int a, char *out, size_t n) {   /* the installed version ("?" for a folder put there by hand), or 0 */
     char root[300], f[420];
-    int ctl = m->kindf == 6;
+    const app_t *p = ctl ? &m->ctl[a] : &m->app[a];
     tool_root(m, ctl, root, sizeof root);
-    snprintf(f, sizeof f, "%s/%s/.pm-installed", root, APPS(m)[a].folder);
+    snprintf(f, sizeof f, "%s/%s/.pm-installed", root, p->folder);
     FILE *fp = fopen(f, "r");
     if (fp) {
         char l[64] = "";
         if (fgets(l, sizeof l, fp)) { l[strcspn(l, "\r\n")] = 0; snprintf(out, n, "%s", l[0] ? l : "?"); fclose(fp); return 1; }
         fclose(fp);
     }
-    snprintf(f, sizeof f, "%s/%s/%s", root, APPS(m)[a].folder, ctl ? ".pm-installed" : "launcher.json");
+    snprintf(f, sizeof f, "%s/%s/%s", root, p->folder, ctl ? ".pm-installed" : "launcher.json");
     if (ctl ? is_dir(dirname_of(f)) : access(f, R_OK) == 0) { snprintf(out, n, "?"); return 1; }
     return 0;
 }
@@ -4143,6 +4144,93 @@ static void do_theme(mgr_t *m) {   /* on the worker, without the lock: it runs a
     pthread_mutex_unlock(&m->mu);
 }
 
+enum { S_NONE, S_INSTALL, S_UPDATE, S_INSTALLED, S_Q_INSTALL, S_Q_UPDATE, S_Q_REMOVE, S_DISABLED, S_MENU, S_REGISTER, S_Q_REGISTER };
+static int ver_older(const char *a, const char *b);
+static void post(mgr_t *m, int job);
+static int tool_count(const mgr_t *m, int ctl) { return ctl ? m->nctl : m->napp; }
+static const app_t *app_of(const mgr_t *m, int ref) {   /* the entry, or NULL */
+    int ctl = ref >> 8, a = ref & 255;
+    return ref >= 0 && ctl <= 1 && a < tool_count(m, ctl) ? (ctl ? &m->ctl[a] : &m->app[a]) : NULL;
+}
+static int tool_state(const mgr_t *m, int ref) {   /* a launcher app: INSTALL, UPDATE or INSTALLED; anything else: no button */
+    mgr_t *w = (mgr_t *)m;
+    if (!app_of(m, ref)) return S_NONE;
+    if (w->tst_rev != m->rev + 1) {   /* files are looked at once per change, not once for every value the screen asks */
+        for (int ctl = 0; ctl < 2; ctl++)
+            for (int a = 0; a < tool_count(m, ctl); a++) {
+                const app_t *p = ctl ? &m->ctl[a] : &m->app[a];
+                char v[48];
+                w->tst[ctl][a] = !p->tool ? S_NONE : !tool_ver(m, ctl, a, v, sizeof v) ? (tool_too_old(p) ? S_NONE : S_INSTALL)
+                                 : v[0] != '?' && ver_older(v, p->version) ? S_UPDATE : S_INSTALLED;
+            }
+        w->tst_rev = m->rev + 1;
+    }
+    return w->tst[ref >> 8][ref & 255];
+}
+static int app_matches(const app_t *p, const char *q) {
+    char hay[140], needle[64];
+    snprintf(hay, sizeof hay, "%s %s", p->title, p->author);
+    snprintf(needle, sizeof needle, "%s", q);
+    for (char *c = hay; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
+    for (char *c = needle; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
+    return strstr(hay, needle) != NULL;
+}
+static int name_initial_of(const char *name) { int c = (unsigned char)name[0]; return c >= 'a' && c <= 'z' ? c - 32 : c >= 'A' && c <= 'Z' ? c : '#'; }
+/* The apps and controllers a list shows, after its plugins (refs, at most 2 * APP_MAX). DISCOVER: the whole shelf, under its own kind.
+ * MANAGE: the installed ones (UPDATES: those with one waiting), under their kind and under All. */
+static int tool_rows(const mgr_t *m, int *ref) {
+    int n = 0;
+    if (!m->loaded || (m->tab != 0 && m->tab != 1 && m->tab != 2)) return 0;
+    for (int ctl = 0; ctl < 2; ctl++) {
+        if (m->kindf ? m->kindf != 5 + ctl : m->tab == 0) continue;
+        for (int a = 0; a < tool_count(m, ctl); a++) {
+            const app_t *p = ctl ? &m->ctl[a] : &m->app[a];
+            int r = a | ctl << 8;
+            if (m->tab != 0) {
+                int st = tool_state(m, r);
+                if (st != S_UPDATE && !(m->tab == 1 && st == S_INSTALLED)) continue;
+                if (m->q[0] && !app_matches(p, m->q)) continue;
+                if (m->azf && name_initial_of(p->title) != m->azf) continue;
+                if (m->srcf == 2) continue;   /* the shelves do not say which are closed: CLOSED shows none */
+            }
+            if (ref) ref[n] = r;
+            n++;
+        }
+    }
+    return n;
+}
+static int tools_installed(const mgr_t *m, int ctl, int updates_only) {
+    int n = 0;
+    for (int a = 0; a < tool_count(m, ctl); a++) {
+        int st = tool_state(m, a | ctl << 8);
+        n += st == S_UPDATE || (!updates_only && st == S_INSTALLED);
+    }
+    return n;
+}
+
+static int is_own_folder(mgr_t *m, const char *folder) {   /* is that launcher folder the one this app runs from? */
+    char own[300] = "", root[300], now[700];
+    FILE *f = fopen(APP_DIR "/app.dir", "r");
+    if (f) { if (!fgets(own, sizeof own, f)) own[0] = 0; fclose(f); }
+    own[strcspn(own, "\r\n")] = 0;
+    tool_root(m, 0, root, sizeof root);
+    snprintf(now, sizeof now, "%s/%s", root, folder);
+    return !strcmp(own, now);
+}
+/* A tap on an app's or a controller's button (its row, or its page): "act" installs or updates (and on an installed one removes), "remove"
+ * removes it, update waiting or not. A removal asks for a second tap. mu held. */
+static void tool_tap(mgr_t *m, int ref, const char *f) {
+    const app_t *p = app_of(m, ref);
+    if (!p || !p->tool || m->job) return;
+    int st = tool_state(m, ref), rm = !strcmp(f, "remove");
+    if (rm ? st != S_INSTALLED && st != S_UPDATE : strcmp(f, "act") || st == S_NONE) return;
+    m->tool_a = ref & 255; m->tool_ctl = ref >> 8;
+    if (!rm && st != S_INSTALLED) { m->tool_op = 1; m->tool_conf_a = 0; post(m, J_TOOL); return; }
+    long long now = mono_ms();
+    if (m->tool_conf_a == ref + 1 && now - m->tool_conf_ms < 6000) { m->tool_conf_a = 0; m->tool_op = 2; post(m, J_TOOL); }
+    else { m->tool_conf_a = ref + 1; m->tool_conf_ms = now; say_locked(m, WARN, "Tap it again within 6 seconds to remove %s", p->title); }
+}
+
 static void do_tool(mgr_t *m) {
     pthread_mutex_lock(&m->mu);
     int a = m->tool_a, op = m->tool_op, ctl = m->tool_ctl;
@@ -4155,20 +4243,15 @@ static void do_tool(mgr_t *m) {
     tool_root(m, ctl, root, sizeof root);
     snprintf(cmd, sizeof cmd, "mkdir -p '%s'", root);
     if (!safe(root) || sh(cmd) || !is_dir(root)) { say(m, ERR, "%s: there is no drive to put it on (%s)", t.title, root); return; }
-    if (op == 2 && !ctl && getenv("PM_APP_SERVER")) {
+    if (op == 2 && !ctl && getenv("PM_APP_SERVER") && is_own_folder(m, t.folder)) {
         /* the Manager removing itself: its uninstall.sh stops this daemon's unit, which would kill the removal half way. Both run in a unit of
          * their own instead, a moment from now, so that this message is seen */
-        char own[300] = "", now[700];
-        FILE *f = fopen(APP_DIR "/app.dir", "r");
-        if (f) { if (!fgets(own, sizeof own, f)) own[0] = 0; fclose(f); }
-        own[strcspn(own, "\r\n")] = 0;
+        char now[700];
         snprintf(now, sizeof now, "%s/%s", root, t.folder);
-        if (!strcmp(own, now)) {
-            snprintf(cmd, sizeof cmd, "systemd-run --collect --quiet /bin/sh -c 'sleep 3; [ ! -f \"$1/uninstall.sh\" ] || sh \"$1/uninstall.sh\"; rm -rf \"$1\"' _ '%s'", now);
-            if (!safe(now) || sh(cmd)) say(m, ERR, "%s: could not be removed", t.title);
-            else say(m, OK, "Removing %s: it closes in a moment. Its library leaves MPC at the next restart.", t.title);
-            return;
-        }
+        snprintf(cmd, sizeof cmd, "systemd-run --collect --quiet /bin/sh -c 'sleep 3; [ ! -f \"$1/uninstall.sh\" ] || sh \"$1/uninstall.sh\"; rm -rf \"$1\"' _ '%s'", now);
+        if (!safe(now) || sh(cmd)) say(m, ERR, "%s: could not be removed", t.title);
+        else say(m, OK, "Removing %s: it closes in a moment. Its library leaves MPC at the next restart.", t.title);
+        return;
     }
     if (op == 2) {
         /* a launcher app's own uninstall.sh runs first (it may have installed something outside its folder); a controller script is only files: its folder goes */
@@ -4227,13 +4310,10 @@ static void do_tool(mgr_t *m) {
              root, t.folder, t.folder, t.folder, t.folder, nd, t.folder, t.folder, t.folder, t.folder, t.folder, t.folder, nd);
     if (sh(cmd)) { say(m, ERR, "%s: could not be put in place; the old one is as it was", t.title); return; }
     if (!stage_cached) unlink(zip);
-    if (!ctl && getenv("PM_APP_SERVER")) {   /* the Manager put a new version of itself in place: the new folder's script finishes it */
-        char own[300] = "", now[700];
-        FILE *f = fopen(APP_DIR "/app.dir", "r");
-        if (f) { if (!fgets(own, sizeof own, f)) own[0] = 0; fclose(f); }
-        own[strcspn(own, "\r\n")] = 0;
+    if (!ctl && getenv("PM_APP_SERVER") && is_own_folder(m, t.folder)) {   /* the Manager put a new version of itself in place: the new folder's script finishes it */
+        char now[700];
         snprintf(now, sizeof now, "%s/%s", root, t.folder);
-        if (!strcmp(own, now) && safe(now)) {
+        if (safe(now)) {
             snprintf(cmd, sizeof cmd, "[ -f '%s/pm-self-update.sh' ] && sh '%s/pm-self-update.sh' | grep -q addin", now, now);
             int addin = !sh(cmd);
             say(m, OK, addin ? "%s %s is in place and restarts itself. Restart MPC to finish (its add-in changed)." : "%s %s is in place and restarts itself.", t.title, t.version);
@@ -4242,6 +4322,17 @@ static void do_tool(mgr_t *m) {
     }
     if (ctl) say(m, OK, "%s %s installed in %s. Turn UNVERIFIED CONTROLLER SCRIPTS on in MPC (Preferences > Enhancements), or off and on if it is already on, so MPC reads it.", t.title, t.version, root);
     else say(m, OK, "%s %s installed in %s. MPC lists it on page 3 of the MODE menu (Preferences > Enhancements > Launchers) and rescans when that page opens.", t.title, t.version, root);
+}
+
+static void update_tools(mgr_t *m) {
+    for (int ctl = 1; ctl >= 0; ctl--)
+        for (int a = 0; a < APP_MAX; a++) {
+            pthread_mutex_lock(&m->mu);
+            int go = a < (ctl ? m->nctl : m->napp) && tool_state(m, a | ctl << 8) == S_UPDATE && !(!ctl && is_own_folder(m, m->app[a].folder));
+            if (go) { m->tool_a = a; m->tool_ctl = ctl; m->tool_op = 1; }
+            pthread_mutex_unlock(&m->mu);
+            if (go) do_tool(m);
+        }
 }
 
 static void *worker(void *ud) {
@@ -4311,7 +4402,7 @@ static void *worker(void *ud) {
         else if (job == J_LAUNCH) do_launch(m);
         else if (job == J_PATCH) do_patch(m);
         else if (job == J_PAPPLY) do_papply(m);
-        else if (job == J_TOOL) do_tool(m);
+        else if (job == J_TOOL) { if (m->tool_op == 3) update_tools(m); else do_tool(m); }
         else if (job == J_THEME) do_theme(m);
         pthread_mutex_lock(&m->mu);
         m->busy = 0;
@@ -4522,7 +4613,6 @@ static int visible(const mgr_t *m, int *idx) {
     return m->vis_n;
 }
 
-enum { S_NONE, S_INSTALL, S_UPDATE, S_INSTALLED, S_Q_INSTALL, S_Q_UPDATE, S_Q_REMOVE, S_DISABLED, S_MENU, S_REGISTER, S_Q_REGISTER };
 
 static int pkg_state(const mgr_t *m, int i) {   /* card_state() without the card's menu */
     const pkg_t *p = &m->pkg[i];
@@ -4543,7 +4633,7 @@ static int detail_of(const mgr_t *m) {   /* the detail view's pkg index, -1 when
 }
 
 static int count_updates(const mgr_t *m) {
-    int n = 0;
+    int n = tools_installed(m, 0, 1) + tools_installed(m, 1, 1);
     for (int i = 0; i < m->npkg; i++) n += has_update(&m->pkg[i]);
     return n;
 }
@@ -4760,24 +4850,16 @@ static void card_field_any(const mgr_t *m, int i, const char *f, char *b, int n)
 
 /* The Apps list (kind pad 5): the same card rows as the plugins, one per app, paged by m->rows (so a taller page shows more rows too).
  * An app is not a package: nothing to install, remove or queue; a tap on the row opens its page (info only). */
-static int apps_list(const mgr_t *m) { return (m->kindf == 5 || m->kindf == 6) && m->tab == 0 && m->loaded && !shelf_on(m); }
-
-static int tool_state(const mgr_t *m, int a) {   /* a launcher app: INSTALL, UPDATE or INSTALLED; anything else: no button */
-    if (a < 0 || a >= NAPPS(m) || !APPS(m)[a].tool) return S_NONE;
-    char v[48];
-    if (!tool_ver(m, a, v, sizeof v)) return tool_too_old(&APPS(m)[a]) ? S_NONE : S_INSTALL;   /* too old an MPC OS: no button */
-    return v[0] != '?' && ver_older(v, APPS(m)[a].version) ? S_UPDATE : S_INSTALLED;
-}
-static void app_card_field(const mgr_t *m, int a, const char *f, char *b, int n) {   /* a: the app's number, -1 none */
-    const app_t *p = a >= 0 && a < NAPPS(m) && !m->appd ? &APPS(m)[a] : NULL;
+static void app_card_field(const mgr_t *m, int ref, const char *f, char *b, int n) {   /* ref -1: none */
+    const app_t *p = !m->appd ? app_of(m, ref) : NULL;
     if (!p) snprintf(b, n, !strcmp(f, "vis") || !strcmp(f, "state") || !strcmp(f, "inst") || !strcmp(f, "chan") || !strcmp(f, "cpu") ||
                            !strcmp(f, "old") || !strcmp(f, "tested") || !strcmp(f, "shot") || !strcmp(f, "src") ? "0" : " ");
     else if (!strcmp(f, "vis")) snprintf(b, n, "1");
     else if (!strcmp(f, "init")) { pkg_t t; memset(&t, 0, sizeof t); snprintf(t.name, sizeof t.name, "%s", p->title); initials(t.name, b); }
-    else if (!strcmp(f, "meta")) snprintf(b, n, "by %s%s%s", p->author[0] ? p->author : "unknown", p->version[0] ? "  \xc2\xb7  v" : "", p->version);
+    else if (!strcmp(f, "meta")) snprintf(b, n, "%sby %s%s%s", !m->kindf ? (ref >> 8 ? "Controller  \xc2\xb7  " : "Launcher app  \xc2\xb7  ") : "", p->author[0] ? p->author : "unknown", p->version[0] ? "  \xc2\xb7  v" : "", p->version);
     else if (!strcmp(f, "info")) snprintf(b, n, "%s", p->summary[0] ? p->summary : " ");
     else if (!strcmp(f, "ver")) snprintf(b, n, "%s%s", p->version[0] ? "v" : " ", p->version);
-    else if (!strcmp(f, "state")) snprintf(b, n, "%d", tool_state(m, a));
+    else if (!strcmp(f, "state")) snprintf(b, n, "%d", tool_state(m, ref));
     else if (!strcmp(f, "from") || !strcmp(f, "size") || !strcmp(f, "tested_txt") || !strcmp(f, "kindtxt")) snprintf(b, n, !strcmp(f, "kindtxt") ? "APP" : " ");
     else if (!strcmp(f, "inst") || !strcmp(f, "chan") || !strcmp(f, "cpu") || !strcmp(f, "old") || !strcmp(f, "tested") ||
              !strcmp(f, "shot") || !strcmp(f, "src")) snprintf(b, n, "0");
@@ -5341,17 +5423,17 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
     }
     if (strncmp(key, "hk_n", 4) && strncmp(key, "hn", 2) && strncmp(key, "hp", 2) && strncmp(key, "app", 3)) return 0;
     if (!strcmp(key, "apps")) {   /* 0: not the Apps list; 1: the list of apps; 2: one app's page (info only: an app is not a package) */
-        snprintf(b, n, "%d", (m->kindf == 5 || m->kindf == 6) && m->tab == 0 && m->loaded && !m->detail[0] && !m->kb && !m->menu_open ? (m->appd > 0 && m->appd <= NAPPS(m) ? 2 : 1) : 0);
+        snprintf(b, n, "%d", (m->kindf == 5 || m->kindf == 6) && m->tab == 0 && m->loaded && !m->detail[0] && !m->kb && !m->menu_open ? (app_of(m, m->appd - 1) ? 2 : 1) : 0);
         return 1;
     }
-    if (!strncmp(key, "app_d", 5) && m->appd > 0 && m->appd <= NAPPS(m)) {   /* the open app: app_dt title, app_db "by", app_dv version, app_d1-4 summary, app_dl docs, app_dn note */
-        const app_t *a = &APPS(m)[m->appd - 1];
+    if (!strncmp(key, "app_d", 5) && app_of(m, m->appd - 1)) {   /* the open app: app_dt title, app_db "by", app_dv version, app_d1-4 summary, app_dl docs, app_dn note */
+        const app_t *a = app_of(m, m->appd - 1);
         if (!strcmp(key, "app_dt")) snprintf(b, n, "%s", a->title);
         else if (!strcmp(key, "app_db")) snprintf(b, n, "by %s", a->author[0] ? a->author : "unknown");
         else if (!strcmp(key, "app_dv")) snprintf(b, n, "%s%s", a->version[0] ? "Version " : "", a->version);
         else if (key[5] >= '1' && key[5] <= '4' && !key[6]) wrap_line(a->summary, key[5] - '1', 4, 100, b, n);
         else if (!strcmp(key, "app_dl")) snprintf(b, n, "%s", a->docs[0] ? a->docs : " ");
-        else if (!strcmp(key, "app_dn")) snprintf(b, n, "%s", m->kindf == 6 ? (a->works[0] ? a->works : "A MIDI controller script: INSTALL puts it in Devices; MPC needs UNVERIFIED CONTROLLER SCRIPTS on.")
+        else if (!strcmp(key, "app_dn")) snprintf(b, n, "%s", (m->appd - 1) >> 8 ? (a->works[0] ? a->works : "A MIDI controller script: INSTALL puts it in Devices; MPC needs UNVERIFIED CONTROLLER SCRIPTS on.")
                                                           : a->tool && tool_too_old(a) ? "Needs a newer MPC OS than this device has: listed, not installed here."
                                                           : a->tool ? "A launcher app: INSTALL puts it in Launchers, then MPC lists it in the MODE menu."
                                                                     : "The Plugin Manager only lists this app: install it from its own page.");
@@ -5362,7 +5444,8 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
     if (!strcmp(key, "hk_n5")) { snprintf(b, n, "%d", m->napp); return 1; }   /* the Apps pad's count: apps are not packages */
     if (!strncmp(key, "app_", 4) && key[4] >= 'a' && key[5] >= '1' && key[5] <= '8' && !key[6]) {   /* app_t<N> title, app_b<N> author, app_v<N> version, app_s<N> summary */
         int i = key[5] - '1';
-        const char *f = i < NAPPS(m) ? (key[4] == 't' ? APPS(m)[i].title : key[4] == 'b' ? APPS(m)[i].author : key[4] == 'v' ? APPS(m)[i].version : key[4] == 's' ? APPS(m)[i].summary : "") : "";
+        const app_t *x = app_of(m, i | (m->kindf == 6) << 8);
+        const char *f = x ? (key[4] == 't' ? x->title : key[4] == 'b' ? x->author : key[4] == 'v' ? x->version : key[4] == 's' ? x->summary : "") : "";
         snprintf(b, n, "%s", f);
         return 1;
     }
@@ -5484,8 +5567,8 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         return;
     }
     int idx[MAXPKG], nv = visible(m, idx), pages = nv ? (nv + m->rows - 1) / m->rows : 1;
-    int al = apps_list(m);
-    if (al) { nv = NAPPS(m); pages = nv ? (nv + m->rows - 1) / m->rows : 1; }   /* the Apps list pages its own rows */
+    int tr[2 * APP_MAX], nt = tool_rows(m, tr);   /* after the plugins */
+    pages = nv + nt ? (nv + nt + m->rows - 1) / m->rows : 1;
     int busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     if (v >= 0.5 && is_button(key)) {   /* the same button twice within 250 ms is one tap */
         if (!strcmp(key, m->tap_key) && repeated(&m->tap_t, 250)) { pthread_mutex_unlock(&m->mu); return; }
@@ -5594,8 +5677,11 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->menu = -1;
         m->menu_open = 0;
         m->detail[0] = 0;
+        m->appd = 0;
     } else if (v >= 0.5 && !strcmp(key, "app_back")) {
         m->appd = 0;
+    } else if (v >= 0.5 && (!strcmp(key, "app_act") || !strcmp(key, "app_remove"))) {   /* the open app's page */
+        if (!busy) tool_tap(m, m->appd - 1, key + 4);
     } else if (v >= 0.5 && (!strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) || !strncmp(key, "hx", 2) ||
                             !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev"))) {   /* the shelf home's taps */
         if (!strcmp(key, "home_show")) home_reset(m);
@@ -5841,6 +5927,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     else if (!strcmp(key, "refresh")) post(m, J_REFRESH);
     else if (!strcmp(key, "update_all") && !busy) {
         for (int i = 0; i < m->npkg; i++) if (has_update(&m->pkg[i]) && !m->pkg[i].queued) requeue(m, &m->pkg[i], Q_INSTALL);
+        if (!m->job && tools_installed(m, 0, 1) + tools_installed(m, 1, 1)) { m->tool_op = 3; post(m, J_TOOL); }   /* launcher apps and controllers update at once */
     } else if (!strcmp(key, "apply") && !busy) {
         if (m->ready) m->confirm = 1;   /* restart only from the prompt */
         else if (can_apply(m)) post_prepare(m);
@@ -5850,17 +5937,9 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         int abs_ = key[1] == 'o';
         int k = abs_ ? atoi(key + 3) - 1 : m->page * m->rows + key[1] - '1';
         const char *f = abs_ ? strchr(key + 3, '_') + 1 : key + 3;
-        if (al) {   /* an app's row: its page; a launcher app (catalog kind "tool") also has INSTALL / UPDATE, and REMOVE on a second tap */
-            if (k < nv && !strcmp(f, "open")) m->appd = k + 1;
-            else if (k < nv && !strcmp(f, "act") && APPS(m)[k].tool && !busy && !m->job) {
-                int st = tool_state(m, k);
-                if (st == S_INSTALL || st == S_UPDATE) { m->tool_a = k; m->tool_ctl = m->kindf == 6; m->tool_op = 1; m->tool_conf_a = 0; post(m, J_TOOL); }
-                else if (st == S_INSTALLED) {
-                    long long now = mono_ms();
-                    if (m->tool_conf_a == k + 1 && now - m->tool_conf_ms < 6000) { m->tool_conf_a = 0; m->tool_a = k; m->tool_ctl = m->kindf == 6; m->tool_op = 2; post(m, J_TOOL); }
-                    else { m->tool_conf_a = k + 1; m->tool_conf_ms = now; say_locked(m, WARN, "Tap it again within 6 seconds to remove %s", APPS(m)[k].title); }
-                }
-            }
+        if (k >= nv && k < nv + nt) {   /* an app's or a controller's row: its page, or its button */
+            if (!strcmp(f, "open")) m->appd = tr[k - nv] + 1;
+            else if (!busy) tool_tap(m, tr[k - nv], f);
         } else if (k < nv && !strcmp(f, "open")) {   /* the thumbnail */
             m->sel = idx[k];
             m->wsel = k; m->wsel_on = 1; m->wsel_half = 0;
@@ -5899,7 +5978,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     char tmp[200];
     pthread_mutex_lock(&m->mu);
     int idx[MAXPKG], nv = visible(m, idx);
-    int al = apps_list(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
+    int tr[2 * APP_MAX], nt = tool_rows(m, tr), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     v->rev = m->rev;
     v->modal = !m->loaded ? MODAL_LOADING : m->confirm && m->ready && !busy ? MODAL_CONFIRM : m->cwarn[0] ? MODAL_CWARN : busy ? MODAL_BUSY : m->kb ? MODAL_KB : MODAL_NONE;
     v->clear = m->loaded && !m->kb && !m->confirm && !m->cwarn[0] && !busy;
@@ -5945,13 +6024,16 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         }
         v->kind_n[0] += v->kind_n[k];
     }
-    v->kind_n[5] = m->napp;
-    v->kind_n[6] = m->nctl;
-    v->total = al ? NAPPS(m) : nv;
+    for (int ctl = 0; ctl < 2; ctl++) {
+        v->kind_n[5 + ctl] = m->tab == 0 ? tool_count(m, ctl) : tools_installed(m, ctl, m->tab == 2);
+        if (m->tab != 0) v->kind_n[0] += v->kind_n[5 + ctl];
+        v->installed += tools_installed(m, ctl, 0);
+    }
+    v->total = nv + nt;
     v->updates = count_updates(m);
     v->queued = count_queued(m);
     v->rows = NV_ROWS;
-    int n = al ? NAPPS(m) : nv;
+    int n = nv + nt;
     v->pages = n ? (n + m->rows - 1) / m->rows : 1;
     v->page = m->page < v->pages ? m->page : v->pages - 1;
     if (!v->home && m->kindf >= 1 && m->kindf <= 4) {
@@ -5971,7 +6053,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         }
         nv = visible(m, idx);   /* visible_ex above reused idx */
     }
-    if (!v->home && !al && m->kindf <= 4) {
+    if (!v->home && m->kindf <= 4) {
         char nm[TAG_CHIPS][32]; int ct[TAG_CHIPS], nt = tag_list(m, nm, ct, TAG_CHIPS);
         for (int i = 0; i < nt && i < NV_CHIPS; i++) {
             snprintf(v->tags[i].label, sizeof v->tags[i].label, "%s", nm[i]);
@@ -5982,21 +6064,22 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         nv = visible(m, idx);
     }
     if (!v->home) {
-        int n0 = al ? NAPPS(m) : nv;
+        int n0 = nv + nt;
         v->first = m->nfirst < n0 ? m->nfirst : (n0 > 0 ? n0 - 1 : 0);
         for (int i = 0; i < v->rows; i++) {
             int k = v->first + i;
             nrow_t *r = &v->row[v->nrow];
-            if (al) {
-                if (k >= NAPPS(m)) break;
-                snprintf(r->id, sizeof r->id, "%s", APPS(m)[k].id);
-                snprintf(r->name, sizeof r->name, "%s", APPS(m)[k].title);
-                app_card_field(m, k, "meta", r->meta, sizeof r->meta);
-                app_card_field(m, k, "ver", r->ver, sizeof r->ver);
-                r->state = tool_state(m, k);
+            if (k >= nv + nt) break;
+            if (k >= nv) {
+                int ref = tr[k - nv];
+                const app_t *a = app_of(m, ref);
+                snprintf(r->id, sizeof r->id, "%s", a->id);
+                snprintf(r->name, sizeof r->name, "%s", a->title);
+                app_card_field(m, ref, "meta", r->meta, sizeof r->meta);
+                app_card_field(m, ref, "ver", r->ver, sizeof r->ver);
+                r->state = tool_state(m, ref);
                 r->app = 1;
             } else {
-                if (k >= nv) break;
                 const pkg_t *p = &m->pkg[idx[k]];
                 snprintf(r->id, sizeof r->id, "%s", p->id);
                 snprintf(r->name, sizeof r->name, "%s", p->name);
@@ -6081,8 +6164,8 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         if (mgr_get_param(m, "d_cpuk", tmp, sizeof tmp) >= 0) d->cpuk = atoi(tmp);
     }
     pthread_mutex_lock(&m->mu);
-    if (m->appd > 0 && m->appd <= NAPPS(m) && m->tab == 0) {
-        const app_t *a = &APPS(m)[m->appd - 1];
+    if (app_of(m, m->appd - 1)) {
+        const app_t *a = app_of(m, m->appd - 1);
         v->app.n = m->appd;
         v->app.state = tool_state(m, m->appd - 1);
         snprintf(v->app.title, sizeof v->app.title, "%s", a->title);
@@ -6169,8 +6252,9 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     if (kl > 3 && !strcmp(key + kl - 3, "_on") && !(!strncmp(key, "card", 4) && key[4] >= '1' && key[4] <= '0' + m->rows)) return 0;
     pthread_mutex_lock(&m->mu);
     int idx[MAXPKG], nv = visible(m, idx), pages = nv ? (nv + m->rows - 1) / m->rows : 1, ok = 1;
-    int al = apps_list(m);
-    if (al) { nv = NAPPS(m); pages = nv ? (nv + m->rows - 1) / m->rows : 1; }
+    int tr[2 * APP_MAX], nt = tool_rows(m, tr), np = nv, shelf_n = m->kindf == 6 ? m->nctl : m->napp;
+    nv += nt;   /* the list is its plugins (the first np), then its apps and controllers */
+    pages = nv ? (nv + m->rows - 1) / m->rows : 1;
     if (m->page >= pages) m->page = pages - 1;
     int upd = count_updates(m), q = count_queued(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     int d = detail_of(m);
@@ -6363,7 +6447,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "problem")) snprintf(b, n, "%d", m->dev->problem[0] != 0);
     else if (!strcmp(key, "problem_txt"))
         problem_words(m->dev, b, n);
-    else if (!strcmp(key, "empty")) snprintf(b, n, "%d", d >= 0 || shelf_on(m) ? 0 : (m->kindf == 5 || m->kindf == 6) && m->tab == 0 ? NAPPS(m) == 0 && m->loaded : !m->loaded ? (m->online || m->busy == J_REFRESH ? 0 : 1) : nv == 0 ? 2 : 0);
+    else if (!strcmp(key, "empty")) snprintf(b, n, "%d", d >= 0 || shelf_on(m) ? 0 : (m->kindf == 5 || m->kindf == 6) && m->tab == 0 ? shelf_n == 0 && m->loaded : !m->loaded ? (m->online || m->busy == J_REFRESH ? 0 : 1) : nv == 0 ? 2 : 0);
     else if (!strcmp(key, "empty_txt")) {
         int addins = 0;
         for (int i = 0; i < m->npkg; i++) addins += is_addin(&m->pkg[i]) && m->pkg[i].url[0];
@@ -6382,9 +6466,9 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
         snprintf(b, n, "%d %s%s tagged \xe2\x80\x9c%s\xe2\x80\x9d  \xc2\xb7  %d update%s available", nv, m->kindf == 3 ? "addin" : "plugin",
                  nv == 1 ? "" : "s", m->tag, upd, upd == 1 ? "" : "s");
     else if (!strcmp(key, "summary") && m->kindf == 6 && m->tab == 0)
-        snprintf(b, n, "%d controller script%s  \xc2\xb7  installed into Devices; MPC needs UNVERIFIED CONTROLLER SCRIPTS on", NAPPS(m), NAPPS(m) == 1 ? "" : "s");
+        snprintf(b, n, "%d controller script%s  \xc2\xb7  installed into Devices; MPC needs UNVERIFIED CONTROLLER SCRIPTS on", shelf_n, shelf_n == 1 ? "" : "s");
     else if (!strcmp(key, "summary") && m->kindf == 5 && m->tab == 0)
-        snprintf(b, n, "%d MPC app%s  \xc2\xb7  launcher apps install here, the others are listed", NAPPS(m), NAPPS(m) == 1 ? "" : "s");
+        snprintf(b, n, "%d MPC app%s  \xc2\xb7  launcher apps install here, the others are listed", shelf_n, shelf_n == 1 ? "" : "s");
     else if (!strcmp(key, "summary"))
         snprintf(b, n, "%d %s%s %s  \xc2\xb7  %d update%s available", nv, m->kindf == 3 ? "addin" : "plugin", nv == 1 ? "" : "s",
                  m->tab == 1 ? "installed" : m->tab == 2 ? "to update" : "available", upd, upd == 1 ? "" : "s");
@@ -6402,14 +6486,14 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "apply_state"))   /* 0 off, 1 apply, 2 preparing, 3 ready (restart), 4 retry */
         snprintf(b, n, "%d", busy ? 2 : m->ready ? 3 : m->failed && q && can_apply(m) ? 4 : can_apply(m) ? 1 : 0);
     else if (!strncmp(key, "card", 4) && key[4] >= '1' && key[4] <= '0' + m->rows) {   /* card<r>_1: the name, and its selection */
-        int k = m->page * m->rows + key[4] - '1', i = k < nv && d < 0 && !al ? idx[k] : -1;
-        if (al) snprintf(b, n, "%s", k < nv && !m->appd && !strstr(key, "_on") ? APPS(m)[k].title : strstr(key, "_on") ? "0" : " ");
+        int k = m->page * m->rows + key[4] - '1', i = k < np && d < 0 ? idx[k] : -1;
+        if (k >= np && k < nv) snprintf(b, n, "%s", !m->appd && !strstr(key, "_on") ? app_of(m, tr[k - np])->title : strstr(key, "_on") ? "0" : " ");
         else if (strstr(key, "_on")) snprintf(b, n, "%d", i >= 0 && i == m->sel);
         else snprintf(b, n, "%s", i >= 0 ? m->pkg[i].name : " ");
     } else if (key[0] == 'r' && key[1] >= '1' && key[1] <= '0' + m->rows && key[2] == '_') {
         int k = m->page * m->rows + key[1] - '1';
-        if (al) app_card_field(m, k < nv ? k : -1, key + 3, b, n);
-        else card_field(m, k < nv && d < 0 ? idx[k] : -1, key + 3, b, n);
+        if (k >= np && k < nv) app_card_field(m, tr[k - np], key + 3, b, n);
+        else card_field(m, k < np && d < 0 ? idx[k] : -1, key + 3, b, n);
     } else if (home_field(m, key, b, n)) {
     } else if (!strcmp(key, "view")) snprintf(b, n, "%d", d >= 0);
     else if (!strcmp(key, "confirm")) snprintf(b, n, "%d", m->confirm && m->ready && !busy);
@@ -6524,7 +6608,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "src_btn") || (!strncmp(key, "src_pick", 8) && key[8]) || !strcmp(key, "style_btn") || (!strncmp(key, "style_pick", 10) && key[10]) ||
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
-               !strcmp(key, "app_back") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "src_set", 7) || !strncmp(key, "az_set", 6) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
+               !strcmp(key, "app_back") || !strcmp(key, "app_act") || !strcmp(key, "app_remove") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "src_set", 7) || !strncmp(key, "az_set", 6) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
                !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) || !strncmp(key, "hx", 2) ||
                !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");

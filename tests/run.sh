@@ -27,20 +27,21 @@ export PM_TAPMS=40   # the double-tap window, short (FS_ANY builds only)
 export PM_GLIBC=2.39   # a Gen2 / MPC OS 3.x glibc: the container has 2.36, which reads as OS 2.x and refused the live catalog packages (a 120 s wait per device)
 LIVE="-DCATALOG_URL=\"file:///p/vst/build/tests/catalog-live.json\" -DCATALOG_URL_FALLBACK=\"\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches-live.json\" -DPATCHES_URL_FALLBACK=\"\" -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_apps.json\" -DTILES_BASE=\"file:///p/vst/build/tests/tiles/\""   # "the catalog": the snapshot
 gcc $SAN $LIVE -std=gnu11 -w -Ivst/build src/manager.c /mv/tools/host_test.c /mv/wrapper/vst2_wrap.c -lpthread -ldl -lm -o /tmp/host_test
-gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/dispswap_test.c -lpthread -ldl -o /tmp/dispswap_test && /tmp/dispswap_test   # the display swap shim: request rewrite, rotation, touch, EXIT
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/dispswap_test.c -lpthread -ldl -o /tmp/dispswap_test; /tmp/dispswap_test   # the display swap shim: request rewrite, rotation, touch, EXIT
 sh tests/self_update_test.sh   # pm-self-update.sh: after the app updates itself, the add-in and the new daemon
 sh tests/swap_script_test.sh   # pm-screen.sh: the swap or the full-screen mode, and the heartbeat
 sh tests/first_run_script_test.sh   # pm-screen.sh: the first-run card, the add-in installer, Addin Restore on a Gen2, NOT NOW
-gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/tiles_test.c -o /tmp/tiles_test && /tmp/tiles_test   # the thumbnail tiles: index reader, tile check, cache (src/tiles.h)
-gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/wheel_test.c -o /tmp/wheel_test && /tmp/wheel_test   # the data wheel taken out of the control surface MIDI (src/pmwheel.h)
-gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/ui_test.c -lm -o /tmp/ui_test && /tmp/ui_test   # the native screen drawing kit (src/ui.h)
-gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/native_test.c -lm -o /tmp/native_test && /tmp/native_test   # the native DISCOVER screen (src/native.h)
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/tiles_test.c -o /tmp/tiles_test; /tmp/tiles_test   # the thumbnail tiles: index reader, tile check, cache (src/tiles.h)
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/wheel_test.c -o /tmp/wheel_test; /tmp/wheel_test   # the data wheel taken out of the control surface MIDI (src/pmwheel.h)
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/ui_test.c -lm -o /tmp/ui_test; /tmp/ui_test   # the native screen drawing kit (src/ui.h)
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/native_test.c -lm -o /tmp/native_test; /tmp/native_test   # the native DISCOVER screen (src/native.h)
 if want devices; then
 (cd /tmp && ./host_test | tail -n 1)
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive
-gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/tiles_engine_test.c -lpthread -ldl -o /tmp/tiles_engine && /tmp/tiles_engine   # the engine fetches, keeps and serves the thumbnail tiles (fixture over file://)
-gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/native_engine_test.c -lpthread -ldl -lm -o /tmp/native_engine && /tmp/native_engine   # the native screen against the engine: snapshot, picture, taps
-gcc $SAN -DFS_ANY=1 $LIVE -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_tools.json\" -DCONTROLLERS_URL=\"file:///p/vst/build/tests/controllers.json\" -std=gnu11 -w tests/tools_engine_test.c -lpthread -ldl -lm -o /tmp/tools_engine && /tmp/tools_engine   # launcher apps from the Apps shelf: install, update, remove, refusals
+gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/tiles_engine_test.c -lpthread -ldl -o /tmp/tiles_engine; /tmp/tiles_engine   # the engine fetches, keeps and serves the thumbnail tiles (fixture over file://)
+gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/native_engine_test.c -lpthread -ldl -lm -o /tmp/native_engine; /tmp/native_engine   # the native screen against the engine: snapshot, picture, taps
+gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/wheel_screen_test.c -lpthread -ldl -lm -o /tmp/wheel_screen; /tmp/wheel_screen   # the data wheel from card to card, with the drawing code of the daemon
+gcc $SAN -DFS_ANY=1 $LIVE -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_tools.json\" -DCONTROLLERS_URL=\"file:///p/vst/build/tests/controllers.json\" -std=gnu11 -w tests/tools_engine_test.c -lpthread -ldl -lm -o /tmp/tools_engine; /tmp/tools_engine   # launcher apps from the Apps shelf: install, update, remove, refusals
 SHARD=; case "$ONLY" in devices:*/*) SHARD="${ONLY#devices:}";; esac
 n=0
 for dev in tests/devices/${DEV:-*}.sh; do
@@ -1091,7 +1092,7 @@ fi # web
 if want splash; then
 echo "-- update screen (src/splash.c): frames, rotation, no display"
 gcc $SAN -std=gnu11 -Wall -Werror -Isrc src/splash.c -o /tmp/splash
-gcc $SAN -std=gnu11 -Wall -Werror -Wno-unused-function -Isrc tests/screen_test.c -o /tmp/screen_test && /tmp/screen_test /tmp   # the full-screen Manager (src/screen.c): touch and frames
+gcc $SAN -std=gnu11 -Wall -Werror -Wno-unused-function -Isrc tests/screen_test.c -o /tmp/screen_test; /tmp/screen_test /tmp   # the full-screen Manager (src/screen.c): touch and frames
 cc -std=gnu11 -include src/splash_drm.h -x c - -o /tmp/drmchk <<EOC   # our struct layouts and ioctl numbers == the kernel headers
 #include <stdio.h>
 #define P(n) printf("%lx\\n", (unsigned long)n);
