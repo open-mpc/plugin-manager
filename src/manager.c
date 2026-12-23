@@ -2070,7 +2070,7 @@ static void bg_src(const mgr_t *m, char *out, size_t n) {   /* this plugin's shi
 }
 
 static void bg_content_root(char *out, size_t n) {   /* content drive holding "MPC Documents/Devices"; "" if none usable */
-    static const char *roots[] = {"/nvme", "/sdcard", "/data/UserData"};
+    static const char *roots[] = {"/nvme", "/sdcard", "/storage", "/data/UserData"};   /* /storage: a One G2 (#99) */
     out[0] = 0;
     for (int i = 0; i < 3; i++) {
         char d[256];
@@ -4054,12 +4054,12 @@ static long long watch_stamp(const mgr_t *m) {
  * Manager installs to (PM_LAUNCHERS overrides it, for tests). */
 /* Where MPC looks: a launcher app goes to <internal drive>/Launchers/<folder> (the drive root, where a Live III already keeps Engine DJ and Force Link: MPC OS
  * 3.11, launchers), a controller script to <MPC Documents>/Devices/<folder> ("Force Documents" on a Force) on the same drive. The internal drive is the first of
- * /nvme, /sdcard, /data/UserData that holds a documents folder or a Launchers folder, else /nvme. It is not the drive the Manager installs plugins to (that is
+ * /nvme, /sdcard, /storage, /data/UserData that holds a documents folder or a Launchers folder, else /nvme. It is not the drive the Manager installs plugins to (that is
  * /data on a Live III). PM_LAUNCHERS and PM_DEVICES override the two folders, for tests. */
 static void internal_root(char *out, size_t n) {
-    static const char *roots[] = {"/nvme", "/sdcard", "/data/UserData"};
+    static const char *roots[] = {"/nvme", "/sdcard", "/storage", "/data/UserData"};   /* /storage: a One G2 (#99) */
     static const char *subs[] = {"MPC Documents", "Force Documents", "Launchers"};
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 4; i++)
         for (int j = 0; j < 3; j++) {
             char d[300];
             snprintf(d, sizeof d, "%s/%s", roots[i], subs[j]);
