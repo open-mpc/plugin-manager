@@ -401,6 +401,12 @@ static int page_load(const char *table, const char *img_dir, const char *font_di
     free(line);
     fclose(f);
     P.ok = P.w > 0 && P.h > 0 && P.ncomps > 0;
+    /* DISCOVER is the first tab of the app (the skin's table has MANAGE first): the two change places */
+    if (P.ntabs > 1 && !strcmp(P.tabname[0], "MANAGE") && !strcmp(P.tabname[1], "DISCOVER")) {
+        snprintf(P.tabname[0], sizeof P.tabname[0], "DISCOVER");
+        snprintf(P.tabname[1], sizeof P.tabname[1], "MANAGE");
+        for (int i = 0; i < P.ncomps; i++) if (P.comps[i].tab < 2) P.comps[i].tab = 1 - P.comps[i].tab;
+    }
     if (P.ok) classify();
     return P.ok ? 0 : -1;
 }
@@ -582,7 +588,8 @@ static void draw_text(uint8_t *fb, int W, int H, const pitem_t *it, int ox, int 
 
 /* Draw the page into fb (W x H, RGB); the page is drawn at its own size from the top left, the rest left black. */
 #define TABBAR_H 62    /* MPC's tab strip: 62 px along the bottom of the screen */
-#define TAB_W 213      /* six slots across 1280 */
+#define TAB_W 182      /* seven slots across 1280: the skin's six tabs and EXIT */
+#define EXIT_X (6 * TAB_W)
 
 static void fill_rect(uint8_t *fb, int W, int H, int x0, int y0, int x1, int y1, uint32_t rgb) {
     for (int y = y0 < 0 ? 0 : y0; y < y1 && y < H; y++)
@@ -607,6 +614,13 @@ static void draw_tabbar(uint8_t *fb, int W, int H, int y0) {
         for (char *q = name; *q; q++) if (*q == '_') *q = ' ';
         draw_text(fb, W, H, &it, 0, y0, name);
     }
+    /* EXIT: a tab like the others turned inside out. The display swap shim and the full-screen mode watch this slot (pm_in_back). */
+    fill_rect(fb, W, H, EXIT_X + 8, y0 + 1, W - 6, H - 6, 0xececed);
+    pitem_t ex = {0};
+    ex.type = IT_LABEL;
+    ex.x = EXIT_X + 8; ex.y = 8; ex.w = W - 6 - ex.x; ex.h = TABBAR_H - 8;
+    ex.height = 29; ex.colour = 0xff000000; ex.just = 1; ex.bold = 1;
+    draw_text(fb, W, H, &ex, 0, y0, "EXIT");
 }
 
 /* The page is H tall: the skin's tab (stretched as above) and, if there is room, the tab bar under it. */
@@ -648,7 +662,7 @@ static void page_render(uint8_t *fb, int W, int H) {
 }
 
 /* The engine learns which list a tab shows as it does from MPC: by the Q-Link param name asked (tab_shown). Also for the tab the page
- * opens on (the first one: MANAGE), which nothing taps. */
+ * opens on (the first one: DISCOVER), which nothing taps. */
 static void announce_tab(void) {
     char nm[64];
     int t = P.tab;

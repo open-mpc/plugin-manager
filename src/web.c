@@ -493,7 +493,10 @@ static void *web_thread(void *ud) {
         if (poll(&pf, 1, 500) <= 0) continue;
         int c = accept4(s, NULL, NULL, SOCK_CLOEXEC);
         if (c < 0) continue;
-        web_reply(c, m);
+        pthread_mutex_lock(&m->mu);
+        int serve = !getenv("PM_APP_SERVER") || m->web_pref;   /* the app's BACKGROUND SERVER switch, off: the page is not served */
+        pthread_mutex_unlock(&m->mu);
+        if (serve) web_reply(c, m);
         close(c);
     }
     if (s >= 0) {

@@ -3,7 +3,7 @@
  * From MPC OS 3.11 a "launcher" adds a tile to MENU that runs a script, but gives it no screen: MPC owns the display while it
  * runs. So the Plugin Manager app's tile stops MPC (shim/app/pm-screen.sh) and runs this. It does what the mode slot's shim does inside MPC on
  * 3.10.1, with the same protocol: it shows the frame.png the Manager's daemon draws (src/page.c) and sends the touches to its
- * input.sock, in DIR (/run/openmpc-page). On top it draws one thing, the EXIT button, at the free end of the tab bar.
+ * input.sock, in DIR (/run/openmpc-page). On top it draws one thing, EXIT, in the last slot of the tab bar.
  *
  * Touch: the panel reports positions in its own frame, the one it is scanned out in, so they go through the picture's rotation
  * backwards (measured on a Key 37).
@@ -19,8 +19,8 @@
 #define SCR_H 800
 #define BACK_X PM_BACK_X
 #define BACK_Y PM_BACK_Y
-#define BACK_W PM_BACK_W
-#define BACK_H PM_BACK_H
+#define BACK_W (SCR_W - PM_BACK_X)
+#define BACK_H (SCR_H - PM_BACK_Y)
 
 #include "pmtouch.h"
 
@@ -29,13 +29,13 @@ static void touch_point(const touch_t *t, const canvas_t *c, int *x, int *y) { p
 
 static int frame_read(const char *path, uint32_t *px, int w, int h) { return pm_frame_read(path, px, w, h); }
 
+/* the tab bar's last slot, turned inside out (the page draws the same there; this one is there when the page is not) */
 static void back_button(canvas_t *c, int pressed) {
-    uint32_t bg = pressed ? ACCENT : TRACK;
-    rect(c, BACK_X - 8, BACK_Y - 4, SCR_W - BACK_X + 8, SCR_H - BACK_Y + 4, 0);
-    rrect(c, BACK_X, BACK_Y, BACK_W, BACK_H, 8, bg, 0);
-    text_c(c, &sfont_s, BACK_X + BACK_W / 2, BACK_Y + (BACK_H - sfont_s.h) / 2, "EXIT", TEXT, bg);
+    uint32_t bg = pressed ? ACCENT : TEXT;
+    rect(c, BACK_X + 8, BACK_Y + 1, BACK_W - 14, BACK_H - 7, bg);
+    text_c(c, &sfont_s, BACK_X + 8 + (BACK_W - 14) / 2, BACK_Y + (BACK_H - sfont_s.h) / 2, "EXIT", 0, bg);
 }
-static int in_back(int x, int y) { return x >= BACK_X - 8 && y >= BACK_Y - 4; }
+static int in_back(int x, int y) { return pm_in_back(x, y); }
 
 static void page_send(int s, const struct sockaddr_un *to, const char *what, int x, int y) {
     char m[64];

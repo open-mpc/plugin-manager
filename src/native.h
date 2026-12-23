@@ -7,17 +7,24 @@
 #include "ui.h"
 #include "nview.h"
 
-#define C_BG 0x0c0c0d
-#define C_PANEL 0x151517
-#define C_LINE 0x3a3c41
-#define C_INK 0xececed
-#define C_DIM 0x9da1a7
-#define C_MUTED 0xb4b7bc
-#define C_RED 0xe0342c
-#define C_AMBER 0xf0a830
-#define C_GREEN 0x7fd6a8
-#define C_PURPLE 0xc3a6ff
-#define C_BLUE 0x7fb5ff
+static int nat_light;   /* the theme of the screen being drawn (the snapshot's) */
+#define NAT_C(dark, light) ((uint32_t)(nat_light ? (light) : (dark)))
+#define C_BG     NAT_C(0x0c0c0d, 0xf2f3f5)
+#define C_PANEL  NAT_C(0x151517, 0xffffff)
+#define C_LINE   NAT_C(0x3a3c41, 0xd2d5da)
+#define C_INK    NAT_C(0xececed, 0x17181a)
+#define C_DIM    NAT_C(0x9da1a7, 0x646973)
+#define C_MUTED  NAT_C(0xb4b7bc, 0x474c55)
+#define C_EDGE   NAT_C(0x222326, 0xdfe1e5)   /* a panel's outline, a rule */
+#define C_HOLD   NAT_C(0x24262a, 0xe3e5e9)   /* where a picture will be */
+#define C_TRACK  NAT_C(0x16171a, 0xdfe1e5)   /* a scroll bar's track */
+#define C_RED    NAT_C(0xe0342c, 0xc3261f)
+#define C_AMBER  0xf0a830u                   /* a fill, with C_ONAMBER on it */
+#define C_WARN   NAT_C(0xf0a830, 0x9a5f00)   /* amber as ink */
+#define C_ONAMBER 0x1a1205u
+#define C_GREEN  NAT_C(0x7fd6a8, 0x14804d)
+#define C_PURPLE NAT_C(0xc3a6ff, 0x6a3bd0)
+#define C_BLUE   NAT_C(0x7fb5ff, 0x1d62c4)
 
 typedef struct { int x, y, w, h; char key[24], val[8]; int momentary; } nhit_t;
 typedef struct {
@@ -33,8 +40,12 @@ typedef struct {
     int shelf_y0[2], shelf_y1[2];  /* the rows of tiles on the home that swipe sideways (0: none) */
     int pos_a, pos_b, pos_n;       /* the list's visible rows a..b of n, for the footer */
     int hdr_h;                     /* the list: the height of the chips above its first row (they scroll away with it) */
+    int list_view;                 /* the host's: 0 the grid (three a line), 1 the list */
+    int az_open;                   /* the host's: the letters are out */
+    int item_h, cols;              /* the last draw's: a line's height and how many plugins it holds */
 } native_t;
 #define NAT_RH 96                   /* a list row, with its gap */
+#define NAT_GRID_H 152              /* a line of the grid, with its gap */
 
 static void nat_hit(native_t *n, int x, int y, int w, int h, const char *key, const char *val, int momentary) {
     if (n->nhit >= (int)(sizeof n->hit / sizeof *n->hit)) return;
@@ -86,29 +97,33 @@ static void nat_thumb(ui_t *u, native_t *n, const char *id, const char *name, in
     else {
         char ini[4];
         nat_initials(name, ini);
-        ui_rrect(u, x, y, w, h, 6, 0x24262a, 0);
+        ui_rrect(u, x, y, w, h, 6, C_HOLD, 0);
         ui_text(u, x, y + (h - 34) / 2, 34, 1, C_INK, ini, (float)w, 1);
     }
 }
 
 static const char *nat_state_label(int s, uint32_t *bg, uint32_t *ink, int *ring) {
-    *ring = 0; *ink = 0x1a1205; *bg = C_AMBER;
+    *ring = 0; *ink = C_ONAMBER; *bg = C_AMBER;
     switch (s) {
     case 1: return "INSTALL";
     case 2: return "UPDATE";
     case 3: *ring = 1; *ink = C_INK; *bg = C_LINE; return "INSTALLED";
-    case 4: case 5: *ring = 1; *ink = C_AMBER; *bg = C_AMBER; return "QUEUED";
+    case 4: case 5: *ring = 1; *ink = C_WARN; *bg = C_WARN; return "QUEUED";
     case 6: *ring = 1; *ink = C_RED; *bg = C_RED; return "REMOVING";
     case 7: *ring = 1; *ink = C_DIM; *bg = C_LINE; return "DISABLED";
     case 9: return "REGISTER";
-    case 10: *ring = 1; *ink = C_AMBER; *bg = C_AMBER; return "QUEUED";
+    case 10: *ring = 1; *ink = C_WARN; *bg = C_WARN; return "QUEUED";
     default: return NULL;
     }
 }
 
 #define NAT_RIGHT 1184   /* where a scrolling page ends: the scroll buttons stand right of it */
-static void nat_chip_rows(ui_t *u, native_t *n, const char *keyfmt, int first, ui_chip_t *c, int nc, int *y, int h, float fs, int maxrows) {
-    int shown = ui_chips_layout(u, c, nc, 24, *y, NAT_RIGHT - 24, h, 14, 8, fs, maxrows);
+/* one chip row under its name (TYPE, STYLE, TAG ...): the name at the left, the chips right of it, so a row costs no height of its own */
+#define NAT_CHIPX 112
+static void nat_row_label(ui_t *u, int y, int h, const char *label) { ui_text(u, 24, y + (h - 24) / 2, 19, 1, C_DIM, label, 80, 0); }
+static void nat_chip_rows(ui_t *u, native_t *n, const char *label, const char *keyfmt, int first, ui_chip_t *c, int nc, int *y, int h, float fs, int maxrows) {
+    nat_row_label(u, *y, h, label);
+    ui_chips_layout(u, c, nc, NAT_CHIPX, *y, NAT_RIGHT - NAT_CHIPX, h, 14, 8, fs, maxrows);
     ui_chips_draw(u, c, nc, 14, fs, C_PANEL, C_LINE, C_AMBER, C_INK, C_DIM);
     for (int i = 0; i < nc; i++) {
         if (!c[i].shown) continue;
@@ -118,23 +133,49 @@ static void nat_chip_rows(ui_t *u, native_t *n, const char *keyfmt, int first, u
     }
     int rows = 0;
     for (int i = 0; i < nc; i++) if (c[i].shown && c[i].y > *y + rows * (h + 8) - 1) rows = (c[i].y - *y) / (h + 8) + 1;
-    (void)shown;
     *y += rows * (h + 8);
 }
 
-/* the footer: status on the left; paging, UPDATE ALL and APPLY on the right (paging 0: the details view has neither) */
+/* downloads, likes and "works for me": a small picture and the number each, what is 0 left out. Returns the width; draw 0 only measures. */
+static void nat_count(int v, char *b, size_t n) {
+    if (v >= 10000) snprintf(b, n, "%dk", v / 1000);
+    else if (v >= 1000) snprintf(b, n, "%d.%dk", v / 1000, v % 1000 / 100);
+    else snprintf(b, n, "%d", v);
+}
+static int nat_signals(ui_t *u, int x, int y, int downloads, int likes, int works, int draw) {
+    static const char *const pic[3][9] = {
+        { "...##....", "...##....", "...##....", "#..##..#.", ".#.##.#..", "..####...", "...##....", ".........", "#########" },   /* downloads */
+        { ".##...##.", "####.####", "#########", "#########", ".#######.", "..#####..", "...###...", "....#....", "........." },   /* likes */
+        { ".........", "........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##.....", "........." } };  /* works */
+    int v[3] = { downloads, likes, works }, at = x;
+    uint32_t col[3] = { C_DIM, C_RED, C_GREEN };
+    for (int k = 0; k < 3; k++) {
+        if (v[k] <= 0) continue;
+        char b[16];
+        nat_count(v[k], b, sizeof b);
+        if (draw)
+            for (int r = 0; r < 9; r++)
+                for (int c = 0; c < 9; c++)
+                    if (pic[k][r][c] == '#') ui_fill(u, at + c * 2, y + 4 + r * 2, 2, 2, col[k]);
+        at += 23;
+        float w = draw ? ui_text(u, at, y, 20, 1, C_MUTED, b, 0, 0) : ui_text_w(u, 1, 20, b, NULL);
+        at += (int)w + 18;
+    }
+    return at > x ? at - x - 18 : 0;
+}
+
 static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int paging) {
     int fy = Hc - 60;
-    ui_fill(u, 0, fy - 6, u->W, 1, 0x222326);
+    ui_fill(u, 0, fy - 6, u->W, 1, C_EDGE);
     ui_text(u, 24, fy + 13, 23, 0, v->status_kind == 2 ? C_RED : C_MUTED, v->status, 600, 0);
     int fx = 1256;
     if (v->apply) {
         static const char *al[5] = { "", "APPLY", "PREPARING...", "RESTART MPC", "RETRY" };
         fx -= 220;
-        nat_button(u, n, fx, fy + 2, 220, 48, al[v->apply], C_AMBER, 0x1a1205, 0, v->apply == 2 ? "" : "apply", "1", 1);
+        nat_button(u, n, fx, fy + 2, 220, 48, al[v->apply], C_AMBER, C_ONAMBER, 0, v->apply == 2 ? "" : "apply", "1", 1);
         fx -= 10;
     }
-    if (paging && v->updates > 0 && !v->home) { fx -= 200; nat_button(u, n, fx, fy + 2, 200, 48, "UPDATE ALL", C_AMBER, C_AMBER, 1, "update_all", "1", 1); fx -= 10; }
+    if (paging && v->updates > 0 && !v->home) { fx -= 200; nat_button(u, n, fx, fy + 2, 200, 48, "UPDATE ALL", C_WARN, C_WARN, 1, "update_all", "1", 1); fx -= 10; }
     if (paging && !v->home && n->pos_n > 0) {   /* where in the list; TOP when scrolled down */
         char pg[48];
         snprintf(pg, sizeof pg, "%d\xe2\x80\x93%d of %d", n->pos_a, n->pos_b, n->pos_n);
@@ -150,7 +191,7 @@ static void nat_nav(ui_t *u, native_t *n, int top, int h, int sy) {
     int bw = 72, bh = 72, gap = 12, x = 1200, y = top + (h - (4 * bh + 3 * gap)) / 2;
     int th = h * h / (h + n->max_y);
     if (th < 40) th = 40;
-    ui_fill(u, 1190, top, 4, h, 0x16171a);
+    ui_fill(u, 1190, top, 4, h, C_TRACK);
     ui_fill(u, 1190, top + (h - th) * sy / n->max_y, 4, th, C_DIM);
     for (int i = 0; i < 4; i++, y += bh + gap) {
         int up = i < 2, end = i == 0 || i == 3, live = up ? sy > 0 : sy < n->max_y;
@@ -224,7 +265,7 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         if (d->state == 8) {   /* its menu is open */
             rx -= 130; nat_button(u, n, rx, y, 130, 52, "CLOSE", C_LINE, C_INK, 1, "d_more", "1", 1); rx -= 12;
             rx -= 160; nat_button(u, n, rx, y, 160, 52, "REMOVE", C_RED, C_RED, 1, "d_remove", "1", 1); rx -= 12;
-            rx -= 190; nat_button(u, n, rx, y, 190, 52, "REINSTALL", C_AMBER, 0x1a1205, 0, "d_reinstall", "1", 1);
+            rx -= 190; nat_button(u, n, rx, y, 190, 52, "REINSTALL", C_AMBER, C_ONAMBER, 0, "d_reinstall", "1", 1);
         } else {
             const char *lab = nat_state_label(d->state, &bg, &ink, &ring);
             if (d->installed) { rx -= 130; nat_button(u, n, rx, y, 130, 52, "MORE", C_LINE, C_INK, 1, "d_more", "1", 1); rx -= 12; }
@@ -246,15 +287,15 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     y += 250 + 16;
     int lend = y + 4 * 68;
     {
-        struct { const char *l; const char *val; uint32_t col; } f[8] = {
+        struct { const char *l; const char *val; uint32_t col; } f[9] = {
             { "VERSION", d->ver, C_INK }, { "CHANNEL", d->chan, !strcmp(d->chan, "Beta") ? C_AMBER : C_INK },
             { "SIZE", d->size, C_INK }, { "RELEASED", d->released, C_INK },
             { "DOWNLOADS", d->downloads, C_INK }, { "CPU", d->cpu, d->cpuk == 3 ? C_RED : d->cpuk == 2 ? C_AMBER : d->cpuk == 1 ? C_GREEN : C_DIM },
-            { "TESTED ON", d->tested, d->tested_ok ? C_GREEN : C_DIM }, { NULL, NULL, 0 } };
+            { "TESTED ON", d->tested, d->tested_ok ? C_GREEN : C_DIM }, { d->social[0] ? "COMMUNITY" : NULL, d->social, C_INK }, { NULL, NULL, 0 } };
         for (int i = 0; f[i].l; i++) {
             int fx = lx + (i % 2) * 262, fy = y + (i / 2) * 68;
             ui_text(u, fx, fy, 19, 1, C_DIM, f[i].l, 0, 0);
-            ui_text(u, fx, fy + 22, 26, 1, f[i].col, f[i].val, 250, 0);
+            ui_text(u, fx, fy + 22, i == 7 ? 22 : 26, 1, f[i].col, f[i].val, i == 7 ? 262 : 250, 0);
         }
     }
     /* right: the text */
@@ -295,35 +336,35 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
 
 /* The whole DISCOVER screen into u (W x Hc: the part above the tab bar). Returns nothing; n->hit is rebuilt. */
 static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
+    nat_light = v->light;
     if (v->det) { native_draw_detail(u, n, v, Hc); return; }
     n->nhit = 0; n->vp_y0 = n->vp_y1 = n->max_y = n->pos_n = 0; n->shelf_y0[0] = n->shelf_y0[1] = 0;
     ui_fill(u, 0, 0, u->W, Hc, C_BG);
     int y = 12;
-    /* the top row: back to the shelves (a list), the search, the sort */
+    /* the top row: the shelves or MANAGE's switch, the search, grid or list, refresh */
     int x = 24;
-    if (!v->home) { nat_button(u, n, x, y, 170, 52, "SHELVES", C_LINE, C_INK, 1, "home_show", "1", 1); x += 182; }
+    if (v->manage) {
+        char a[32], b[32];
+        snprintf(a, sizeof a, "INSTALLED %d", v->installed);
+        snprintf(b, sizeof b, "UPDATES %d", v->updates);
+        nat_button(u, n, x, y, 180, 52, a, v->manage == 1 ? C_AMBER : C_LINE, v->manage == 1 ? C_ONAMBER : C_INK, v->manage != 1, "m_inst", "1", 1);
+        nat_button(u, n, x + 188, y, 170, 52, b, v->manage == 2 ? C_AMBER : C_LINE, v->manage == 2 ? C_ONAMBER : C_INK, v->manage != 2, "m_upd", "1", 1);
+        x += 188 + 170 + 14;
+    } else if (!v->home) { nat_button(u, n, x, y, 170, 52, "SHELVES", C_LINE, C_INK, 1, "home_show", "1", 1); x += 182; }
+    int rx = 1256 - 170;
+    nat_button(u, n, rx, y, 170, 52, "REFRESH", C_LINE, C_INK, 1, "refresh", "1", 1);   /* read the catalog and the drive again */
+    if (!v->home) {
+        rx -= 12 + 180;
+        nat_button(u, n, rx, y, 90, 52, "GRID", !n->list_view ? C_AMBER : C_LINE, !n->list_view ? C_ONAMBER : C_INK, n->list_view, "view_grid", "1", 1);
+        nat_button(u, n, rx + 90, y, 90, 52, "LIST", n->list_view ? C_AMBER : C_LINE, n->list_view ? C_ONAMBER : C_INK, !n->list_view, "view_list", "1", 1);
+    }
     {
-        int sw = v->home ? 680 : 400;
+        int sw = v->home ? 680 : rx - 12 - x;
         ui_rrect(u, x, y, sw, 52, 26, C_PANEL, 0);
         ui_rrect(u, x, y, sw, 52, 26, C_LINE, 2);
         ui_text(u, x + 22, y + 12, 27, 0, v->query[0] ? C_INK : C_DIM, v->query[0] ? v->query : "Search plugins", (float)(sw - 70), 0);
         if (v->query[0]) { ui_text(u, x + sw - 42, y + 9, 32, 1, C_DIM, "x", 24, 1); nat_hit(n, x + sw - 56, y, 56, 52, "q_clear", "1", 1); nat_hit(n, x, y, sw - 56, 52, "search_btn", "1", 1); }
         else nat_hit(n, x, y, sw, 52, "search_btn", "1", 1);
-        x += sw + 12;
-    }
-    nat_button(u, n, 1256 - 170, y, 170, 52, "REFRESH", C_LINE, C_INK, 1, "refresh", "1", 1);   /* read the catalog and the drive again */
-    if (!v->home) {
-        static const char *sn[4] = { "Name", "Newest", "Popular", "Updated" };
-        static const int sv[4] = { 0, 1, 2, 3 };
-        for (int i = 0; i < 4; i++) {
-            char val[4];
-            snprintf(val, sizeof val, "%d", sv[i]);
-            int w = (int)ui_text_w(u, 1, 22, sn[i], NULL) + 34;
-            if (x + w > 1256) break;
-            nat_button(u, n, x, y, w, 52, sn[i], v->sort == sv[i] ? C_AMBER : C_LINE, v->sort == sv[i] ? 0x1a1205 : C_INK, v->sort != sv[i], "sort", val, 0);
-            if (v->sort == sv[i]) n->hit[n->nhit - 1].momentary = 0;
-            x += w + 6;
-        }
     }
     y += 52 + 14;
 
@@ -338,7 +379,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
             int px = 24 + i * (195 + 12);
             char key[24], cnt[16];
             ui_rrect(u, px, y, 195, 68, 10, C_PANEL, 0);
-            ui_rrect(u, px, y, 195, 68, 10, 0x222326, 2);
+            ui_rrect(u, px, y, 195, 68, 10, C_EDGE, 2);
             ui_fill(u, px + 12, y + 61, 171, 4, kc[i]);
             ui_text(u, px + 12, y + 17, 24, 1, C_INK, kn[i], 130, 0);
             snprintf(cnt, sizeof cnt, "%d", v->kind_n[kk[i]]);
@@ -364,9 +405,9 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                     char key[24];
                     if (tx + tw < 12 || tx > 1268) continue;
                     ui_rrect(u, tx, y, tw, 136, 10, C_PANEL, 0);
-                    ui_rrect(u, tx, y, tw, 136, 10, 0x222326, 2);
+                    ui_rrect(u, tx, y, tw, 136, 10, C_EDGE, 2);
                     nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 14, 136, 68, 0);
-                    if (t[i].badge[0]) { ui_rrect(u, tx + 12, y + 96, 136, 28, 14, C_AMBER, 0); ui_text(u, tx + 12, y + 99, 19, 1, 0x1a1205, t[i].badge, 136, 1); }
+                    if (t[i].badge[0]) { ui_rrect(u, tx + 12, y + 96, 136, 28, 14, C_AMBER, 0); ui_text(u, tx + 12, y + 99, 19, 1, C_ONAMBER, t[i].badge, 136, 1); }
                     ui_text(u, tx + 164, y + 14, 30, 1, C_INK, t[i].title, 226, 0);
                     ui_text(u, tx + 164, y + 56, 23, 0, C_MUTED, t[i].sub, 226, 0);
                     snprintf(key, sizeof key, sec ? "hp_t%d" : "hn_t%d", i + 1);
@@ -376,7 +417,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                 nat_clamp_hits(n, hit0, 12, 1268, y, y + 136);
                 if (n->max_sx[sec] > 0) {   /* where in the row: a thin bar under it */
                     int tw2 = 1232, th = tw2 * 1232 / (1232 + n->max_sx[sec]);
-                    ui_fill(u, 24, y + 142, tw2, 4, 0x222326);
+                    ui_fill(u, 24, y + 142, tw2, 4, C_EDGE);
                     ui_fill(u, 24 + (tw2 - th) * sx / n->max_sx[sec], y + 142, th, 4, C_DIM);
                 }
             }
@@ -389,79 +430,144 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         n->vp_y0 = ctop; n->vp_y1 = ctop + vh;
         ui_clip(u, 0, ctop, u->W, vh);
         y = ctop - sy;
-        /* kind chips, then the styles and tags of what is listed */
+        /* the filters, each row under its name: type, style, tag, then sort, source and the letters */
         static const char *kn[7] = { "All", "Instruments", "Effects", "Addins", "MIDI", "Apps", "Controllers" };
         static const int ko[7] = { 0, 1, 2, 4, 3, 5, 6 };   /* the order shown; ko is the engine's kind number */
         ui_chip_t kc[7];
-        for (int i = 0; i < 7; i++) { memset(&kc[i], 0, sizeof kc[i]); snprintf(kc[i].label, sizeof kc[i].label, "%s", kn[i]); kc[i].count = v->kind_n[ko[i]]; kc[i].on = v->kind == ko[i]; }
-        int ky = y;
-        int sh = ui_chips_layout(u, kc, 7, 24, ky, NAT_RIGHT - 24, 46, 16, 8, 22, 1);
-        ui_chips_draw(u, kc, 7, 16, 22, C_PANEL, C_LINE, C_AMBER, C_INK, C_DIM);
+        int nk = v->manage ? 5 : 7;   /* MANAGE lists what is installed: no apps or controllers there */
+        for (int i = 0; i < nk; i++) { memset(&kc[i], 0, sizeof kc[i]); snprintf(kc[i].label, sizeof kc[i].label, "%s", kn[i]); kc[i].count = v->kind_n[ko[i]]; kc[i].on = v->kind == ko[i]; }
+        nat_row_label(u, y, 44, "TYPE");
+        int sh = ui_chips_layout(u, kc, nk, NAT_CHIPX, y, NAT_RIGHT - NAT_CHIPX, 44, 16, 8, 22, 1);
+        ui_chips_draw(u, kc, nk, 16, 22, C_PANEL, C_LINE, C_AMBER, C_INK, C_DIM);
         for (int i = 0; i < sh; i++) { char key[24]; snprintf(key, sizeof key, "nv_kind%d", ko[i]); nat_hit(n, kc[i].x, kc[i].y, kc[i].w, kc[i].h, key, "1", 1); }
-        y += 46 + 8;
+        y += 44 + 8;
         if (v->nstyles > 0) {
             ui_chip_t sc[NV_CHIPS];
             for (int i = 0; i < v->nstyles; i++) { memset(&sc[i], 0, sizeof sc[i]); snprintf(sc[i].label, sizeof sc[i].label, "%s", v->styles[i].label); sc[i].count = v->styles[i].count; sc[i].on = v->styles[i].on; }
-            nat_chip_rows(u, n, "style_set%d", 1, sc, v->nstyles, &y, 42, 22, 1);
+            nat_chip_rows(u, n, "STYLE", "style_set%d", 1, sc, v->nstyles, &y, 42, 21, 1);
         }
         if (v->ntags > 0) {
             ui_chip_t tc[NV_CHIPS];
             for (int i = 0; i < v->ntags; i++) { memset(&tc[i], 0, sizeof tc[i]); snprintf(tc[i].label, sizeof tc[i].label, "#%s", v->tags[i].label); tc[i].count = v->tags[i].count; tc[i].on = v->tags[i].on; }
-            nat_chip_rows(u, n, "tag_set%d", 1, tc, v->ntags, &y, 40, 21, 1);
+            nat_chip_rows(u, n, "TAG", "tag_set%d", 1, tc, v->ntags, &y, 42, 21, 1);
+        }
+        {
+            static const char *sn[4] = { "Updated", "Newest", "Popular", "Name" };   /* the engine's sort numbers, 0..3 */
+            static const char *on[3] = { "All", "Open", "Closed" };
+            int cx = NAT_CHIPX;
+            nat_row_label(u, y, 44, "SORT");
+            for (int i = 0; i < 4; i++) {
+                char val[12];
+                snprintf(val, sizeof val, "%d", i);
+                int w = (int)ui_text_w(u, 1, 22, sn[i], NULL) + 30;
+                nat_button(u, n, cx, y, w, 44, sn[i], v->sort == i ? C_AMBER : C_LINE, v->sort == i ? C_ONAMBER : C_INK, v->sort != i, "sort", val, 0);
+                cx += w + 6;
+            }
+            cx += 24;
+            ui_text(u, cx, y + 10, 19, 1, C_DIM, "SOURCE", 0, 0);
+            cx += (int)ui_text_w(u, 1, 19, "SOURCE", NULL) + 14;
+            for (int i = 0; i < 3; i++) {
+                char key[24];
+                snprintf(key, sizeof key, "src_set%d", i);
+                int w = (int)ui_text_w(u, 1, 22, on[i], NULL) + 30;
+                nat_button(u, n, cx, y, w, 44, on[i], v->srcf == i ? C_AMBER : C_LINE, v->srcf == i ? C_ONAMBER : C_INK, v->srcf != i, key, "1", 1);
+                cx += w + 6;
+            }
+            cx += 24;
+            char az[16];
+            if (v->azf) snprintf(az, sizeof az, "A-Z: %c", v->azf); else snprintf(az, sizeof az, "A-Z");
+            nat_button(u, n, cx, y, 130, 44, az, v->azf || n->az_open ? C_AMBER : C_LINE, v->azf || n->az_open ? C_ONAMBER : C_INK, !(v->azf || n->az_open), "az_toggle", "1", 1);
+            y += 44 + 8;
+        }
+        if (n->az_open) {   /* '#', A to Z and ALL, two rows of fourteen */
+            int w = (NAT_RIGHT - 24 - 13 * 8) / 14;
+            for (int k = 0; k <= 27; k++) {
+                char key[24], lab[4];
+                snprintf(key, sizeof key, "az_set%d", k);
+                if (k == 27) snprintf(lab, sizeof lab, "All"); else snprintf(lab, sizeof lab, "%c", k ? 'A' + k - 1 : '#');
+                int sel = k == 27 ? !v->azf : v->azf == (k ? 'A' + k - 1 : '#');
+                nat_button(u, n, 24 + (k % 14) * (w + 8), y + (k / 14) * 56, w, 48, lab, sel ? C_AMBER : C_LINE, sel ? C_ONAMBER : C_INK, !sel, key, "1", 1);
+            }
+            y += 2 * 56;
         }
         /* the breadcrumb of what is chosen, with one tap to clear it */
-        if (v->kind || v->style[0] || v->tag[0] || v->query[0]) {
+        if (v->kind || v->style[0] || v->tag[0] || v->query[0] || v->azf || v->srcf) {
             char crumb[400] = "";
             static const char *kl[7] = { "All", "Instruments", "Effects", "Addins", "MIDI", "Apps", "Controllers" };
-            snprintf(crumb, sizeof crumb, "%s%s%s%s%s%s%s", kl[v->kind], v->style[0] ? "  \xe2\x80\xba  " : "", v->style, v->tag[0] ? "  \xe2\x80\xba  #" : "", v->tag,
-                     v->query[0] ? "  \xe2\x80\xba  \xe2\x80\x9c" : "", v->query[0] ? v->query : "");
-            if (v->query[0]) strncat(crumb, "\xe2\x80\x9d", sizeof crumb - strlen(crumb) - 1);
+            snprintf(crumb, sizeof crumb, "%s%s%s%s%s", kl[v->kind], v->style[0] ? "  \xe2\x80\xba  " : "", v->style, v->tag[0] ? "  \xe2\x80\xba  #" : "", v->tag);
+            size_t o = strlen(crumb);
+            if (v->srcf) o += (size_t)snprintf(crumb + o, sizeof crumb - o, "  \xe2\x80\xba  %s source", v->srcf == 1 ? "open" : "closed");
+            if (v->azf && o < sizeof crumb) o += (size_t)snprintf(crumb + o, sizeof crumb - o, "  \xe2\x80\xba  %c", v->azf);
+            if (v->query[0] && o < sizeof crumb) snprintf(crumb + o, sizeof crumb - o, "  \xe2\x80\xba  \xe2\x80\x9c%s\xe2\x80\x9d", v->query);
             float cw = ui_text(u, 24, y + 2, 22, 0, C_MUTED, crumb, 900, 0);
             ui_text(u, 24 + (int)cw + 16, y - 1, 28, 1, C_DIM, "x", 24, 0);
             nat_hit(n, 24 + (int)cw + 4, y - 6, 52, 38, "filters_clear", "1", 1);
             y += 34;
         }
         y += 4;
-        /* the rows: after the chips, one tall list; the engine sent the window v->first.. that shows */
-        int rh = NAT_RH, rows_y = y;
+        /* the plugins: after the filters, one tall page of lines (a grid of three, or one a line); the engine sent the window v->first.. */
+        int cols = n->list_view ? 1 : 3, ih = n->list_view ? NAT_RH : NAT_GRID_H, rows_y = y;
+        int lines = (v->total + cols - 1) / cols;
+        n->item_h = ih;
+        n->cols = cols;
         n->hdr_h = rows_y - (ctop - sy);
-        n->fit = vh / rh < 1 ? 1 : vh / rh;
-        n->max_y = n->hdr_h + v->total * rh - vh > 0 ? n->hdr_h + v->total * rh - vh : 0;
+        n->fit = vh / ih < 1 ? 1 : vh / ih;
+        n->max_y = n->hdr_h + lines * ih - vh > 0 ? n->hdr_h + lines * ih - vh : 0;
         if (sy > n->max_y) sy = n->max_y;
         n->pos_n = v->total;
-        n->pos_a = v->total ? (sy > n->hdr_h ? (sy - n->hdr_h) / rh : 0) + 1 : 0;
-        { int rel = sy + vh - n->hdr_h; n->pos_b = v->total && rel > 8 ? (rel - 8) / rh + 1 : 0; if (n->pos_b > v->total) n->pos_b = v->total; }
+        n->pos_a = v->total ? (sy > n->hdr_h ? (sy - n->hdr_h) / ih : 0) * cols + 1 : 0;
+        { int rel = sy + vh - n->hdr_h; n->pos_b = v->total && rel > 8 ? ((rel - 8) / ih + 1) * cols : 0; if (n->pos_b > v->total) n->pos_b = v->total; }
         for (int i = 0; i < v->nrow; i++) {
             const nrow_t *r = &v->row[i];
-            int ry = rows_y + (v->first + i) * rh, rhit0 = n->nhit;
-            char key[24];
-            if (ry + 90 < ctop || ry > ctop + vh) continue;
-            ui_rrect(u, 24, ry, NAT_RIGHT - 24, 90, 10, C_PANEL, 0);
-            ui_rrect(u, 24, ry, NAT_RIGHT - 24, 90, 10, 0x222326, 2);
-            nat_thumb(u, n, r->id, r->name, 34, ry + 11, 136, 68, 0);
-            snprintf(key, sizeof key, "row%d_open", v->first + i + 1);
-            nat_hit(n, 24, ry, 740, 90, key, "1", 1);
-            int rx = NAT_RIGHT - 14 - 12;
+            int at = v->first + i, ry = rows_y + (at / cols) * ih, rhit0 = n->nhit;
+            char key[24], open[24], ver[60];
+            if (ry + ih < ctop || ry > ctop + vh) continue;
+            snprintf(open, sizeof open, "row%d_open", at + 1);
+            snprintf(key, sizeof key, "row%d_act", at + 1);
+            const char *actkey = key;
             uint32_t bg, ink; int ring;
             const char *lab = nat_state_label(r->state, &bg, &ink, &ring);
-            if (lab) { rx -= 170; nat_button(u, n, rx, ry + 17, 170, 56, lab, bg, ink, ring, (snprintf(key, sizeof key, "row%d_act", v->first + i + 1), key), "1", 1); rx -= 14; }
-            char ver[60];
+            if (v->manage && r->state == 3) { lab = "MORE"; bg = C_LINE; ink = C_INK; ring = 1; actkey = open; }   /* MANAGE: what is installed opens its details (reinstall, remove) */
             snprintf(ver, sizeof ver, "%s%s%s", r->from[0] && r->from[0] != ' ' ? r->from : "", r->from[0] && r->from[0] != ' ' ? "  \xe2\x86\x92  " : "", r->ver);
-            float vw = ui_text_w(u, 1, 25, ver, NULL);
-            ui_text(u, rx - (int)vw, ry + 10, 25, 1, C_INK, ver, 0, 0);
-            int by = ry + 50;   /* badges under the version, right to left */
-            if (r->closed) { rx -= 0; ui_text(u, rx - 110, by, 20, 1, C_PURPLE, "CLOSED", 0, 0); }
-            else if (r->chan == 2) ui_text(u, rx - 62, by, 20, 1, C_AMBER, "BETA", 0, 0);
-            else if (r->cpu) ui_text(u, rx - 52, by, 20, 1, C_RED, "CPU", 0, 0);
-            int tx = 184, tw = rx - 150 - tx;
-            ui_text(u, tx, ry + 10, 31, 1, C_INK, r->name, (float)tw, 0);
-            ui_text(u, tx, ry + 52, 23, 0, C_MUTED, r->meta, (float)tw, 0);
+            const char *flag = r->closed ? "CLOSED" : r->chan == 2 ? "BETA" : r->cpu ? "CPU" : NULL;
+            uint32_t flagc = r->closed ? C_PURPLE : r->chan == 2 ? C_WARN : C_RED;
+            if (cols == 1) {
+                ui_rrect(u, 24, ry, NAT_RIGHT - 24, 90, 10, C_PANEL, 0);
+                ui_rrect(u, 24, ry, NAT_RIGHT - 24, 90, 10, C_EDGE, 2);
+                nat_thumb(u, n, r->id, r->name, 34, ry + 11, 136, 68, 0);
+                nat_hit(n, 24, ry, 740, 90, open, "1", 1);
+                int rx2 = NAT_RIGHT - 14 - 12;
+                if (lab) { rx2 -= 170; nat_button(u, n, rx2, ry + 17, 170, 56, lab, bg, ink, ring, actkey, "1", 1); rx2 -= 14; }
+                float vw = ui_text_w(u, 1, 25, ver, NULL);
+                ui_text(u, rx2 - (int)vw, ry + 10, 25, 1, C_INK, ver, 0, 0);
+                int sw2 = nat_signals(u, 0, 0, r->downloads, r->likes, r->works, 0);
+                nat_signals(u, rx2 - sw2, ry + 50, r->downloads, r->likes, r->works, 1);
+                int right = rx2 - (sw2 > (int)vw ? sw2 : (int)vw) - 20;
+                if (flag) { int fw = (int)ui_text_w(u, 1, 20, flag, NULL); ui_text(u, rx2 - sw2 - fw - (sw2 ? 18 : 0), ry + 50, 20, 1, flagc, flag, 0, 0); if (right > rx2 - sw2 - fw - 36) right = rx2 - sw2 - fw - 36; }
+                int tx = 184, tw = right - tx;
+                ui_text(u, tx, ry + 10, 31, 1, C_INK, r->name, (float)tw, 0);
+                ui_text(u, tx, ry + 52, 23, 0, C_MUTED, r->meta, (float)tw, 0);
+            } else {
+                int cw = (NAT_RIGHT - 24 - 2 * 12) / 3, gx = 24 + (at % 3) * (cw + 12), gh = NAT_GRID_H - 10;
+                ui_rrect(u, gx, ry, cw, gh, 10, C_PANEL, 0);
+                ui_rrect(u, gx, ry, cw, gh, 10, C_EDGE, 2);
+                nat_hit(n, gx, ry, cw, gh, open, "1", 1);
+                nat_thumb(u, n, r->id, r->name, gx + 10, ry + 10, 112, 68, 0);
+                int tx = gx + 132, tw = cw - 132 - 10;
+                ui_text(u, tx, ry + 8, 24, 1, C_INK, r->name, (float)tw, 0);
+                ui_text(u, tx, ry + 38, 18, 0, C_MUTED, r->meta, (float)tw, 0);
+                float vw = ui_text(u, tx, ry + 62, 18, 1, C_DIM, ver, (float)tw, 0);
+                if (flag) ui_text(u, tx + (int)vw + 12, ry + 62, 18, 1, flagc, flag, 0, 0);
+                nat_signals(u, gx + 12, ry + gh - 36, r->downloads, r->likes, r->works, 1);
+                if (lab) nat_button(u, n, gx + cw - 10 - 126, ry + gh - 52, 126, 44, lab, bg, ink, ring, actkey, "1", 1);
+            }
             nat_clamp_hits(n, rhit0, 0, u->W, ctop, ctop + vh);
         }
         ui_noclip(u);
         nat_clamp_hits(n, hit0, 0, u->W, ctop, ctop + vh);
         nat_nav(u, n, ctop, vh, sy);
-        if (v->nrow == 0) ui_text(u, 24, y + 40, 28, 0, C_DIM, v->kind == 5 ? "No MPC apps listed yet" : "Nothing here: try another style or clear the filter", 1000, 0);
+        if (v->nrow == 0) ui_text(u, 24, y + 40, 28, 0, C_DIM, v->manage == 2 ? "Everything is up to date" : v->manage ? "No catalog plugins installed yet"
+                                  : v->kind == 5 ? "No MPC apps listed yet" : "Nothing here: try another style or clear the filter", 1000, 0);
     }
     nat_footer(u, n, v, Hc, 1);
 }

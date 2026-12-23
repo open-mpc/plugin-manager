@@ -2,7 +2,7 @@
  * and drawn without it (native.h). Strings are copies. */
 #ifndef PM_NVIEW_H
 #define PM_NVIEW_H
-#define NV_ROWS 9
+#define NV_ROWS 24   /* rows sent: the grid shows three a line */
 #define NV_CHIPS 16
 #define NV_TILES 12   /* tiles per shelf the screen can swipe through */
 typedef struct {
@@ -10,12 +10,14 @@ typedef struct {
     int state;       /* manager.c's S_*: 0 none, 1 install, 2 update, 3 installed, 4 queued install, 5 queued update, 6 queued removal, 7 disabled, 8 menu, 9 register, 10 queued register */
     int chan;        /* 0 none, 1 stable, 2 beta */
     int cpu, old, closed, app;
+    int downloads, likes, works;   /* the catalog's count, and the community's from the signals service (#65) */
 } nrow_t;
 typedef struct { char id[40], title[72], sub[100], badge[24]; int batch; } ntile_t;
 /* the details of one plugin (DESIGN.md "details view"): the strings are the ones the skin page shows for d_name, d_by, d_f_version ... */
 typedef struct {
     char id[40], name[72], by[160], ver[24], chan[12], size[24], released[24], downloads[16], cpu[48], tested[60];
     char summary[720], closed1[160], closed2[200], wn_head[48], wn[480], tags_head[80];
+    char social[64];   /* "12 likes  ·  works for 11", "" none */
     int state;       /* manager.c's S_*: 8 = its menu (REINSTALL, REMOVE) is open */
     int installed;   /* 1: it is installed (the MORE menu is offered) */
     int cpuk;        /* 1 pass, 2 warn, 3 fail, 4 no bench */
@@ -28,8 +30,13 @@ typedef struct {
     ndet_t d;
     int home;        /* 1: the shelf home */
     int kind;        /* 0 all, 1 instruments, 2 effects, 3 addins, 4 MIDI, 5 apps */
+    int manage;      /* 0 DISCOVER, 1 MANAGE: installed, 2 MANAGE: updates */
+    int installed;   /* how many are installed (the MANAGE switch) */
+    int srcf;        /* 0 all, 1 open source, 2 closed source */
+    int azf;         /* the A-Z filter: 0 none, '#' or 'A'..'Z' */
+    int light;       /* the light theme */
     int kind_n[7];   /* counts per kind (the pads; [0] is all) */
-    int sort;        /* 0 name, 1 newest, 2 downloads, 3 updated (the engine's order) */
+    int sort;        /* 0 last updated, 1 newest, 2 downloads, 3 name (the engine's order) */
     char query[64], style[32], tag[40];
     struct { char label[48]; int count; int on; } styles[NV_CHIPS]; int nstyles;
     struct { char label[48]; int count; int on; } tags[NV_CHIPS]; int ntags;

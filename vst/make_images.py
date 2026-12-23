@@ -116,12 +116,10 @@ def main():
         + text(1256, 38, "SETTINGS", 20, MUTED, 700, anchor="end", spacing=2)
         + '<rect y="556" width="1280" height="72" fill="%s"/><rect y="556" width="1280" height="1" fill="%s"/>' % (PANEL, LINE)
         + text(40, 599, "Kept beside MPC.settings. Changes marked \"restart\" apply the next time MPC starts.", 22, DIM, 600))
-    for nm, title, desc in (("theme", "THEME", "Light or dark. MPC keeps skins in memory, so a change shows after the next restart."),
+    for nm, title, desc in (("theme", "THEME", "Light or dark. Discover and Manage change at once; these other pages after a restart."),
                             ("beta", "BETA PLUGINS", "Show beta releases in Discover. Plugins you have installed always show."),
-                            ("web", "WEB PAGE", "Serve the plugin list on your network (port 8790) while this plugin is loaded."),
-                            ("bgsrv", "BACKGROUND SERVER", "Keep the web page on your network all the time, started at boot — no need to load this plugin."),
-                            ("cache", "IMAGE CACHE", "MPC's skin cache fills up and then skins draw black. Clearing restarts MPC (APPLY)."),
-                            ("thumbs", "THUMBNAILS", "Pictures for plugins added to the catalog since this release.")):
+                            ("bgsrv", "BACKGROUND SERVER", "Serve the plugin list on your network (port 8790) whenever MPC is on."),
+                            ("cache", "IMAGE CACHE", "MPC's skin cache fills up and then skins draw black. Clearing restarts MPC (APPLY).")):
         svg("set_row_%s.svg" % nm, 1232, 72, '<rect x="0.5" y="0.5" width="1231" height="71" rx="8" fill="%s" stroke="%s"/>' % (PANEL, LINE)
             + text(28, 30, title, 26, INK, 700, spacing=1) + text(28, 58, desc, 21, DIM, 600))
     svg("set_get.svg", 150, 46, '<rect x="1" y="1" width="148" height="44" rx="8" fill="%s" stroke="%s" stroke-width="2"/>' % (PANEL, AMBER)

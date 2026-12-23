@@ -27,6 +27,11 @@ int main(void) {
     if (ui_font_load(&U, "vst/TitilliumWeb-SemiBold.ttf", "vst/TitilliumWeb-Bold.ttf")) { printf("FAIL: fonts\n"); return 1; }
     N.tile = no_tile;
     setenv("PM_TILES_RAM", "1", 1);
+    {   /* the community's counts, as the signals service sends them: the screen shows likes and "works for me" */
+        FILE *f = fopen("/tmp/counts.json", "w");
+        if (f) { fputs("{\"counts\":{\"nobody\":{\"working\":1,\"likes\":1,\"versions\":{\"1.0\":1}},\"alpha-addin\":{\"working\":7,\"likes\":42,\"versions\":{}}}}", f); fclose(f); }
+        setenv("PM_COUNTS_URL", "file:///tmp/counts.json", 1);
+    }
     system("rm -rf /tmp/openmpc-pm; mkdir -p /tmp/openmpc-pm");
     M = mgr_create(NULL);
     if (!M) return 1;
@@ -100,7 +105,7 @@ int main(void) {
     CHECK(tap_key("hk_open1") == 0, "tap the Instruments pad");
     mgr_set_param(M, "nfirst", "0"); draw(NULL);
     char id3[40]; snprintf(id3, sizeof id3, "%s", V.row[3].id);
-    CHECK(V.first == 0 && V.nrow == NV_ROWS && V.total > 12, "a window of %d rows from %d of %d", V.nrow, V.first, V.total);
+    CHECK(V.first == 0 && V.nrow == (V.total < NV_ROWS ? V.total : NV_ROWS) && V.total > 12, "a window of %d rows from %d of %d", V.nrow, V.first, V.total);
     mgr_set_param(M, "nfirst", "3"); draw(NULL);
     CHECK(V.first == 3 && !strcmp(V.row[0].id, id3), "the window now starts at row 4: %s vs %s", V.row[0].id, id3);
     mgr_set_param(M, "row4_open", "1"); mgr_set_param(M, "row4_open", "0"); usleep(300000);
@@ -147,6 +152,28 @@ int main(void) {
     CHECK(tap_key("search_btn") == 0, "tap search");
     draw(NULL);
     CHECK(!V.plain, "with the keyboard up the skin page draws (plain %d)", V.plain);
+    /* likes and works reach the rows; MANAGE is drawn natively; the SOURCE and A-Z chips filter */
+    mgr_set_param(M, "home_show", "1"); mgr_set_param(M, "home_show", "0"); usleep(300000);
+    mgr_set_param(M, "nv_kind4", "1"); mgr_set_param(M, "nv_kind4", "0"); usleep(300000);
+    mgr_set_param(M, "nfirst", "0"); draw(NULL);
+    int liked = -1; for (int i = 0; i < V.nrow; i++) if (!strcmp(V.row[i].id, "alpha-addin")) liked = i;
+    CHECK(liked < 0 || (V.row[liked].likes == 42 && V.row[liked].works == 7), "alpha's counts: %d likes, %d works", liked < 0 ? -1 : V.row[liked].likes, liked < 0 ? -1 : V.row[liked].works);
+    mgr_set_param(M, "m_inst", "1"); mgr_set_param(M, "m_inst", "0"); usleep(300000);
+    draw(NULL);
+    CHECK(V.manage == 1 && V.plain && !V.home && V.total == V.installed, "MANAGE, installed: manage %d plain %d, %d listed of %d installed", V.manage, V.plain, V.total, V.installed);
+    CHECK(tap_key("m_upd") == 0, "tap UPDATES");
+    draw(NULL);
+    CHECK(V.manage == 2 && V.total == V.updates, "updates: %d listed, %d updates", V.total, V.updates);
+    CHECK(tap_key("src_set2") == 0, "tap SOURCE closed");
+    draw(NULL);
+    CHECK(V.srcf == 2, "closed source only: %d", V.srcf);
+    mgr_set_param(M, "src_set0", "1"); mgr_set_param(M, "src_set0", "0"); usleep(300000);
+    mgr_set_param(M, "az_set26", "1"); mgr_set_param(M, "az_set26", "0"); usleep(300000);
+    draw(NULL);
+    CHECK(V.azf == 'Z' && V.srcf == 0, "the letter Z: %c", V.azf ? V.azf : '-');
+    mgr_set_param(M, "az_set27", "1"); mgr_set_param(M, "az_set27", "0"); usleep(300000);
+    draw(NULL);
+    CHECK(!V.azf, "All letters again");
     mgr_destroy(M);
     printf(bad ? "native_engine_test: %d FAILED\n" : "native_engine_test OK\n", bad);
     return bad != 0;

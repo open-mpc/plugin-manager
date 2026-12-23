@@ -186,6 +186,7 @@ typedef struct {
     char azf;                     /* the A-Z filter: 0 none, '#' or 'A'..'Z' (the first letter or digit of the name) */
     int menu_open;                /* the header's dropdown that is open: 0 none, 1 filter, 2 sort, 3 drive, 4 A-Z, 5 source */
     int srcf;                     /* the source filter: 0 all, 1 open source, 2 closed source (not saved) */
+    struct count { char id[40]; int likes, works; } *counts; int ncounts;   /* the community's likes and "works for me", by id (the signals service) */
     int kb;                       /* the search keyboard is open */
     char q[28];                   /* the search (typed on the drawn keyboard), "" none */
     int view;                     /* the skin tab up: 0 DISCOVER, 1 MANAGE (tab_shown) */
@@ -1471,6 +1472,58 @@ static void tp_load(mgr_t *m) {   /* the worker, on each refresh; offline keeps 
     } else logf_("thumbnail pack: no index for %s (%s)", PM_VERSION, THUMBS_URL);   /* a release with no pack yet: nothing to offer */
     free(t);
 }
+/* Likes and "works for me" (#65), from the catalog's signals service: a public read that sends nothing. Only the app's daemon asks (its screen
+ * shows them). {"counts":{"<id>":{"working":2,"likes":6,...}}} */
+#define COUNTS_URL "https://openmpc-signals.open-mpc.workers.dev/api/counts"
+#define COUNTS_MAX 2000
+typedef struct { struct count *c; int n; } counts_t;
+static const char *count_member(const char *k, const char *v, void *ud) {
+    struct count *c = ud;
+    if (*v >= '0' && *v <= '9') {
+        if (!strcmp(k, "likes")) c->likes = atoi(v);
+        else if (!strcmp(k, "working")) c->works = atoi(v);
+    }
+    return NULL;
+}
+static const char *counts_member(const char *k, const char *v, void *ud) {
+    counts_t *x = ud;
+    if (*v != '{' || x->n >= COUNTS_MAX || strlen(k) >= sizeof x->c[0].id) return NULL;
+    struct count *c = &x->c[x->n];
+    memset(c, 0, sizeof *c);
+    snprintf(c->id, sizeof c->id, "%s", k);
+    const char *q = jobject(v, count_member, c);
+    if (q) x->n++;
+    return q;
+}
+static const char *counts_top(const char *k, const char *v, void *ud) {
+    return *v == '{' && !strcmp(k, "counts") ? jobject(v, counts_member, ud) : NULL;
+}
+static int counts_parse(const char *json, counts_t *x) {   /* 0 when it read; x->c is allocated */
+    x->n = 0;
+    x->c = calloc(COUNTS_MAX, sizeof *x->c);
+    if (x->c && jobject(json, counts_top, x) && x->n) return 0;
+    free(x->c); x->c = NULL; x->n = 0;
+    return -1;
+}
+static void counts_load(mgr_t *m) {   /* the worker, on each refresh; offline keeps what was read before */
+    const char *u = getenv("PM_COUNTS_URL");
+    if (!u && !getenv("PM_APP_SERVER")) return;
+    sink_t s = {0};
+    counts_t x = {0};
+    int ok = fetch(m, u ? u : COUNTS_URL, &s) == 0 && s.buf && !counts_parse(s.buf, &x);
+    free(s.buf);
+    if (!ok) return;
+    pthread_mutex_lock(&m->mu);
+    free(m->counts);
+    m->counts = x.c; m->ncounts = x.n;
+    m->rev++;
+    pthread_mutex_unlock(&m->mu);
+}
+static const struct count *count_of(const mgr_t *m, const char *id) {
+    for (int i = 0; i < m->ncounts; i++) if (!strcmp(m->counts[i].id, id)) return &m->counts[i];
+    return NULL;
+}
+
 /* the pack can go in: one is published for this version, newer than the skin's, and both theme skins are here to take it */
 static int tp_offer(const mgr_t *m) { return (m->tp_plug || m->tp_app) && m->tp.rev > m->tp_have && m->tp.files > 0; }
 static int tp_queued(const mgr_t *m) { return m->thumbsq && tp_offer(m); }
@@ -2139,7 +2192,7 @@ static void tp_targets(mgr_t *m) {
     char a[360];
     long long hp = 0, ha = 0;
     m->tp_plug = !m->theme_app && m->theme_can && m->own[0];
-    m->tp_app = app_installed();
+    m->tp_app = app_installed() && !getenv("PM_APP_SERVER");   /* the 3.0 app fetches its tiles by itself (src/tiles.h): no pack to offer */
     if (m->tp_plug) { snprintf(a, sizeof a, "%s/Plugin Skins/.thumbs-rev", m->own); hp = rev_in(a); }
     if (m->tp_app) ha = rev_in(APP_DIR "/thumbs/rev");
     m->tp_have = m->tp_plug && m->tp_app ? (hp < ha ? hp : ha) : m->tp_plug ? hp : ha;
@@ -3250,6 +3303,7 @@ static void do_refresh(mgr_t *m) {
     patches_load(m);
     apps_load(m);
     tp_load(m);
+    counts_load(m);
     scan_installed(m->dev, tmp, l.n);
     detect_orphans(m->dev);
     l.n = add_orphans(m->dev, tmp, l.n);
@@ -4853,7 +4907,7 @@ static void *mgr_create(const char *data_dir) {
         cfg_base_guess(b0, sizeof b0);
         if (b0[0]) { m->show_beta = cfg_get(b0, "beta", 1); m->web_pref = cfg_get(b0, "web", 1); }
     }
-    m->web_on = m->web_pref && !getenv("PM_NO_WEB") && !pthread_create(&m->web, NULL, web_thread, m);
+    m->web_on = (m->web_pref || getenv("PM_APP_SERVER")) && !getenv("PM_NO_WEB") && !pthread_create(&m->web, NULL, web_thread, m);   /* the app: the thread runs, the switch is asked per request */
     return m;
 }
 
@@ -4870,6 +4924,7 @@ static void mgr_destroy(void *inst) {
     if (m->tc) { tcache_free(m->tc); free(m->tc); }
     free(m->tidx.e);
     free(m->dev);
+    free(m->counts);
     free(m);
 }
 
@@ -5496,7 +5551,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         if (k >= 1 && k <= nt) { if (!strcmp(m->tag, nm[k - 1])) m->tag[0] = 0; else snprintf(m->tag, sizeof m->tag, "%s", nm[k - 1]); }
         m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
     } else if (v >= 0.5 && !strcmp(key, "filters_clear")) {   /* the breadcrumb's x: the kind, style, tag and search go; the list stays */
-        m->kindf = 0; m->stylef[0] = 0; m->tag[0] = 0; m->q[0] = 0; m->kb = 0; m->appd = 0; m->page = 0; m->home = 0;
+        m->kindf = 0; m->stylef[0] = 0; m->tag[0] = 0; m->q[0] = 0; m->srcf = 0; m->azf = 0; m->kb = 0; m->appd = 0; m->page = 0; m->home = 0;
     }
     else if (!strncmp(key, "style_pick", 10) && key[10] >= '1' && key[10] <= '9' && m->menu_open == 6) {   /* a row of the STYLE menu (1 is All) */
         char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), k = atoi(key + 10);
@@ -5506,6 +5561,14 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->menu = -1;
         m->detail[0] = 0;
         m->wsel = m->wsel_on = m->wsel_half = 0;
+    }
+    else if (v >= 0.5 && !strncmp(key, "src_set", 7) && key[7] >= '0' && key[7] <= '2' && !key[8]) {   /* the native screen's SOURCE chips */
+        m->srcf = key[7] - '0';
+        m->home = 0; m->page = 0; m->menu = -1; m->wsel = m->wsel_on = m->wsel_half = 0;
+    }
+    else if (v >= 0.5 && !strncmp(key, "az_set", 6) && key[6] >= '0' && key[6] <= '9') {   /* the native screen's A-Z row: 0 '#', 1..26 A..Z, 27 all */
+        int k = atoi(key + 6);
+        if (k <= 27) { m->azf = k == 27 ? 0 : k == 0 ? '#' : (char)('A' + k - 1); m->home = 0; m->page = 0; m->menu = -1; m->wsel = m->wsel_on = m->wsel_half = 0; }
     }
     else if (!strncmp(key, "src_pick", 8) && key[8] >= '1' && key[8] <= '3' && m->menu_open == 5) {
         m->srcf = key[8] - '1';
@@ -5554,6 +5617,9 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (!strcmp(key, "set_thumbs_btn") && !busy) {   /* SETTINGS: queue / cancel the thumbnail pack (DESIGN 6c) */
         if (tp_offer(m)) { m->thumbsq = !m->thumbsq; m->ready = 0; }
     } else if (!strcmp(key, "set_web_btn")) {   /* SETTINGS: the web page, from the next MPC start */
+        m->web_pref = !m->web_pref;
+        cfg_save(m);
+    } else if (!strcmp(key, "set_bgsrv_btn") && getenv("PM_APP_SERVER")) {   /* the app: its daemon is the background server; the switch serves the web page or not, at once */
         m->web_pref = !m->web_pref;
         cfg_save(m);
     } else if (!strcmp(key, "set_bgsrv_btn")) {   /* SETTINGS: install/remove the always-on background server (Gen2) */
@@ -5680,9 +5746,9 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     int idx[MAXPKG], nv = visible(m, idx);
     int al = apps_list(m), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     v->rev = m->rev;
-    v->plain = m->loaded && m->tab == 0 && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
+    v->plain = m->loaded && m->tab >= 0 && m->tab <= 2 && !m->detail[0] && !m->kb && !m->menu_open && m->menu < 0 && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
     int di = detail_of(m);
-    v->det = m->loaded && m->tab == 0 && di >= 0 && !m->kb && !m->menu_open && (m->menu < 0 || m->menu == di) && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
+    v->det = m->loaded && m->tab >= 0 && m->tab <= 2 && di >= 0 && !m->kb && !m->menu_open && (m->menu < 0 || m->menu == di) && !m->confirm && !m->cwarn[0] && !busy && !m->appd;
     if (v->det) {   /* the details of pkg di: what is not a ready string is copied here, the rest is asked below with the skin page's own d_* params */
         const pkg_t *p = &m->pkg[di];
         ndet_t *d = &v->d;
@@ -5691,6 +5757,12 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         snprintf(d->wn, sizeof d->wn, "%s", p->whatsnew);
         wn_tidy(d->wn);
         d->wnk = p->wn_kind;
+        const struct count *c = count_of(m, p->id);
+        if (c && (c->likes || c->works)) {
+            if (c->likes && c->works) snprintf(d->social, sizeof d->social, "%d like%s  \xc2\xb7  works for %d", c->likes, c->likes == 1 ? "" : "s", c->works);
+            else if (c->likes) snprintf(d->social, sizeof d->social, "%d like%s", c->likes, c->likes == 1 ? "" : "s");
+            else snprintf(d->social, sizeof d->social, "works for %d", c->works);
+        }
         d->state = card_state(m, di);
         d->installed = installed(p) && !p->orphan;
         d->closed = p->closed;
@@ -5699,12 +5771,21 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     }
     v->home = shelf_on(m);
     v->kind = m->kindf;
+    v->manage = m->tab;
+    v->srcf = m->srcf;
+    v->azf = m->azf;
+    v->light = m->theme == 1;
+    for (int i = 0; i < m->npkg; i++) v->installed += m->pkg[i].url[0] && installed(&m->pkg[i]) && !local_twin(m, &m->pkg[i]) && !hidden_here(m, &m->pkg[i]);
     v->sort = m->sort;
     snprintf(v->query, sizeof v->query, "%s", m->q);
     snprintf(v->style, sizeof v->style, "%s", m->stylef);
     snprintf(v->tag, sizeof v->tag, "%s", m->tag);
     for (int k = 1; k <= 4; k++) {
-        for (int i = 0; i < m->npkg; i++) if (home_ok(m, &m->pkg[i]) && kind_of(&m->pkg[i]) == k) v->kind_n[k]++;
+        for (int i = 0; i < m->npkg; i++) {
+            const pkg_t *q = &m->pkg[i];
+            int in = m->tab == 0 ? home_ok(m, q) : q->url[0] && installed(q) && !local_twin(m, q) && !hidden_here(m, q) && (m->tab == 1 || has_update(q));
+            if (in && kind_of(q) == k) v->kind_n[k]++;
+        }
         v->kind_n[0] += v->kind_n[k];
     }
     v->kind_n[5] = m->napp;
@@ -5769,6 +5850,9 @@ static void nview_fill(mgr_t *m, nview_t *v) {
                 r->chan = !strcmp(p->channel, "beta") ? 2 : 1;
                 r->cpu = !strcmp(p->cpu, "WARN") || !strcmp(p->cpu, "FAIL");
                 r->closed = p->closed;
+                r->downloads = p->downloads;
+                const struct count *c = count_of(m, p->id);
+                if (c) { r->likes = c->likes; r->works = c->works; }
                 snprintf(r->tested, sizeof r->tested, "%s", p->tested);
             }
             v->nrow++;
@@ -6010,7 +6094,8 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     }
     else if (!strcmp(key, "set_web_txt")) snprintf(b, n, "%s%s", m->web_pref ? "ON" : "OFF", m->web_pref != m->web_on ? "  \xc2\xb7  restart" : "");
     else if (!strcmp(key, "set_bgsrv_txt")) {
-        if (app_installed()) snprintf(b, n, m->bg_on ? "run by the Plugin Manager app  \xc2\xb7  this plugin's is not needed" : "run by the Plugin Manager app");
+        if (getenv("PM_APP_SERVER")) snprintf(b, n, m->web_pref ? "ON" : "OFF");
+        else if (app_installed()) snprintf(b, n, m->bg_on ? "run by the Plugin Manager app  \xc2\xb7  this plugin's is not needed" : "run by the Plugin Manager app");
         else if (!m->bg_avail) snprintf(b, n, "not in this build");
         else if (!m->bg_on) snprintf(b, n, "OFF");
         else snprintf(b, n, "ON%s", m->bg_run ? "  \xc2\xb7  running" : "  \xc2\xb7  starts at boot");
@@ -6189,7 +6274,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "src_btn") || (!strncmp(key, "src_pick", 8) && key[8]) || !strcmp(key, "style_btn") || (!strncmp(key, "style_pick", 10) && key[10]) ||
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
-               !strcmp(key, "app_back") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
+               !strcmp(key, "app_back") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "src_set", 7) || !strncmp(key, "az_set", 6) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
                !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) ||
                !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");

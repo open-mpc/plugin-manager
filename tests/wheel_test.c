@@ -44,6 +44,17 @@ int main(void) {
         unsigned char in[] = {0xF0, 1, 2, 3, 0xF7, 0xB0, 0xF8, 100, 2, 0xC0, 5}, want[] = {0xF0, 1, 2, 3, 0xF7, 0xF8, 0xC0, 5};
         RUN("sysex and clock", in, want, 2);
     }
+    {   /* a mode button leaves; a release, another button and a pad on channel 10 do not; all pass through */
+        static const struct { unsigned char m[3]; int leave; } t[] = { {{0x90, 123, 127}, 1}, {{0x90, 52, 127}, 1}, {{0x90, 12, 1}, 1}, {{0x90, 121, 127}, 1},
+            {{0x90, 123, 0}, 0}, {{0x80, 123, 127}, 0}, {{0x90, 82, 127}, 0}, {{0x99, 52, 127}, 0} };
+        for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+            pm_wheel_t w;
+            memset(&w, 0, sizeof w);
+            unsigned char out[8];
+            int steps = 0, n = pm_wheel_filter(&w, t[i].m, 3, out, &steps);
+            CHECK(n == 3 && !memcmp(out, t[i].m, 3) && w.leave == t[i].leave && !steps, "button %02x %d %d: leave %d", t[i].m[0], t[i].m[1], t[i].m[2], w.leave);
+        }
+    }
     if (fails) { printf("wheel_test: %d FAILED\n", fails); return 1; }
     puts("wheel_test OK");
     return 0;

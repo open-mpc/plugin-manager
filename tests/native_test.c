@@ -22,6 +22,7 @@ int main(void) {
     static native_t n;
     n.tile = tile_of;
     static nview_t v;
+    n.list_view = 1;   /* the list view is tested first; the grid (the default) below */
     /* the shelf home */
     v.plain = 1; v.home = 1;
     v.kind_n[1] = 149; v.kind_n[2] = 264; v.kind_n[3] = 9; v.kind_n[4] = 5; v.kind_n[5] = 2; v.kind_n[0] = 430;
@@ -109,6 +110,39 @@ int main(void) {
         CHECK(moved1 && has(&n, "hn_t3", "1") && has(&n, "hn_t5", "1"), "swiped two tiles: tile 1 gone, tile 3 in front, tile 5 coming in");
         for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].w == 0 || (n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1281), "swiped hit area %s inside the screen", n.hit[i].key);
         n.sx[0] = 0;
+    }
+    /* the grid: three a line, the same row keys, scrolled by lines */
+    {
+        memset(&v, 0, sizeof v);
+        v.plain = 1; v.kind = 1; v.kind_n[1] = 40; v.total = 40; v.nrow = 24;
+        for (int i = 0; i < 24; i++) { nrow_t *r = &v.row[i]; snprintf(r->id, 40, "g%d", i); snprintf(r->name, 72, "Grid %d", i + 1); strcpy(r->meta, "by x"); strcpy(r->ver, "v1"); r->state = 1; r->downloads = 1234; r->likes = 12; r->works = 3; }
+        n.list_view = 0; n.sy = 0; native_draw(&u, &n, &v, 738);
+        save(&u, "/tmp/native_grid.ppm");
+        int x1 = 0, x3 = 0, x4 = 0, y1 = 0, y4 = 0;
+        for (int i = 0; i < n.nhit; i++) {
+            const nhit_t *h = &n.hit[i];
+            if (!strcmp(h->key, "row1_open")) { x1 = h->x; y1 = h->y; }
+            if (!strcmp(h->key, "row3_open")) x3 = h->x;
+            if (!strcmp(h->key, "row4_open")) { x4 = h->x; y4 = h->y; }
+        }
+        CHECK(n.cols == 3 && n.item_h == NAT_GRID_H && x1 == 24 && x4 == 24 && x3 > 700 && y4 == y1 + NAT_GRID_H, "three a line: %d %d %d, %d %d", x1, x3, x4, y1, y4);
+        CHECK(n.max_y == n.hdr_h + 14 * NAT_GRID_H - (n.vp_y1 - n.vp_y0), "14 lines scroll %d", n.max_y);
+        CHECK(n.pos_a == 1 && n.pos_b >= 9 && n.pos_b <= 12, "the footer says %d-%d", n.pos_a, n.pos_b);
+        CHECK(has(&n, "row2_act", "1") && has(&n, "view_list", "1") && has(&n, "src_set2", "1") && has(&n, "az_toggle", "1") && has(&n, "sort", "3") && !has(&n, "az_set1", NULL), "the grid's controls");
+        for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h == 0 || (n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1280 && n.hit[i].y >= 0 && n.hit[i].y + n.hit[i].h <= 740), "grid hit %s inside the screen", n.hit[i].key);
+        n.az_open = 1; v.azf = 'B'; v.srcf = 1; native_draw(&u, &n, &v, 738);
+        CHECK(has(&n, "az_set0", "1") && has(&n, "az_set2", "1") && has(&n, "az_set27", "1"), "the letters are out");
+        n.az_open = 0; v.azf = 0; v.srcf = 0;
+        /* MANAGE: its switch instead of SHELVES, no apps or controllers, an installed plugin offers MORE (its details) */
+        v.manage = 1; v.installed = 40; v.updates = 2; v.row[0].state = 3; native_draw(&u, &n, &v, 738);
+        CHECK(has(&n, "m_inst", "1") && has(&n, "m_upd", "1") && !has(&n, "home_show", NULL) && !has(&n, "nv_kind5", NULL) && has(&n, "update_all", "1"), "MANAGE's top row and chips");
+        int acts1 = 0, opens1 = 0; for (int i = 0; i < n.nhit; i++) { acts1 += !strcmp(n.hit[i].key, "row1_act"); opens1 += !strcmp(n.hit[i].key, "row1_open"); }
+        CHECK(!acts1 && opens1 == 2, "an installed one: MORE opens it (%d %d)", acts1, opens1);
+        /* the light theme: a light background */
+        v.light = 1; native_draw(&u, &n, &v, 738);
+        CHECK(px(&u, 4, 4) == 0xf2f3f5, "light background %06x", px(&u, 4, 4));
+        save(&u, "/tmp/native_light.ppm");
+        v.light = 0; v.manage = 0; n.list_view = 1; n.sy = 0;
     }
     /* a plugin's details */
     memset(&v, 0, sizeof v);

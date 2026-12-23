@@ -95,6 +95,7 @@ static nview_t N_v;
 static mgr_t *N_m;
 static int N_H, N_Hc;
 static int N_sy, N_sx[2];                  /* the scroll offsets, in pixels */
+static int N_cols = 3, N_item = 0;         /* the last draw's line: how many plugins, how high */
 static int N_reg, N_moved, N_x0, N_y0, N_lx, N_ly;   /* a touch: what it started on (1 list or details, 2 and 3 the shelves), whether it became a scroll */
 static unsigned long long N_sig;           /* what the list or page shows: when it changes the scroll starts again at the top */
 
@@ -108,16 +109,17 @@ static unsigned long long n_signature(const nview_t *v) {
     unsigned long long h = 1469598103934665603ull;
     const char *parts[5] = { v->d.id, v->style, v->tag, v->query, "" };
     for (int i = 0; i < 4; i++) for (const char *c = parts[i]; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ull;
-    int ints[5] = { v->det, v->home, v->kind, v->sort, v->plain };
-    for (int i = 0; i < 5; i++) h = (h ^ (unsigned)ints[i]) * 1099511628211ull;
+    int ints[9] = { v->det, v->home, v->kind, v->sort, v->plain, v->manage, v->srcf, v->azf, N_nat.list_view };
+    for (int i = 0; i < 9; i++) h = (h ^ (unsigned)ints[i]) * 1099511628211ull;
     return h;
 }
 static int n_clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
 static int n_render(uint8_t *fb, int W, int H) {
-    if (!P.ok || P.tab < 0 || P.tab >= P.ntabs || (strcmp(P.tabname[P.tab], "DISCOVER") && strcmp(P.tabname[P.tab], "PLUGINS"))) return 0;   /* PLUGINS: the name the skins of 2.x give the same tab */
+    if (!P.ok || P.tab < 0 || P.tab >= P.ntabs || (strcmp(P.tabname[P.tab], "DISCOVER") && strcmp(P.tabname[P.tab], "MANAGE") && strcmp(P.tabname[P.tab], "PLUGINS"))) return 0;   /* PLUGINS: the name the skins of 2.x give the same tab */
     char fr[16];
-    snprintf(fr, sizeof fr, "%d", N_sy > N_nat.hdr_h ? (N_sy - N_nat.hdr_h) / NAT_RH : 0);
-    mgr_set_param(N_m, "nfirst", fr);   /* the engine sends the rows from here */
+    int first = N_item > 0 && N_sy > N_nat.hdr_h ? (N_sy - N_nat.hdr_h) / N_item * N_cols : 0;
+    snprintf(fr, sizeof fr, "%d", first);
+    mgr_set_param(N_m, "nfirst", fr);   /* the engine sends the plugins from here */
     nview_fill(N_m, &N_v);
     if (!N_v.plain && !N_v.det) return 0;
     unsigned long long sig = n_signature(&N_v);
@@ -129,10 +131,19 @@ static int n_render(uint8_t *fb, int W, int H) {
     N_ui.fb = fb; N_ui.W = W; N_ui.H = H;
     N_H = H;
     N_Hc = content_h(H);
-    memset(fb, 0, (size_t)W * H * 3);
-    N_nat.sy = N_sy = n_clamp(N_sy, N_nat.max_y); N_nat.sx[0] = N_sx[0]; N_nat.sx[1] = N_sx[1];
-    native_draw(&N_ui, &N_nat, &N_v, N_Hc);
-    N_sy = n_clamp(N_sy, N_nat.max_y); N_sx[0] = n_clamp(N_sx[0], N_nat.max_sx[0]); N_sx[1] = n_clamp(N_sx[1], N_nat.max_sx[1]);
+    for (int pass = 0; pass < 2; pass++) {
+        memset(fb, 0, (size_t)W * H * 3);
+        N_nat.sy = N_sy = n_clamp(N_sy, N_nat.max_y > 0 || pass ? N_nat.max_y : N_sy); N_nat.sx[0] = N_sx[0]; N_nat.sx[1] = N_sx[1];
+        native_draw(&N_ui, &N_nat, &N_v, N_Hc);
+        N_sy = n_clamp(N_sy, N_nat.max_y); N_sx[0] = n_clamp(N_sx[0], N_nat.max_sx[0]); N_sx[1] = n_clamp(N_sx[1], N_nat.max_sx[1]);
+        if (N_v.det || N_v.home) break;
+        N_item = N_nat.item_h; N_cols = N_nat.cols;
+        int need = N_item > 0 && N_sy > N_nat.hdr_h ? (N_sy - N_nat.hdr_h) / N_item * N_cols : 0;
+        if (need == first) break;   /* the filters took another height than the last draw's: ask for the right plugins and draw again */
+        snprintf(fr, sizeof fr, "%d", first = need);
+        mgr_set_param(N_m, "nfirst", fr);
+        nview_fill(N_m, &N_v);
+    }
     if (P.tabbar) draw_tabbar(fb, W, H, N_Hc);
     return 1;
 }
@@ -140,7 +151,7 @@ static int n_render(uint8_t *fb, int W, int H) {
 static int n_touch(int ev, int x, int y) {
     if (ev == 2) {
         int was = N_sy;
-        N_sy = n_clamp(N_sy + y * NAT_RH, N_nat.max_y);
+        N_sy = n_clamp(N_sy + y * (N_item > 0 ? N_item : NAT_RH), N_nat.max_y);   /* a click: a line */
         return N_sy != was;
     }
     if (ev == 0) {
@@ -171,12 +182,15 @@ static int n_tap(int x, int y) {
     const nhit_t *h = nat_at(&N_nat, x, y);
     if (!h || !h->key[0]) return 0;
     if (!strncmp(h->key, "scroll_", 7)) {   /* the buttons at the right edge: a page is the view less one row, so one row carries over */
-        int page = N_nat.vp_y1 - N_nat.vp_y0 - NAT_RH;
+        int page = N_nat.vp_y1 - N_nat.vp_y0 - (N_item > 0 ? N_item : NAT_RH);
         if (!strcmp(h->key, "scroll_top")) N_sy = 0;
         else if (!strcmp(h->key, "scroll_end")) N_sy = N_nat.max_y;
         else N_sy = n_clamp(N_sy + (!strcmp(h->key, "scroll_up") ? -page : page), N_nat.max_y);
         return 1;
     }
+    if (!strncmp(h->key, "view_", 5)) { N_nat.list_view = h->key[5] == 'l'; return 1; }   /* the screen's own: grid or list */
+    if (!strcmp(h->key, "az_toggle")) { N_nat.az_open = !N_nat.az_open; return 1; }
+    if (!strncmp(h->key, "az_set", 6)) N_nat.az_open = 0;   /* a letter picked: the row goes, the engine gets the letter below */
     if (h->momentary) { mgr_set_param(N_m, h->key, "1"); mgr_set_param(N_m, h->key, "0"); }
     else mgr_set_param(N_m, h->key, h->val);
     return 1;
@@ -215,6 +229,7 @@ int main(void) {
     /* The daemon IS the server: always serve, regardless of the saved "web" setting
      * or PM_NO_WEB (that env is for the VST/tests). */
     unsetenv("PM_NO_WEB");
+    setenv("PM_APP_SERVER", "1", 1);   /* this is the app: its web page switch, the community counts, no thumbnail pack */
 
     signal(SIGTERM, on_signal);
     signal(SIGINT,  on_signal);

@@ -62,29 +62,12 @@ static inline void pm_to_page(int rot, int bw, int bh, int bx, int by, int *x, i
 }
 
 /* The EXIT button at the free end of the tab bar (screen.c, and the display-swap shim draw and test the same one). */
+/* EXIT is the tab bar's last slot, drawn by the page (src/page.c draw_tabbar): a touch that starts on it is the host's */
 #define PM_BACK_X 1092
-#define PM_BACK_Y 748
-#define PM_BACK_W 172
-#define PM_BACK_H 46
-static inline int pm_in_back(int x, int y) { return x >= PM_BACK_X - 8 && y >= PM_BACK_Y - 4; }
+#define PM_BACK_Y 738
+static inline int pm_in_back(int x, int y) { return x >= PM_BACK_X && y >= PM_BACK_Y; }
 
 /* "EXIT" in a 8x8 bitmap font, drawn 3x, on a button over the picture (0xRRGGBB, w x h). For the shim, which has no font files of its own. */
-static inline void pm_back_button(uint32_t *px, int w, int h) {
-    static const uint8_t g[4][8] = {{0xFE, 0xC0, 0xC0, 0xF8, 0xC0, 0xC0, 0xFE, 0}, {0xC6, 0x6C, 0x38, 0x38, 0x38, 0x6C, 0xC6, 0},
-                                    {0x7C, 0x18, 0x18, 0x18, 0x18, 0x18, 0x7C, 0}, {0xFE, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0}};
-    for (int y = PM_BACK_Y; y < PM_BACK_Y + PM_BACK_H && y < h; y++)
-        for (int x = PM_BACK_X; x < PM_BACK_X + PM_BACK_W && x < w; x++) px[(size_t)y * w + x] = 0x444850;
-    int tx = PM_BACK_X + (PM_BACK_W - 4 * 24 - 3 * 6) / 2, ty = PM_BACK_Y + (PM_BACK_H - 24) / 2;
-    for (int c = 0; c < 4; c++)
-        for (int r = 0; r < 8; r++)
-            for (int b = 0; b < 8; b++)
-                if (g[c][r] >> (7 - b) & 1)
-                    for (int dy = 0; dy < 3; dy++)
-                        for (int dx = 0; dx < 3; dx++) {
-                            int x = tx + c * 30 + b * 3 + dx, y = ty + r * 3 + dy;
-                            if (x < w && y < h) px[(size_t)y * w + x] = 0xFFFFFF;
-                        }
-}
 
 /* The picture (w x h, 0xRRGGBB) into a panel buffer (XR24, pitch in bytes) through the rotation. */
 static inline void pm_fill(const uint32_t *px, int w, int h, int rot, uint8_t *buf, int pitch, int bw, int bh) {

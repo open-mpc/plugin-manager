@@ -238,7 +238,6 @@ static void *ds_draw(void *arg) {
         if (!open) { was = 0; continue; }
         if (stat(D.frame, &st) || (was && st.st_mtim.tv_sec == seen_s && st.st_mtim.tv_nsec == seen_ns)) continue;
         if (!pm_frame_read(D.frame, px, DS_W, DS_H)) {
-            pm_back_button(px, DS_W, DS_H);
             pm_fill(px, DS_W, DS_H, D.rot, D.map, (int)D.pitch, D.w, D.h);
             seen_s = st.st_mtim.tv_sec; seen_ns = st.st_mtim.tv_nsec; was = 1;
         }
@@ -445,6 +444,14 @@ __attribute__((visibility("default"))) long snd_rawmidi_read(void *h, void *buf,
         if (r <= 0) return r;
         int steps = 0;
         m->qn = pm_wheel_filter(&m->w, in, (int)r, m->q, &steps);
+        if (m->w.leave) {   /* MENU, MAIN, EDIT ...: MPC gets the press, the Manager leaves the screen (as EXIT does) */
+            m->w.leave = 0;
+#if defined(__aarch64__)   /* the notes are the MPC Live III's */
+            unlink(D.gate);
+            ds_shown = 0;
+            steps = 0;
+#endif
+        }
         if (steps) {
             static int s = -1;
             struct sockaddr_un to;

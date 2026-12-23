@@ -87,16 +87,7 @@ int main(void) {
         CHECK(ds_route(&back, 0, 1, 1210, 770) == 2, "lifted on EXIT: leave");
         CHECK(ds_route(&back, 1, 0, 1200, 770) == 1 && ds_route(&back, 0, 1, 300, 300) == 1, "slid off EXIT before lifting: no leave, and not sent to the page");
         CHECK(ds_route(&back, 1, 0, 300, 300) == 0, "the next touch is the page's again");
-        uint32_t *pic = calloc((size_t)DS_W * DS_H, 4);
-        pm_back_button(pic, DS_W, DS_H);
-        int white = 0, grey = 0, off = 0;
-        for (int y = 0; y < DS_H; y++) for (int x = 0; x < DS_W; x++) {
-            uint32_t c = pic[(size_t)y * DS_W + x];
-            if (c == 0xFFFFFF) white++; else if (c == 0x444850) grey++;
-            if (c && !(x >= PM_BACK_X && x < PM_BACK_X + PM_BACK_W && y >= PM_BACK_Y && y < PM_BACK_Y + PM_BACK_H)) off++;
-        }
-        CHECK(white > 200 && grey > 5000 && !off, "the EXIT button: %d white, %d grey pixels, %d outside its box", white, grey, off);
-        free(pic);
+        CHECK(pm_in_back(1092, 738) && pm_in_back(1279, 799) && !pm_in_back(1091, 770) && !pm_in_back(1200, 737), "EXIT is the last slot of the tab bar");
     }
     printf(fails ? "dispswap_test: %d FAILED\n" : "dispswap_test OK\n", fails);
     return fails != 0;
