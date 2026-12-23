@@ -45,7 +45,7 @@ cp app/pm-app-start.sh app/pm-screen.sh app/pm-self-update.sh app/uninstall.sh .
 [ -d "$SKIN.dark" ] || { echo "no dark skin beside $SKIN: build with vst/build_themes.sh" >&2; exit 1; }
 # the daemon draws every screen itself (src/native.h): of the skin it needs the page table (the tabs, the values' names) and the theme marks, not
 # the pictures (110 MB unpacked into RAM, up to 3.0)
-tar cf "$APP/pm-skin.tar" --exclude='*.png' --exclude='*.svg' -C "$(dirname "$SKIN")" "Plugin Skins" "Plugin Skins.dark"
+tar cf "$APP/pm-skin.tar" --exclude='*.png' --exclude='*.svg' --exclude='TUI.json' -C "$(dirname "$SKIN")" "Plugin Skins" "Plugin Skins.dark"
 cp "$AD/icon.png" "$APP/button.png"
 printf '{\n "name": "Plugin Manager",\n "file32": "pm-screen.sh",\n "file64": "pm-screen.sh"\n}\n' > "$APP/launcher.json"
 # Gen2: the Addin Restore patch script rides along, so the first run (app/pm-screen.sh) can install it without a network. The file is the one
