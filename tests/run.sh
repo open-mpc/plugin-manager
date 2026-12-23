@@ -28,6 +28,7 @@ export PM_GLIBC=2.39   # a Gen2 / MPC OS 3.x glibc: the container has 2.36, whic
 LIVE="-DCATALOG_URL=\"file:///p/vst/build/tests/catalog-live.json\" -DCATALOG_URL_FALLBACK=\"\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches-live.json\" -DPATCHES_URL_FALLBACK=\"\" -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_apps.json\" -DTILES_BASE=\"file:///p/vst/build/tests/tiles/\""   # "the catalog": the snapshot
 gcc $SAN $LIVE -std=gnu11 -w -Ivst/build src/manager.c /mv/tools/host_test.c /mv/wrapper/vst2_wrap.c -lpthread -ldl -lm -o /tmp/host_test
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/dispswap_test.c -lpthread -ldl -o /tmp/dispswap_test && /tmp/dispswap_test   # the display swap shim: request rewrite, rotation, touch, EXIT
+sh tests/self_update_test.sh   # pm-self-update.sh: after the app updates itself, the add-in and the new daemon
 sh tests/swap_script_test.sh   # pm-screen.sh: the swap or the full-screen mode, and the heartbeat
 sh tests/first_run_script_test.sh   # pm-screen.sh: the first-run card, the add-in installer, Addin Restore on a Gen2, NOT NOW
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/tiles_test.c -o /tmp/tiles_test && /tmp/tiles_test   # the thumbnail tiles: index reader, tile check, cache (src/tiles.h)

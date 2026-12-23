@@ -4207,6 +4207,19 @@ static void do_tool(mgr_t *m) {
              root, t.folder, t.folder, t.folder, t.folder, nd, t.folder, t.folder, t.folder, t.folder, t.folder, t.folder, nd);
     if (sh(cmd)) { say(m, ERR, "%s: could not be put in place; the old one is as it was", t.title); return; }
     if (!stage_cached) unlink(zip);
+    if (!ctl && getenv("PM_APP_SERVER")) {   /* the Manager put a new version of itself in place: the new folder's script finishes it */
+        char own[300] = "", now[700];
+        FILE *f = fopen(APP_DIR "/app.dir", "r");
+        if (f) { if (!fgets(own, sizeof own, f)) own[0] = 0; fclose(f); }
+        own[strcspn(own, "\r\n")] = 0;
+        snprintf(now, sizeof now, "%s/%s", root, t.folder);
+        if (!strcmp(own, now) && safe(now)) {
+            snprintf(cmd, sizeof cmd, "[ -f '%s/pm-self-update.sh' ] && sh '%s/pm-self-update.sh' | grep -q addin", now, now);
+            int addin = !sh(cmd);
+            say(m, OK, addin ? "%s %s is in place and restarts itself. Restart MPC to finish (its add-in changed)." : "%s %s is in place and restarts itself.", t.title, t.version);
+            return;
+        }
+    }
     if (ctl) say(m, OK, "%s %s installed in %s. Turn UNVERIFIED CONTROLLER SCRIPTS on in MPC (Preferences > Enhancements), or off and on if it is already on, so MPC reads it.", t.title, t.version, root);
     else say(m, OK, "%s %s installed in %s. MPC lists it on page 3 of the MODE menu (Preferences > Enhancements > Launchers) and rescans when that page opens.", t.title, t.version, root);
 }

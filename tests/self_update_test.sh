@@ -1,0 +1,16 @@
+#!/bin/sh
+# Host test of shim/app/pm-self-update.sh with a fake systemd-run: the add-in is replaced only when it differs, and the new start script is
+# asked for in a unit of its own.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+mkdir -p "$W/app/addin" "$W/state" "$W/bin"
+cp "$here/shim/app/pm-self-update.sh" "$W/app/"
+printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$W" > "$W/bin/systemd-run"; chmod +x "$W/bin/systemd-run"
+run() { PATH="$W/bin:$PATH" PM_STATE="$W/state" sh "$W/app/pm-self-update.sh"; }
+echo old > "$W/state/openmpc-pm-shim.so"; echo new > "$W/app/addin/openmpc-pm-shim.so"
+[ "$(run)" = addin ] && [ "$(cat "$W/state/openmpc-pm-shim.so")" = new ] && [ ! -e "$W/state/openmpc-pm-shim.so.new" ] || { echo "FAIL: the new add-in"; exit 1; }
+[ -z "$(run)" ] || { echo "FAIL: the same add-in again"; exit 1; }
+rm "$W/state/openmpc-pm-shim.so"; [ -z "$(run)" ] && [ ! -e "$W/state/openmpc-pm-shim.so" ] || { echo "FAIL: none installed, none added"; exit 1; }
+[ "$(grep -c "$W/app/pm-app-start.sh" "$W/calls")" = 3 ] || { echo "FAIL: the start script"; cat "$W/calls"; exit 1; }
+echo "self_update_test OK"
