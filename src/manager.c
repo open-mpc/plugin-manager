@@ -223,7 +223,7 @@ typedef struct {
     int tool_a, tool_ctl, tool_op, tool_conf_a; long long tool_conf_ms;   /* a launcher app (kind "tool") being installed (op 1) or removed (op 2); the app whose REMOVE awaits a second tap */
     /* the thumbnail tiles (tiles.h): the site's index, the requests the screen made, the converted tiles, and the thread that fetches them */
     tile_idx_t tidx; time_t tidx_at; tcache_t *tc;
-    struct { char id[40]; int large; } tq[32]; int ntq; pthread_t tth; int tth_on; pthread_cond_t tcv;
+    struct { char id[40]; int large; } tq[32]; int ntq; pthread_t tth; int tth_on, treload; pthread_cond_t tcv;
     struct { char key[80]; time_t at; } tfail[32]; int ntfail;
     char tdir[300], tdir_base[260];   /* where the tiles are kept, and the drive that was resolved for */   /* the MPC apps (device_apps.json "systems", device "mpc"), loaded on each refresh */
     patch_t pt[8]; int npt, ptpage, ptidx, ptact, ptconf, ptweb; long long ptconf_t;   /* PATCHES; ptact: 1 apply, 2 undo (the job); ptconf: 1 + index*2 + undo of the row waiting for its second tap; ptweb: the same code for a patch the web page asked for, kept until the screen's tap (or CANCEL on the page) */
@@ -3311,6 +3311,9 @@ static void do_refresh(mgr_t *m) {
     apps_load(m);
     tp_load(m);
     counts_load(m);
+    pthread_mutex_lock(&m->mu);   /* the thumbnails' index again: at MPC's start the network may not have been up yet, and REFRESH means everything */
+    if (m->tth_on) { m->treload = 1; pthread_cond_signal(&m->tcv); }
+    pthread_mutex_unlock(&m->mu);
     scan_installed(m->dev, tmp, l.n);
     detect_orphans(m->dev);
     l.n = add_orphans(m->dev, tmp, l.n);
@@ -4896,7 +4899,7 @@ static void *tile_thread(void *ud) {
     tiles_index_load(m);
     for (;;) {
         pthread_mutex_lock(&m->mu);
-        while (!m->quit && !m->ntq) {
+        while (!m->quit && !m->ntq && !m->treload) {
             struct timespec ts;
             clock_gettime(CLOCK_REALTIME, &ts);
             ts.tv_sec += 600;
@@ -4904,6 +4907,13 @@ static void *tile_thread(void *ud) {
             if (!m->quit && time(NULL) - m->tidx_at > 3600) { pthread_mutex_unlock(&m->mu); tiles_index_load(m); pthread_mutex_lock(&m->mu); }
         }
         if (m->quit) { pthread_mutex_unlock(&m->mu); return NULL; }
+        if (m->treload) {
+            m->treload = 0;
+            m->ntfail = 0;   /* what failed is tried again too */
+            pthread_mutex_unlock(&m->mu);
+            tiles_index_load(m);
+            continue;
+        }
         char id[40];
         int large = m->tq[0].large;
         snprintf(id, sizeof id, "%s", m->tq[0].id);

@@ -40,6 +40,17 @@ int main(void) {
     snprintf(f, sizeof f, "ls /tmp/openmpc-pm/tiles/%s.s.*.pmt /tmp/openmpc-pm/tiles/*.part >/dev/null 2>&1", tid[2]);
     CHECK(system(f) != 0, "nothing of the cut-short tile was kept");
     mgr_destroy(m);
+    /* started with the site out of reach (MPC starting before the network is up): a refresh brings the list, and so the pictures */
+    system("rm -rf /tmp/openmpc-pm/tiles; mv /p/vst/build/tests/tiles /p/vst/build/tests/tiles.away");
+    m = mgr_create(NULL);
+    tiles_start(m);
+    for (int i = 0; i < 200 && !m->loaded; i++) usleep(100000);
+    usleep(500000);
+    CHECK(!tile_get(m, tid[0], 0) && !m->tidx.n, "no list while the site is out of reach");
+    system("mv /p/vst/build/tests/tiles.away /p/vst/build/tests/tiles");
+    mgr_set_param(m, "refresh", "1"); mgr_set_param(m, "refresh", "0");
+    CHECK(wait_tile(m, tid[0], 0) != NULL, "after a refresh the picture arrives");
+    mgr_destroy(m);
     printf(bad ? "tiles_engine_test: %d FAILED\n" : "tiles_engine_test OK\n", bad);
     return bad != 0;
 }
