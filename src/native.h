@@ -28,6 +28,7 @@ static int nat_light;   /* the theme of the screen being drawn (the snapshot's) 
 #define C_PURPLE NAT_C(0xc3a6ff, 0x6a3bd0)
 #define C_BLUE   NAT_C(0x7fb5ff, 0x1d62c4)
 
+#define NAT_TILE_H 192   /* a home tile */
 #define NAT_SHELVES 7   /* the home's rows of tiles */
 typedef struct { int x, y, w, h; char key[24], val[8]; int momentary; } nhit_t;
 typedef struct {
@@ -329,10 +330,10 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         if (d->closed2[0]) nat_para(u, rx + 16, ty + 2, rw - 32, 20, 0, C_MUTED, d->closed2, 2, 27);
         y += bh + 14;
     }
-    y = nat_para(u, rx, y, rw, 26, 0, C_INK, d->summary, d->closed ? 4 : 12, 36) + 18;
+    y = nat_para(u, rx, y, rw, 31, 0, C_INK, d->summary, d->closed ? 6 : 14, 43) + 20;
     if (d->wnk == 1 && d->wn[0]) {
         ui_text(u, rx, y, 20, 1, C_DIM, d->wn_head, 0, 0);
-        y = nat_para(u, rx, y + 28, rw, 23, 0, C_MUTED, d->wn, 10, 31) + 16;
+        y = nat_para(u, rx, y + 30, rw, 27, 0, C_MUTED, d->wn, 12, 37) + 18;
     }
     if (d->ntags > 0) {
         ui_text(u, rx, y, 20, 1, C_DIM, d->tags_head, 0, 0);
@@ -389,7 +390,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     ui_text(u, 48, y + 25, 23, 1, C_INK, "PLUGIN MANAGER", 0, 0);
     int x = 258;
     if (v->manage) {   /* its switch: the two pads under this row */
-    } else if (!v->home) { nat_button(u, n, x, y, 140, 52, "SHELVES", C_LINE, C_INK, 1, "home_show", "1", 1); x += 152; }
+    } else if (!v->home) { nat_button(u, n, x, y, 140, 52, "HOME", C_LINE, C_INK, 1, "home_show", "1", 1); x += 152; }
     int rx = 1256 - 170;
     nat_button(u, n, rx, y, 170, 52, "REFRESH", C_LINE, C_INK, 1, "refresh", "1", 1);   /* read the catalog and the drive again */
     if (!v->home) {
@@ -448,11 +449,11 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                 snprintf(fmt, sizeof fmt, "hx%c_t", (char)('0' + e));
             }
             if (nt <= 0) continue;
-            int tw = 400, gap = 16, ntiles = nt < NV_TILES ? nt : NV_TILES;
+            int tw = 400, th = NAT_TILE_H, gap = 16, ntiles = nt < NV_TILES ? nt : NV_TILES;
             ui_text(u, 24, y, 20, 1, C_DIM, head, 0, 0);
             if (row == 2) { int b0 = n->nhit; nat_button(u, n, 1256 - 210, y - 10, 210, 40, "SEE ALL NEW", C_LINE, C_INK, 1, "hn_all", "1", 1); nat_clamp_hits(n, b0, 0, u->W, ctop, ctop + vh); }
             y += 34;
-            int cy0 = y > ctop ? y : ctop, cy1 = y + 136 < ctop + vh ? y + 136 : ctop + vh, shit0 = n->nhit;
+            int cy0 = y > ctop ? y : ctop, cy1 = y + th < ctop + vh ? y + th : ctop + vh, shit0 = n->nhit;
             if (cy1 > cy0) { n->shelf_y0[sec] = cy0; n->shelf_y1[sec] = cy1; }
             n->max_sx[sec] = ntiles * (tw + gap) - gap - 1232 > 0 ? ntiles * (tw + gap) - gap - 1232 : 0;
             int sx = n->sx[sec] < 0 ? 0 : n->sx[sec] > n->max_sx[sec] ? n->max_sx[sec] : n->sx[sec];
@@ -462,24 +463,26 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                     int tx = 24 + i * (tw + gap) - sx;
                     char key[24];
                     if (tx + tw < 12 || tx > 1268) continue;
-                    ui_rrect(u, tx, y, tw, 136, 10, C_PANEL, 0);
-                    ui_rrect(u, tx, y, tw, 136, 10, C_EDGE, 2);
-                    nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 14, 136, 68, 0);
-                    if (t[i].badge[0]) { ui_rrect(u, tx + 12, y + 96, 136, 28, 14, C_ACCENT, 0); ui_text(u, tx + 12, y + 99, 19, 1, 0xffffff, t[i].badge, 136, 1); }
-                    ui_text(u, tx + 164, y + 14, 30, 1, C_INK, t[i].title, 226, 0);
-                    ui_text(u, tx + 164, y + 56, 23, 0, C_MUTED, t[i].sub, 226, 0);
+                    ui_rrect(u, tx, y, tw, th, 10, C_PANEL, 0);
+                    ui_rrect(u, tx, y, tw, th, 10, C_EDGE, 2);
+                    nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 12, 200, 100, 1);
+                    if (t[i].badge[0]) { ui_rrect(u, tx + 224, y + 84, 110, 28, 14, C_ACCENT, 0); ui_text(u, tx + 224, y + 87, 18, 1, 0xffffff, t[i].badge, 110, 1); }
+                    ui_text(u, tx + 224, y + 14, 27, 1, C_INK, t[i].title, 166, 0);
+                    ui_text(u, tx + 224, y + 50, 19, 0, C_MUTED, t[i].sub, 166, 0);
+                    ui_text(u, tx + 14, y + 124, 20, 0, C_DIM, t[i].meta, 374, 0);
+                    nat_signals(u, tx + 14, y + 156, t[i].downloads, t[i].likes, t[i].works, 1);
                     snprintf(key, sizeof key, "%.8s%d", fmt, i + 1);
-                    nat_hit(n, tx, y, tw, 136, key, "1", 1);
+                    nat_hit(n, tx, y, tw, th, key, "1", 1);
                 }
                 nat_clamp_hits(n, shit0, 12, 1268, cy0, cy1);
                 ui_clip(u, 0, ctop, u->W, vh);
             }
             if (n->max_sx[sec] > 0) {   /* where in the row: a thin bar under it */
-                int tw2 = 1232, th = tw2 * 1232 / (1232 + n->max_sx[sec]);
-                ui_fill(u, 24, y + 142, tw2, 4, C_EDGE);
-                ui_fill(u, 24 + (tw2 - th) * sx / n->max_sx[sec], y + 142, th, 4, C_DIM);
+                int tw2 = 1232, bar = tw2 * 1232 / (1232 + n->max_sx[sec]);
+                ui_fill(u, 24, y + th + 6, tw2, 4, C_EDGE);
+                ui_fill(u, 24 + (tw2 - bar) * sx / n->max_sx[sec], y + th + 6, bar, 4, C_DIM);
             }
-            y += 136 + 24;
+            y += NAT_TILE_H + 24;
             sec++;
         }
         ui_noclip(u);
@@ -606,7 +609,10 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
             const char *actkey = key;
             uint32_t bg, ink; int ring;
             const char *lab = nat_state_label(r->state, &bg, &ink, &ring);
-            if (v->manage && r->state == 3) { lab = "MORE"; bg = C_LINE; ink = C_INK; ring = 1; actkey = open; }   /* MANAGE: what is installed opens its details (reinstall, remove) */
+            char rm[24];
+            snprintf(rm, sizeof rm, "row%d_remove", at + 1);
+            if (v->manage && r->state == 3) { lab = "REMOVE"; bg = C_ACCENT; ink = C_ACCTXT; ring = 1; actkey = rm; }   /* MANAGE: removed from the card (queued; APPLY does it) */
+            int also_rm = v->manage && r->state == 2;   /* one with an update offers both */
             snprintf(ver, sizeof ver, "%s%s%s", r->from[0] && r->from[0] != ' ' ? r->from : "", r->from[0] && r->from[0] != ' ' ? "  \xe2\x86\x92  " : "", r->ver);
             const char *flag = r->closed ? "CLOSED" : r->chan == 2 ? "BETA" : r->cpu ? "CPU" : NULL;
             uint32_t flagc = r->closed ? C_PURPLE : r->chan == 2 ? C_WARN : C_RED;
@@ -617,6 +623,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                 nat_hit(n, 24, ry, 740, 90, open, "1", 1);
                 int rx2 = NAT_RIGHT - 14 - 12;
                 if (lab) { rx2 -= 170; nat_button(u, n, rx2, ry + 17, 170, 56, lab, bg, ink, ring, actkey, "1", 1); rx2 -= 14; }
+                if (also_rm) { rx2 -= 150; nat_button(u, n, rx2, ry + 17, 150, 56, "REMOVE", C_MUTED, C_INK, 1, rm, "1", 1); rx2 -= 14; }
                 float vw = ui_text_w(u, 1, 25, ver, NULL);
                 ui_text(u, rx2 - (int)vw, ry + 10, 25, 1, C_INK, ver, 0, 0);
                 int sw2 = nat_signals(u, 0, 0, r->downloads, r->likes, r->works, 0);
@@ -637,7 +644,8 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                 ui_text(u, tx, ry + 38, 18, 0, C_MUTED, r->meta, (float)tw, 0);
                 float vw = ui_text(u, tx, ry + 62, 18, 1, C_DIM, ver, (float)tw, 0);
                 if (flag) ui_text(u, tx + (int)vw + 12, ry + 62, 18, 1, flagc, flag, 0, 0);
-                nat_signals(u, gx + 12, ry + gh - 36, r->downloads, r->likes, r->works, 1);
+                if (also_rm) nat_button(u, n, gx + 10, ry + gh - 52, 126, 44, "REMOVE", C_MUTED, C_INK, 1, rm, "1", 1);
+                else nat_signals(u, gx + 12, ry + gh - 36, r->downloads, r->likes, r->works, 1);
                 if (lab) nat_button(u, n, gx + cw - 10 - 126, ry + gh - 52, 126, 44, lab, bg, ink, ring, actkey, "1", 1);
             }
             nat_clamp_hits(n, rhit0, 0, u->W, ctop, ctop + vh);

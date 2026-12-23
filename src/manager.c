@@ -5853,6 +5853,14 @@ static void wn_tidy(char *s) {
     while (w > s && (w[-1] == ' ' || w[-1] == '\n')) w--;
     *w = 0;
 }
+/* what a home tile says beyond its name and maker: the style and tags, and the counts */
+static void tile_more(const mgr_t *m, ntile_t *x, const pkg_t *p) {
+    snprintf(x->meta, sizeof x->meta, "%s%s%s", p->style, p->style[0] && p->tags[0] ? "  \xc2\xb7  " : "", p->tags);
+    for (char *q = x->meta; *q; q++) if (*q == '-') *q = ' ';
+    x->downloads = p->downloads;
+    const struct count *c = count_of(m, p->id);
+    if (c) { x->likes = c->likes; x->works = c->works; }
+}
 static void nview_fill(mgr_t *m, nview_t *v) {
     memset(v, 0, sizeof *v);
     char tmp[200];
@@ -5989,6 +5997,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
             else snprintf(x->sub, sizeof x->sub, "by %s  \xc2\xb7  %s", p->author, when);
             if (t[k].n > 1) snprintf(x->badge, sizeof x->badge, "%d NEW", t[k].n); else snprintf(x->badge, sizeof x->badge, "NEW");
             x->batch = t[k].n > 1;
+            tile_more(m, x, p);
         }
         for (int e = 0; e < NV_EXTRA; e++) {
             nshelf_t *sh = &v->extra[e];
@@ -6002,12 +6011,14 @@ static void nview_fill(mgr_t *m, nview_t *v) {
                 snprintf(x->title, sizeof x->title, "%s", p->name);
                 if (e == 1) { char when[16]; home_when(day_of(p->updated), newest, p->updated, when, sizeof when); snprintf(x->sub, sizeof x->sub, "by %s  \xc2\xb7  %s", p->author, when); }
                 else snprintf(x->sub, sizeof x->sub, "by %s", p->author);
+                tile_more(m, x, p);
             }
         }
         int pk[8], np = home_picks(m, pk, 8);
         for (int i = 0; i < np && i < NV_TILES; i++) {
             const pkg_t *p = &m->pkg[pk[i]];
             ntile_t *x = &v->picks[v->npicks++];
+            tile_more(m, x, &m->pkg[pk[i]]);
             snprintf(x->id, sizeof x->id, "%s", p->id);
             snprintf(x->title, sizeof x->title, "%s", p->name);
             snprintf(x->sub, sizeof x->sub, "by %s", p->author);

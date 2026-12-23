@@ -12,7 +12,7 @@ typedef struct {
     int cpu, old, closed, app;
     int downloads, likes, works;   /* the catalog's count, and the community's from the signals service (#65) */
 } nrow_t;
-typedef struct { char id[40], title[72], sub[100], badge[24]; int batch; } ntile_t;
+typedef struct { char id[40], title[72], sub[100], badge[24]; int batch; char meta[100]; int downloads, likes, works; } ntile_t;   /* meta: style and tags */
 #define NV_EXTRA 5   /* the home's further shelves: trending, recently updated, three starter packs */
 typedef struct { char head[48]; ntile_t t[NV_TILES]; int n; } nshelf_t;
 /* the details of one plugin (DESIGN.md "details view"): the strings are the ones the skin page shows for d_name, d_by, d_f_version ... */

@@ -31,6 +31,8 @@ int main(void) {
     for (int i = 0; i < 3; i++) { snprintf(v.news[i].id, 40, i ? "x%d" : "has-tile", i); snprintf(v.news[i].title, 72, "Fresh plugin %d", i); strcpy(v.news[i].sub, "by Somebody  \xc2\xb7  today"); strcpy(v.news[i].badge, i == 1 ? "NEW" : ""); }
     for (int i = 0; i < 2; i++) { snprintf(v.picks[i].id, 40, "p%d", i); snprintf(v.picks[i].title, 72, "A featured pick %d", i); strcpy(v.picks[i].sub, "by Another"); }
     strcpy(v.status, "Ready  \xc2\xb7  catalog from 5 minutes ago");
+    for (int i = 0; i < 3; i++) { strcpy(v.news[i].meta, "wavetable  \xc2\xb7  arpeggiator  \xc2\xb7  pads"); v.news[i].downloads = 1234; v.news[i].likes = 12; v.news[i].works = 3; }
+    for (int i = 0; i < 2; i++) { strcpy(v.picks[i].meta, "polysynth  \xc2\xb7  analog modeling"); v.picks[i].downloads = 23000; v.picks[i].likes = 80; v.picks[i].works = 103; }
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_home.ppm");
     CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hk_open6", "1") && has(&n, "hn_t3", "1") && has(&n, "hp_t2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1"), "the home's hit areas");
@@ -38,7 +40,7 @@ int main(void) {
     const nhit_t *h = nat_at(&n, 24 + 3 * 207 + 100, 140);   /* six pads, 195 wide, 12 apart */
     CHECK(h && !strcmp(h->key, "hk_open3"), "a tap on the fourth pad is Addins, engine kind 3: got %s", h ? h->key : "none");
     int found = 0;
-    for (int yy = 250; yy < 450 && !found; yy++) found = px(&u, 60, yy) == 0x28c85a;   /* the has-tile picture's green */
+    for (int yy = 250; yy < 660 && !found; yy++) found = px(&u, 60, yy) == 0x28c85a;   /* the has-tile picture's green */
     CHECK(found, "the tile's picture is drawn on the first New tile");
     /* the list */
     memset(&v, 0, sizeof v);
@@ -137,7 +139,7 @@ int main(void) {
         v.manage = 1; v.installed = 40; v.updates = 2; v.row[0].state = 3; native_draw(&u, &n, &v, 738);
         CHECK(has(&n, "m_inst", "1") && has(&n, "m_upd", "1") && !has(&n, "home_show", NULL) && !has(&n, "nv_kind5", NULL) && has(&n, "update_all", "1"), "MANAGE's top row and chips");
         int acts1 = 0, opens1 = 0; for (int i = 0; i < n.nhit; i++) { acts1 += !strcmp(n.hit[i].key, "row1_act"); opens1 += !strcmp(n.hit[i].key, "row1_open"); }
-        CHECK(!acts1 && opens1 == 2, "an installed one: MORE opens it (%d %d)", acts1, opens1);
+        CHECK(!acts1 && opens1 == 1 && has(&n, "row1_remove", "1"), "an installed one: REMOVE on its card (%d %d)", acts1, opens1);
         /* a full-width page: only TOP and BOTTOM, square, stacked at the right under REFRESH, drawn over the page (they win the tap) */
         CHECK(has(&n, "scroll_top", "1") && has(&n, "scroll_end", "1") && !has(&n, "scroll_up", NULL), "MANAGE has TOP and BOTTOM only");
         {
