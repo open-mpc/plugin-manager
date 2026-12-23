@@ -234,6 +234,13 @@ int main(void) {
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_detail_closed.ppm");
     CHECK(has(&n, "d_act", "1") && !has(&n, "d_more", NULL), "not installed: INSTALL, no MORE");
+    /* a launcher app's page: installed, its button still works (REMOVE); a long warning in the status line wraps and is not cut */
+    memset(&v, 0, sizeof v);
+    v.plain = 1; v.app.n = 2; v.app.state = 3; strcpy(v.app.title, "An app"); strcpy(v.app.by, "by someone"); v.status_kind = 2;
+    strcpy(v.status, "MPC's image cache is nearly full: empty it under SETTINGS, then APPLY, or new plugin screens may stay blank until you do");
+    native_draw(&u, &n, &v, 738);
+    save(&u, "/tmp/native_app.ppm");
+    CHECK(has(&n, "row2_act", "1"), "an installed app's page can remove it");
     free(u.fb);
     ui_free(&u);
     printf(bad ? "native_test: %d FAILED\n" : "native_test OK\n", bad);

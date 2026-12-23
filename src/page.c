@@ -739,16 +739,24 @@ static int page_tap(int x, int y) {
 }
 
 /* ---- the frame file: an uncompressed PNG (stored deflate blocks), written whole and then renamed ---- */
-static uint32_t crc_tab[256];
-static uint32_t crc32_(uint32_t c, const uint8_t *p, size_t n) {
-    if (!crc_tab[1])
+static uint32_t crc_tab[8][256];
+static uint32_t crc32_(uint32_t c, const uint8_t *p, size_t n) {   /* eight bytes a step: every frame of the screen (3 MB) goes through it */
+    if (!crc_tab[0][1]) {
         for (uint32_t i = 0; i < 256; i++) {
             uint32_t k = i;
             for (int j = 0; j < 8; j++) k = k & 1 ? 0xedb88320u ^ (k >> 1) : k >> 1;
-            crc_tab[i] = k;
+            crc_tab[0][i] = k;
         }
+        for (int t = 1; t < 8; t++)
+            for (int i = 0; i < 256; i++) crc_tab[t][i] = crc_tab[t - 1][i] >> 8 ^ crc_tab[0][crc_tab[t - 1][i] & 0xff];
+    }
     c = ~c;
-    while (n--) c = crc_tab[(c ^ *p++) & 0xff] ^ (c >> 8);
+    for (; n >= 8; p += 8, n -= 8) {
+        c ^= (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        c = crc_tab[7][c & 0xff] ^ crc_tab[6][c >> 8 & 0xff] ^ crc_tab[5][c >> 16 & 0xff] ^ crc_tab[4][c >> 24]
+          ^ crc_tab[3][p[4]] ^ crc_tab[2][p[5]] ^ crc_tab[1][p[6]] ^ crc_tab[0][p[7]];
+    }
+    while (n--) c = crc_tab[0][(c ^ *p++) & 0xff] ^ (c >> 8);
     return ~c;
 }
 static void be32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }

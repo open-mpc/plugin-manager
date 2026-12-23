@@ -154,6 +154,7 @@ typedef struct {   /* PATCHES: one entry of patches.json (a change to MPC itself
 } patch_t;
 typedef struct { char name[96], info[200], state[200], path[200]; int bar, vis, usable, dflt, pick, cand; } locrow_t;
 typedef struct { char id[40], title[72], author[48], version[24], summary[300], docs[200], dl[300], sha[68], folder[48], minos[16], conf[160], script[48], works[160]; int tool; } app_t;   /* a listed app (Apps shelf) or controller script (Controllers shelf); tool: the Manager can install it */   /* LOCATIONS: one drive */
+#define APP_MAX 32   /* entries read from each of the two shelves (launcher apps, controller scripts) */
 typedef struct {
     pthread_t th;
     pthread_mutex_t mu;
@@ -218,7 +219,7 @@ typedef struct {
     int migrate, migrate_seen;   /* MPC OS 3.10.1: "move to VST2 Plugins" is queued; it was offered once this session (cleared, it stays off) */
     pthread_t web;   /* the local web page (web.c) */
     int web_on;
-    app_t app[8], ctl[8]; int napp, nctl, appd;   /* the Apps shelf (kind 5) and the Controllers shelf (kind 6); APPS(m) and NAPPS(m) are the one on show */
+    app_t app[APP_MAX], ctl[APP_MAX]; int napp, nctl, appd;   /* the Apps shelf (kind 5) and the Controllers shelf (kind 6); APPS(m) and NAPPS(m) are the one on show */
     int tool_a, tool_ctl, tool_op, tool_conf_a; long long tool_conf_ms;   /* a launcher app (kind "tool") being installed (op 1) or removed (op 2); the app whose REMOVE awaits a second tap */
     /* the thumbnail tiles (tiles.h): the site's index, the requests the screen made, the converted tiles, and the thread that fetches them */
     tile_idx_t tidx; time_t tidx_at; tcache_t *tc;
@@ -1400,14 +1401,14 @@ static const char *ap_top(const char *key, const char *v, void *ud) {
         x.ctl = l->ctl;
         p = jobject(p, ap_member, &x);
         if (!p) return NULL;
-        if (x.id[0] && safe(x.id) && x.title[0] && (l->ctl || !strcmp(x.device, "mpc")) && l->n < 8) l->a[l->n++] = x;
+        if (x.id[0] && safe(x.id) && x.title[0] && (l->ctl || !strcmp(x.device, "mpc")) && l->n < APP_MAX) l->a[l->n++] = x;
         p = ws(p);
         if (*p == ',') p = ws(p + 1);
     }
     return *p == ']' ? p + 1 : NULL;
 }
 static void shelf_load(mgr_t *m, int ctl) {   /* the Apps shelf (device_apps.json) or the Controllers shelf (controllers.json) */
-    appin_t *tmp = calloc(8, sizeof *tmp);
+    appin_t *tmp = calloc(APP_MAX, sizeof *tmp);
     if (!tmp) return;
     aplist_t l = {tmp, 0, ctl};
     sink_t s = {0};
@@ -4151,6 +4152,21 @@ static void do_tool(mgr_t *m) {
     tool_root(m, ctl, root, sizeof root);
     snprintf(cmd, sizeof cmd, "mkdir -p '%s'", root);
     if (!safe(root) || sh(cmd) || !is_dir(root)) { say(m, ERR, "%s: there is no drive to put it on (%s)", t.title, root); return; }
+    if (op == 2 && !ctl && getenv("PM_APP_SERVER")) {
+        /* the Manager removing itself: its uninstall.sh stops this daemon's unit, which would kill the removal half way. Both run in a unit of
+         * their own instead, a moment from now, so that this message is seen */
+        char own[300] = "", now[700];
+        FILE *f = fopen(APP_DIR "/app.dir", "r");
+        if (f) { if (!fgets(own, sizeof own, f)) own[0] = 0; fclose(f); }
+        own[strcspn(own, "\r\n")] = 0;
+        snprintf(now, sizeof now, "%s/%s", root, t.folder);
+        if (!strcmp(own, now)) {
+            snprintf(cmd, sizeof cmd, "systemd-run --collect --quiet /bin/sh -c 'sleep 3; [ ! -f \"$1/uninstall.sh\" ] || sh \"$1/uninstall.sh\"; rm -rf \"$1\"' _ '%s'", now);
+            if (!safe(now) || sh(cmd)) say(m, ERR, "%s: could not be removed", t.title);
+            else say(m, OK, "Removing %s: it closes in a moment. Its library leaves MPC at the next restart.", t.title);
+            return;
+        }
+    }
     if (op == 2) {
         /* a launcher app's own uninstall.sh runs first (it may have installed something outside its folder); a controller script is only files: its folder goes */
         if (!ctl) snprintf(cmd, sizeof cmd, "cd '%s' && [ -d '%s' ] && { [ ! -f '%s/uninstall.sh' ] || sh '%s/uninstall.sh' >/dev/null 2>&1; true; }; "
@@ -5832,7 +5848,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
                 else if (st == S_INSTALLED) {
                     long long now = mono_ms();
                     if (m->tool_conf_a == k + 1 && now - m->tool_conf_ms < 6000) { m->tool_conf_a = 0; m->tool_a = k; m->tool_ctl = m->kindf == 6; m->tool_op = 2; post(m, J_TOOL); }
-                    else { m->tool_conf_a = k + 1; m->tool_conf_ms = now; say_locked(m, WARN, "Tap INSTALLED again within 6 seconds to remove %s", APPS(m)[k].title); }
+                    else { m->tool_conf_a = k + 1; m->tool_conf_ms = now; say_locked(m, WARN, "Tap it again within 6 seconds to remove %s", APPS(m)[k].title); }
                 }
             }
         } else if (k < nv && !strcmp(f, "open")) {   /* the thumbnail */

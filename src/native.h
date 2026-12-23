@@ -169,10 +169,10 @@ static int nat_signals(ui_t *u, int x, int y, int downloads, int likes, int work
     return at > x ? at - x - 18 : 0;
 }
 
+static int nat_para(ui_t *u, int x, int y, int w, float fs, int bold, uint32_t col, const char *text, int maxlines, int lh);
 static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int paging) {
     int fy = Hc - 60;
     ui_fill(u, 0, fy - 6, u->W, 1, C_EDGE);
-    ui_text(u, 24, fy + 13, 23, 0, v->status_kind == 2 ? C_RED : C_MUTED, v->status, 600, 0);
     int fx = 1256;
     if (v->apply) {
         static const char *al[5] = { "", "APPLY", "PREPARING...", "RESTART MPC", "RETRY" };
@@ -187,6 +187,11 @@ static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int pagin
         fx -= 220;
         ui_text(u, fx, fy + 12, 25, 1, C_INK, pg, 210, 2);
     }
+    /* the status, in what the buttons leave: one line, or two smaller ones (a warning must be read to its end) */
+    int sw = fx - 24 - 20;
+    uint32_t sc = v->status_kind == 2 ? C_RED : C_MUTED;
+    if (ui_text_w(u, 0, 23, v->status, NULL) <= (float)sw) ui_text(u, 24, fy + 13, 23, 0, sc, v->status, (float)sw, 0);
+    else nat_para(u, 24, fy + 3, sw, 19, 0, sc, v->status, 2, 24);
 }
 
 /* a scroll button: an arrow (up or down), with a bar for "to the end"; dimmed when there is nowhere to go */
@@ -353,10 +358,11 @@ static void native_draw_app(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     nat_button(u, n, 24, 12, 160, 52, "BACK", C_LINE, C_INK, 1, "app_back", "1", 1);
     uint32_t bg, ink; int ring;
     const char *lab = nat_state_label(v->app.state, &bg, &ink, &ring);
+    if (v->app.state == 3) { lab = "REMOVE"; bg = C_ACCENT; ink = C_ACCTXT; ring = 1; }   /* asks for a second tap */
     if (lab) {
         char key[24];
         snprintf(key, sizeof key, "row%d_act", v->app.n);
-        nat_button(u, n, 1256 - 210, 12, 210, 52, lab, bg, ink, ring, v->app.state == 3 ? "" : key, "1", 1);
+        nat_button(u, n, 1256 - 210, 12, 210, 52, lab, bg, ink, ring, key, "1", 1);
     }
     ui_text(u, 200, 6, 42, 1, C_INK, v->app.title, 800, 0);
     ui_text(u, 200, 52, 24, 0, C_MUTED, v->app.by, 800, 0);

@@ -13,4 +13,6 @@ echo old > "$W/state/openmpc-pm-shim.so"; echo new > "$W/app/addin/openmpc-pm-sh
 [ -z "$(run)" ] || { echo "FAIL: the same add-in again"; exit 1; }
 rm "$W/state/openmpc-pm-shim.so"; [ -z "$(run)" ] && [ ! -e "$W/state/openmpc-pm-shim.so" ] || { echo "FAIL: none installed, none added"; exit 1; }
 [ "$(grep -c "$W/app/pm-app-start.sh" "$W/calls")" = 3 ] || { echo "FAIL: the start script"; cat "$W/calls"; exit 1; }
+echo old > "$W/state/openmpc-pm-shim.so"; cp "$W/app/addin/openmpc-pm-shim.so" "$W/state/openmpc-pm-shim.so"; echo old > "$W/state/pm-app-remove.sh"; echo new > "$W/app/addin/pm-app-remove.sh"
+[ -z "$(run)" ] && [ "$(cat "$W/state/pm-app-remove.sh")" = new ] || { echo "FAIL: a changed add-in script alone is copied, with no word of the library"; exit 1; }
 echo "self_update_test OK"

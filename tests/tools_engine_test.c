@@ -114,6 +114,23 @@ int main(void) {
     CHECK(!exists(C "/CtlGood") && state(1) == S_INSTALL, "removed");
     mgr_set_param(M, "nv_kind5", "1"); mgr_set_param(M, "nv_kind5", "0");
     CHECK(M->kindf == 5 && state(1) == S_INSTALL, "the Apps shelf is the Apps shelf again");
+    /* the Manager removing its own folder: its uninstall.sh stops the daemon's unit, so the removal is handed to a unit of its own. The engine
+     * runs commands with a fixed PATH, so the stand-in systemd-run (records what it is given, then runs it) goes to /usr/bin: the test's
+     * container has none */
+    CHECK(!exists("/usr/bin/systemd-run"), "run this in the test container: a real systemd-run is here");
+    if (!exists("/usr/bin/systemd-run")) {
+        tap(1);
+        CHECK(exists(L "/tool-good/launcher.json"), "installed again");
+        system("mkdir -p /data/mpc-addins/pm-shim && echo " L "/tool-good > /data/mpc-addins/pm-shim/app.dir && rm -f /tmp/pm-tool-uninstall-ran && "
+               "printf '#!/bin/sh\\nshift 2\\necho \"$@\" > /tmp/pm-handed-off\\nexec \"$@\"\\n' > /usr/bin/systemd-run && chmod +x /usr/bin/systemd-run");
+        setenv("PM_APP_SERVER", "1", 1);
+        tap(1);
+        tap(1);
+        for (int i = 0; i < 80 && exists(L "/tool-good"); i++) usleep(100000);
+        CHECK(exists("/tmp/pm-handed-off"), "handed to systemd-run");
+        CHECK(!exists(L "/tool-good") && exists("/tmp/pm-tool-uninstall-ran"), "its uninstall.sh ran and the folder is gone");
+        system("rm -f /usr/bin/systemd-run /tmp/pm-handed-off /data/mpc-addins/pm-shim/app.dir");
+    }
     mgr_destroy(M);
     system("rm -rf " L " " C " /tmp/pm-addins-test /tmp/pm-tool-uninstall-ran");
     printf(bad ? "tools_engine_test: %d FAILED\n" : "tools_engine_test OK\n", bad);
