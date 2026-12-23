@@ -258,6 +258,8 @@ static int ds_route(int *back, int down, int was, int x, int y) {
 /* Touch: while the heartbeat is fresh, the page's touchscreen is ours (grabbed) and its touches go to the daemon's page. */
 static void ds_say(int s, const struct sockaddr_un *to, const char *m) { sendto(s, m, strlen(m), MSG_DONTWAIT, (const struct sockaddr *)to, sizeof *to); }
 
+static volatile int ds_shown;   /* the page is on the screen (the touch thread's view of the gate) */
+
 static void *ds_touch(void *arg) {
     (void)arg;
     struct sockaddr_un to;
@@ -283,6 +285,7 @@ static void *ds_touch(void *arg) {
             ds_say(s, &to, "leave");
             active = 0;
         }
+        ds_shown = active;
         if (!active) { struct timespec ts = {0, 50 * 1000 * 1000}; nanosleep(&ts, NULL); continue; }
         if (tick % 50 == 0) { char m[40]; snprintf(m, sizeof m, "size %d %d", DS_W, DS_H); ds_say(s, &to, m); }   /* also says the page is on show */
         tick++;
@@ -384,6 +387,83 @@ __attribute__((visibility("default"))) int ioctl(int fd, unsigned long req, ...)
     if (req == IOC_ATOMIC && arg && !D.dead) return ds_atomic(fd, arg);
     return real_ioctl(fd, req, arg);
 }
+/* ---- the data wheel ----
+ * MPC reads its control surface with snd_rawmidi_read (the port named "Private", as mpc-addin-remote finds it). While the page is on the
+ * screen, the wheel's turns are taken out of what MPC gets (the hidden MPC would change whatever it had selected) and sent to the daemon as
+ * "wheel N". Nothing else is touched, and nothing at all while the page is not shown. */
+#include "../../src/pmwheel.h"
+typedef struct { void *h; int surface; pm_wheel_t w; unsigned char q[256 + PM_WHEEL_SPARE]; int qn; } ds_midi_t;
+static ds_midi_t ds_midi[8];
+static long (*real_rawread)(void *, void *, size_t);
+
+static pthread_mutex_t ds_midi_mu = PTHREAD_MUTEX_INITIALIZER;   /* MPC reads its ports on several threads: one at a time takes a slot */
+static ds_midi_t *ds_midi_slot(void *h);
+static ds_midi_t *ds_midi_for(void *h) {
+    for (int i = 0; i < 8; i++) if (ds_midi[i].h == h) return &ds_midi[i];
+    pthread_mutex_lock(&ds_midi_mu);
+    ds_midi_t *m = ds_midi_slot(h);
+    pthread_mutex_unlock(&ds_midi_mu);
+    return m;
+}
+static ds_midi_t *ds_midi_slot(void *h) {   /* one slot per open port; asked about once */
+    ds_midi_t *m = NULL;
+    for (int i = 0; i < 8; i++) {
+        if (ds_midi[i].h == h) return &ds_midi[i];
+        if (!ds_midi[i].h && !m) m = &ds_midi[i];
+    }
+    if (!m) return NULL;
+    size_t (*size)(void) = (size_t (*)(void))dlsym(RTLD_DEFAULT, "snd_rawmidi_info_sizeof");
+    int (*get)(void *, void *) = (int (*)(void *, void *))dlsym(RTLD_DEFAULT, "snd_rawmidi_info");
+    const char *(*name)(const void *) = (const char *(*)(const void *))dlsym(RTLD_DEFAULT, "snd_rawmidi_info_get_subdevice_name");
+    if (!size || !get || !name || size() > 1024) return NULL;
+    unsigned char info[1024];
+    memset(info, 0, sizeof info);
+    const char *n = get(h, info) ? NULL : name(info);
+    m->surface = n && strstr(n, "Private") != NULL;
+    if (m->surface) ds_log("the data wheel is read from %s", n);
+    m->h = h;
+    return m;
+}
+
+__attribute__((visibility("default"))) int snd_rawmidi_close(void *h) {   /* a port closed: its slot is free for the next */
+    static int (*real)(void *);
+    if (!real) real = (int (*)(void *))dlsym(RTLD_NEXT, "snd_rawmidi_close");
+    for (int i = 0; i < 8; i++) if (ds_midi[i].h == h) memset(&ds_midi[i], 0, sizeof ds_midi[i]);
+    return real ? real(h) : -ENOSYS;
+}
+
+__attribute__((visibility("default"))) long snd_rawmidi_read(void *h, void *buf, size_t size) {
+    if (!real_rawread) real_rawread = (long (*)(void *, void *, size_t))dlsym(RTLD_NEXT, "snd_rawmidi_read");
+    if (!real_rawread) return -ENOSYS;
+    if (D.dead || !size) return real_rawread(h, buf, size);
+    ds_midi_t *m = ds_midi_for(h);
+    if (!m || !m->surface) return real_rawread(h, buf, size);
+    if (!m->qn && !ds_shown && !m->w.len) { memset(&m->w, 0, sizeof m->w); return real_rawread(h, buf, size); }
+    while (!m->qn) {   /* a read of wheel turns only is followed by the next: blocking or not, ALSA's own answer then reaches MPC */
+        unsigned char in[256];
+        long r = real_rawread(h, in, sizeof in);
+        if (r <= 0) return r;
+        int steps = 0;
+        m->qn = pm_wheel_filter(&m->w, in, (int)r, m->q, &steps);
+        if (steps) {
+            static int s = -1;
+            struct sockaddr_un to;
+            memset(&to, 0, sizeof to);
+            to.sun_family = AF_UNIX;
+            snprintf(to.sun_path, sizeof to.sun_path, "%s/input.sock", D.dir);
+            if (s < 0) s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+            char msg[24];
+            snprintf(msg, sizeof msg, "wheel %d", steps);
+            if (s >= 0) ds_say(s, &to, msg);
+        }
+    }
+    int give = (size_t)m->qn < size ? m->qn : (int)size;   /* MPC may ask for less than was read: the rest is kept */
+    memcpy(buf, m->q, (size_t)give);
+    memmove(m->q, m->q + give, (size_t)(m->qn - give));
+    m->qn -= give;
+    return give;
+}
+
 #if defined(__arm__)
 /* 32-bit ARM with glibc 2.34 or later: drmIoctl() may reach the kernel through ioctl's time64 name (force-shadow's notes); the same hook. */
 __attribute__((visibility("default"))) int __ioctl_time64(int fd, unsigned long req, ...) {

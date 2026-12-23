@@ -136,8 +136,13 @@ static int n_render(uint8_t *fb, int W, int H) {
     if (P.tabbar) draw_tabbar(fb, W, H, N_Hc);
     return 1;
 }
-/* a finger down or dragging: a drag that starts in the list (or the details) scrolls it up and down, one that starts on a shelf of tiles swipes that shelf sideways */
+/* a finger down or dragging (ev 0, 1), or the data wheel turned (ev 2, y the clicks, clockwise positive: a row each): a drag that starts in the list (or the details) scrolls it up and down, one that starts on a shelf of tiles swipes that shelf sideways */
 static int n_touch(int ev, int x, int y) {
+    if (ev == 2) {
+        int was = N_sy;
+        N_sy = n_clamp(N_sy + y * NAT_RH, N_nat.max_y);
+        return N_sy != was;
+    }
     if (ev == 0) {
         N_x0 = N_lx = x; N_y0 = N_ly = y; N_moved = 0; N_reg = 0;
         if (N_nat.vp_y1 > 0 && y >= N_nat.vp_y0 && y < N_nat.vp_y1) N_reg = 1;
@@ -165,7 +170,13 @@ static int n_tap(int x, int y) {
     if (N_moved) { N_moved = 0; N_reg = 0; return 1; }   /* the finger scrolled: that was no tap */
     const nhit_t *h = nat_at(&N_nat, x, y);
     if (!h || !h->key[0]) return 0;
-    if (!strcmp(h->key, "scroll_top")) { N_sy = 0; return 1; }
+    if (!strncmp(h->key, "scroll_", 7)) {   /* the buttons at the right edge: a page is the view less one row, so one row carries over */
+        int page = N_nat.vp_y1 - N_nat.vp_y0 - NAT_RH;
+        if (!strcmp(h->key, "scroll_top")) N_sy = 0;
+        else if (!strcmp(h->key, "scroll_end")) N_sy = N_nat.max_y;
+        else N_sy = n_clamp(N_sy + (!strcmp(h->key, "scroll_up") ? -page : page), N_nat.max_y);
+        return 1;
+    }
     if (h->momentary) { mgr_set_param(N_m, h->key, "1"); mgr_set_param(N_m, h->key, "0"); }
     else mgr_set_param(N_m, h->key, h->val);
     return 1;

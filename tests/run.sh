@@ -29,6 +29,7 @@ gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/dispswap_test.c -lpthread -ldl -
 sh tests/swap_script_test.sh   # pm-screen.sh: the swap or the full-screen mode, and the heartbeat
 sh tests/first_run_script_test.sh   # pm-screen.sh: the first-run card, the add-in installer, Addin Restore on a Gen2, NOT NOW
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/tiles_test.c -o /tmp/tiles_test && /tmp/tiles_test   # the thumbnail tiles: index reader, tile check, cache (src/tiles.h)
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/wheel_test.c -o /tmp/wheel_test && /tmp/wheel_test   # the data wheel taken out of the control surface MIDI (src/pmwheel.h)
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/ui_test.c -lm -o /tmp/ui_test && /tmp/ui_test   # the native screen drawing kit (src/ui.h)
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/native_test.c -lm -o /tmp/native_test && /tmp/native_test   # the native DISCOVER screen (src/native.h)
 if want devices; then

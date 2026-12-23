@@ -106,8 +106,9 @@ static const char *nat_state_label(int s, uint32_t *bg, uint32_t *ink, int *ring
     }
 }
 
+#define NAT_RIGHT 1184   /* where a scrolling page ends: the scroll buttons stand right of it */
 static void nat_chip_rows(ui_t *u, native_t *n, const char *keyfmt, int first, ui_chip_t *c, int nc, int *y, int h, float fs, int maxrows) {
-    int shown = ui_chips_layout(u, c, nc, 24, *y, 1232, h, 14, 8, fs, maxrows);
+    int shown = ui_chips_layout(u, c, nc, 24, *y, NAT_RIGHT - 24, h, 14, 8, fs, maxrows);
     ui_chips_draw(u, c, nc, 14, fs, C_PANEL, C_LINE, C_AMBER, C_INK, C_DIM);
     for (int i = 0; i < nc; i++) {
         if (!c[i].shown) continue;
@@ -139,7 +140,26 @@ static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int pagin
         snprintf(pg, sizeof pg, "%d\xe2\x80\x93%d of %d", n->pos_a, n->pos_b, n->pos_n);
         fx -= 220;
         ui_text(u, fx, fy + 12, 25, 1, C_INK, pg, 210, 2);
-        if (n->sy > 0) { fx -= 12 + 110; nat_button(u, n, fx, fy + 2, 110, 48, "TOP", C_LINE, C_INK, 1, "scroll_top", "1", 1); }
+    }
+}
+
+/* the scroll buttons at the right edge, beside a page that scrolls: to the top, a page up, a page down, to the bottom; a thin bar shows where it is */
+static void nat_nav(ui_t *u, native_t *n, int top, int h, int sy) {
+    if (n->max_y <= 0) return;
+    static const char *keys[4] = { "scroll_top", "scroll_up", "scroll_down", "scroll_end" };
+    int bw = 72, bh = 72, gap = 12, x = 1200, y = top + (h - (4 * bh + 3 * gap)) / 2;
+    int th = h * h / (h + n->max_y);
+    if (th < 40) th = 40;
+    ui_fill(u, 1190, top, 4, h, 0x16171a);
+    ui_fill(u, 1190, top + (h - th) * sy / n->max_y, 4, th, C_DIM);
+    for (int i = 0; i < 4; i++, y += bh + gap) {
+        int up = i < 2, end = i == 0 || i == 3, live = up ? sy > 0 : sy < n->max_y;
+        uint32_t ink = live ? C_INK : C_DIM;
+        ui_rrect(u, x, y, bw, bh, 14, C_LINE, 0);
+        int cx = x + bw / 2, ty = y + bh / 2 - 10 + (end ? (up ? 4 : -4) : 0);
+        for (int r = 0; r < 20; r++) ui_fill(u, cx - r, up ? ty + r : ty + 19 - r, 2 * r + 1, 1, ink);
+        if (end) ui_fill(u, cx - 19, up ? ty - 9 : ty + 24, 39, 5, ink);
+        nat_hit(n, x, y, bw, bh, keys[i], "1", 1);
     }
 }
 
@@ -238,7 +258,7 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         }
     }
     /* right: the text */
-    int rx = 572, rw = 684;
+    int rx = 572, rw = NAT_RIGHT - 572;
     y = top;
     if (d->closed) {   /* the box is as tall as its lines: measured first (draw 0), then drawn */
         int h1 = nat_para_h(u, rw - 32, 20, 1, d->closed1, 2, 27), h2 = d->closed2[0] ? nat_para_h(u, rw - 32, 20, 0, d->closed2, 2, 27) + 2 : 0;
@@ -268,12 +288,7 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     {
         int end = (lend > y ? lend : y) + sy - vtop + 16;   /* the content's height, from the body's top */
         n->max_y = end > vh ? end - vh : 0;
-        if (n->max_y > 0) {
-            int th = vh * vh / (vh + n->max_y);
-            if (th < 40) th = 40;
-            ui_fill(u, 1268, vtop, 6, vh, 0x16171a);
-            ui_fill(u, 1268, vtop + (vh - th) * (sy > n->max_y ? n->max_y : sy) / n->max_y, 6, th, C_DIM);
-        }
+        nat_nav(u, n, vtop, vh, sy > n->max_y ? n->max_y : sy);
     }
     nat_footer(u, n, v, Hc, 0);
 }
@@ -379,7 +394,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         ui_chip_t kc[7];
         for (int i = 0; i < 7; i++) { memset(&kc[i], 0, sizeof kc[i]); snprintf(kc[i].label, sizeof kc[i].label, "%s", kn[i]); kc[i].count = v->kind_n[ko[i]]; kc[i].on = v->kind == ko[i]; }
         int ky = y;
-        int sh = ui_chips_layout(u, kc, 7, 24, ky, 1232, 46, 16, 8, 22, 1);
+        int sh = ui_chips_layout(u, kc, 7, 24, ky, NAT_RIGHT - 24, 46, 16, 8, 22, 1);
         ui_chips_draw(u, kc, 7, 16, 22, C_PANEL, C_LINE, C_AMBER, C_INK, C_DIM);
         for (int i = 0; i < sh; i++) { char key[24]; snprintf(key, sizeof key, "nv_kind%d", ko[i]); nat_hit(n, kc[i].x, kc[i].y, kc[i].w, kc[i].h, key, "1", 1); }
         y += 46 + 8;
@@ -420,12 +435,12 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
             int ry = rows_y + (v->first + i) * rh, rhit0 = n->nhit;
             char key[24];
             if (ry + 90 < ctop || ry > ctop + vh) continue;
-            ui_rrect(u, 24, ry, 1232, 90, 10, C_PANEL, 0);
-            ui_rrect(u, 24, ry, 1232, 90, 10, 0x222326, 2);
+            ui_rrect(u, 24, ry, NAT_RIGHT - 24, 90, 10, C_PANEL, 0);
+            ui_rrect(u, 24, ry, NAT_RIGHT - 24, 90, 10, 0x222326, 2);
             nat_thumb(u, n, r->id, r->name, 34, ry + 11, 136, 68, 0);
             snprintf(key, sizeof key, "row%d_open", v->first + i + 1);
-            nat_hit(n, 24, ry, 800, 90, key, "1", 1);
-            int rx = 1256 - 14 - 12;
+            nat_hit(n, 24, ry, 740, 90, key, "1", 1);
+            int rx = NAT_RIGHT - 14 - 12;
             uint32_t bg, ink; int ring;
             const char *lab = nat_state_label(r->state, &bg, &ink, &ring);
             if (lab) { rx -= 170; nat_button(u, n, rx, ry + 17, 170, 56, lab, bg, ink, ring, (snprintf(key, sizeof key, "row%d_act", v->first + i + 1), key), "1", 1); rx -= 14; }
@@ -444,12 +459,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         }
         ui_noclip(u);
         nat_clamp_hits(n, hit0, 0, u->W, ctop, ctop + vh);
-        if (n->max_y > 0) {   /* a scroll bar at the right edge */
-            int th = vh * vh / (vh + n->max_y);
-            if (th < 40) th = 40;
-            ui_fill(u, 1268, ctop, 6, vh, 0x16171a);
-            ui_fill(u, 1268, ctop + (vh - th) * sy / n->max_y, 6, th, C_DIM);
-        }
+        nat_nav(u, n, ctop, vh, sy);
         if (v->nrow == 0) ui_text(u, 24, y + 40, 28, 0, C_DIM, v->kind == 5 ? "No MPC apps listed yet" : "Nothing here: try another style or clear the filter", 1000, 0);
     }
     nat_footer(u, n, v, Hc, 1);
