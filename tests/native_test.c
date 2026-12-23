@@ -62,7 +62,7 @@ int main(void) {
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_list.ppm");
     CHECK(has(&n, "home_show", "1") && has(&n, "sort", "2") && has(&n, "nv_kind2", "1") && has(&n, "style_set2", "1") && has(&n, "tag_set1", "1") && has(&n, "filters_clear", "1"), "the list's hit areas");
-    CHECK(has(&n, "row1_open", "1") && has(&n, "row1_act", "1") && has(&n, "row4_act", "1") && !has(&n, "page_next", NULL) && has(&n, "update_all", "1") && has(&n, "apply", "1"), "rows and the footer");
+    CHECK(has(&n, "refresh", "1") && has(&n, "row1_open", "1") && has(&n, "row1_act", "1") && has(&n, "row4_act", "1") && !has(&n, "page_next", NULL) && has(&n, "update_all", "1") && has(&n, "apply", "1"), "rows and the footer");
     for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "row1_act")) { h = nat_at(&n, n.hit[i].x + n.hit[i].w / 2, n.hit[i].y + n.hit[i].h / 2); break; }
     CHECK(h && !strcmp(h->key, "row1_act"), "a tap on a row's action button is that button");
     int rows_drawn = 0;

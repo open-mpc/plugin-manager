@@ -311,6 +311,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         else nat_hit(n, x, y, sw, 52, "search_btn", "1", 1);
         x += sw + 12;
     }
+    nat_button(u, n, 1256 - 170, y, 170, 52, "REFRESH", C_LINE, C_INK, 1, "refresh", "1", 1);   /* read the catalog and the drive again */
     if (!v->home) {
         static const char *sn[4] = { "Name", "Newest", "Popular", "Updated" };
         static const int sv[4] = { 0, 1, 2, 3 };
