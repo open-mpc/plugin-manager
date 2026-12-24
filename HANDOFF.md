@@ -24,7 +24,7 @@ removed with an update waiting; a mode-button table per model; audit fixes. Host
 - README (still describes the 2.x add-in install), release notes, site install page.
 - Check the workflow's TOOLS_REF, run it, check the zips, publish, merge PR #112.
 
-**Waiting on others or on the user:** mpc-vst-plugins #1990 (download cache, needs approval to merge); controller script PRs to their authors; GreasyCratez message;
+**Waiting on others or on the user:** site pages for the 3.0 beta (branch site/pm-3-0 in mpc-vst-plugins, local); controller script PRs to their authors; GreasyCratez message;
 promo video (needs a free device, and a re-shoot with the wheel); cleanup of old backups on both devices.
 
 ## 2026-12-23: the 3.0 screens are all native; thumbnails published (branch feature/manage-tab, draft PR #112)
