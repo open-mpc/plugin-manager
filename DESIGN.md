@@ -692,7 +692,7 @@ Two things seen on the device that are not about device mode: adding a Plugin tr
 - **MANAGE** lists installed launcher apps and controller scripts beside the plugins; UPDATE ALL takes them too (not the Manager itself,
   which restarts when it updates: its own card does that).
 
-## Filters, larger text and speed on the 3.0 screens (2026-12-24; host tests, and timed on a Key 37 outside MPC; not yet used through MPC)
+## Filters, larger text and speed on the 3.0 screens (2026-12-24; host tests, and timed on a Key 37 outside MPC, then opened through MPC on it)
 
 - **Filters** are a sheet of their own (FILTERS in the header): sort, type, style, tag, developer, source and letter on the left, the options of the
   chosen one on the right. The button at the bottom says how many plugins match; CANCEL puts back what was chosen before.
@@ -717,3 +717,9 @@ Timed on a Key 37 (the slowest kind we support), from the touch message to the p
 | scrolling | 5 to 6 frames a second | 42 to 46 |
 | drawing a page | 77 ms | 10 ms |
 | standing still | 58% of a core | 0.5% |
+
+**Opening over an idle MPC (Key 37, 2026-12-24).** The shim only put the page on the panel inside MPC's own commits, and an MPC with nothing to redraw
+makes none, so the page sometimes did not open while touch was already taken. The shim now changes the plane's FB_ID itself when the page opens and
+when it closes (`ds_sync`), in turn with MPC's commits. `pm-app-start.sh` also took a skin file dated ahead of the clock for a new one at every open, and
+restarted the daemon each time. In five opens on the Key 37 the page was up within a second in four. The first, 14 seconds after MPC started, took longer
+and is not explained yet.

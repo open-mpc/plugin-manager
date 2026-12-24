@@ -42,8 +42,53 @@ static void raw_test(void) {
     }
     munmap(f, sizeof *f); unlink(path); free(fb); free(was); free(px);
 }
+/* an MPC that draws nothing makes no commits: opening and closing the page changes the plane all the same */
+static uint32_t on_plane; static int commits, refuse;
+static int fake_ioctl(int fd, unsigned long req, ...) {
+    va_list ap; va_start(ap, req); struct drm_mode_atomic *a = va_arg(ap, void *); va_end(ap);
+    CHECK(fd == 7 && req == IOC_ATOMIC, "only commits, on MPC's file");
+    commits++;
+    if (refuse) { errno = EBUSY; return -1; }
+    uint64_t *v = ds_find(a, 34, 100);
+    if (v && !(a->flags & DRM_MODE_ATOMIC_TEST_ONLY)) on_plane = (uint32_t)*v;
+    return 0;
+}
+static void gate(int open) { if (open) { FILE *f = fopen(D.gate, "w"); if (f) fclose(f); } else unlink(D.gate); }
+static void idle_test(void) {
+    uint32_t obj = 34, cnt = 1, prop = 100;
+    uint64_t val = 50;
+    struct drm_mode_atomic a = {0, 1, (uintptr_t)&obj, (uintptr_t)&cnt, (uintptr_t)&prop, (uintptr_t)&val, 0, 0};
+    real_ioctl = fake_ioctl;
+    memset(&D, 0, sizeof D);
+    D.ready = 1; D.plane = 34; D.fbprop = 100; D.fb = 65;
+    snprintf(D.gate, sizeof D.gate, "/tmp/pm_gate_test");
+    gate(0);
+    ds_sync(1);
+    CHECK(!commits, "before MPC's first picture: nothing");
+    CHECK(!ds_atomic(7, &a) && on_plane == 50 && !D.shown, "MPC's picture");
+    gate(1); ds_sync(1);
+    CHECK(on_plane == 65 && D.shown, "the page opens without MPC (plane %u)", on_plane);
+    int n = commits; ds_sync(1);
+    CHECK(commits == n, "once");
+    val = 51;
+    CHECK(!ds_atomic(7, &a) && on_plane == 65 && val == 51, "MPC draws under it: the page stays, MPC's request is as it was");
+    gate(0); ds_sync(0);
+    CHECK(on_plane == 51 && !D.shown, "it closes without MPC: MPC's last picture (plane %u)", on_plane);
+    gate(1); a.flags = DRM_MODE_ATOMIC_TEST_ONLY;
+    CHECK(!ds_atomic(7, &a) && !D.shown, "a test commit shows nothing");
+    a.flags = 0;
+    CHECK(!ds_atomic(7, &a) && D.shown && on_plane == 65, "MPC's own commit opens it too");
+    refuse = 1; gate(0); n = commits;
+    for (int i = 0; i < 100; i++) ds_sync(0);
+    CHECK(commits - n == 40 && D.shown, "refused: it stops trying (%d)", commits - n);
+    refuse = 0;
+    CHECK(!ds_atomic(7, &a) && !D.shown && on_plane == 51, "and MPC's next picture closes it");
+    gate(0);
+    memset(&D, 0, sizeof D); real_ioctl = NULL;
+}
 int main(void) {
     raw_test();
+    idle_test();
     (void)ds_atomic; (void)ds_touch;   /* the live path is not run on the host */
     /* an atomic request: three objects (crtc 82, plane 34 with FB_ID 100 / CRTC_ID 101 / clips 105, plane 40) */
     uint32_t objs[3] = {82, 34, 40}, cnt[3] = {2, 3, 1};

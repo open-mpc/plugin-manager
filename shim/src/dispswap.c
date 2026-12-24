@@ -14,7 +14,9 @@
  *   - While the app holds the display it touches <dir>/open (default /run/openmpc-page/open) about once a second. While that file is
  *     fresh (3 s) the shim swaps FB_ID in each commit for its own framebuffer, for the length of that call, and puts MPC's value back
  *     after it: MPC never sees a difference. A commit that changes the mode (ALLOW_MODESET) is never touched. When the file goes stale
- *     (the app died, or let go) the next commit is MPC's own, and MPC's picture is back within one commit (~8 a second idle).
+ *     (the app died, or let go) the next commit is MPC's own.
+ *   - An MPC with nothing to redraw makes no commits at all (Key 37, 2026-12-24: the page did not open, or not close, until something moved). So
+ *     when the page opens and when it closes the shim changes the plane's FB_ID itself, with a commit of its own, between MPC's.
  *   - A thread draws the daemon's frame into that buffer through the panel's rotation (src/pmframe.h): what changed in <dir>/frame.raw, shared memory,
  *     as soon as the daemon says there is a new one; or <dir>/frame.png, looked at 40 times a second, from a daemon that writes that.
  *   - Any failure while setting up turns the shim off for good (logged once to stderr): MPC then runs as if it were not there.
@@ -47,6 +49,7 @@
 #define DS_H 800
 #define DS_FRESH_S 3
 #define DRM_MODE_ATOMIC_ALLOW_MODESET 0x400
+#define DRM_MODE_ATOMIC_TEST_ONLY 0x100
 
 struct drm_mode_atomic { uint32_t flags, count_objs; uint64_t objs_ptr, count_props_ptr, props_ptr, prop_values_ptr, reserved, user_data; };
 struct ds_get_plane_res { uint64_t plane_id_ptr; uint32_t count_planes, pad; };
@@ -74,6 +77,8 @@ typedef struct {
     int ready, dead, rot, w, h;
     uint32_t plane, fbprop, clipsprop, fb, pitch;
     uint8_t *map;
+    int fd, shown, fails;   /* MPC's DRM file (its last commit's), 1 while our buffer is on the plane, tries to change that that failed */
+    uint32_t mpcfb;         /* the framebuffer MPC last asked for: what goes back on the plane when the page closes */
     char dir[96], gate[120], frame[120], raw[120];   /* dir + "/input.sock" fits a socket path (107) */
 } ds_t;
 static ds_t D;
@@ -225,6 +230,24 @@ static int ds_setup(int fd, const struct drm_mode_atomic *a) {
     return 0;
 }
 
+/* Our buffer on the plane, or MPC's picture back, now: a commit of our own that sets only FB_ID. It waits for the panel (one refresh), and MPC's own
+ * commits wait for it (ds_mu), so neither finds the other's still pending. Does nothing when MPC's commits did it already. */
+static pthread_mutex_t ds_mu = PTHREAD_MUTEX_INITIALIZER;
+static void ds_sync(int want) {
+    pthread_mutex_lock(&ds_mu);
+    if (want == D.shown) D.fails = 0;
+    else if (D.mpcfb && D.fails < 40) {   /* mpcfb 0: MPC has the plane off */
+        uint32_t obj = D.plane, cnt = 1, prop = D.fbprop;
+        uint64_t val = want ? D.fb : D.mpcfb;
+        struct drm_mode_atomic a;
+        memset(&a, 0, sizeof a);
+        a.count_objs = 1; a.objs_ptr = (uintptr_t)&obj; a.count_props_ptr = (uintptr_t)&cnt; a.props_ptr = (uintptr_t)&prop; a.prop_values_ptr = (uintptr_t)&val;
+        if (!real_ioctl(D.fd, IOC_ATOMIC, &a)) { D.shown = want; D.fails = 0; }
+        else if (++D.fails == 40) ds_log("cannot %s the page (%s): waiting for MPC's next picture", want ? "show" : "close", strerror(errno));
+    }
+    pthread_mutex_unlock(&ds_mu);
+}
+
 static void *ds_draw(void *arg) {
     (void)arg;
     uint32_t *px = malloc((size_t)DS_W * DS_H * 4);
@@ -236,10 +259,16 @@ static void *ds_draw(void *arg) {
     while (px) {
         struct timespec ts = {0, 25 * 1000 * 1000};
         struct stat st;
-        if (!ds_gate_open()) { was = 0; raw.seen = 0; nanosleep(&ts, NULL); continue; }   /* shown again: all of it */
-        if (access(D.frame, F_OK)) { if (pm_raw_wait(&raw, D.raw, 25) > 0 && ds_gate_open()) pm_raw_show(&raw, D.rot, D.map, (int)D.pitch, D.w, D.h); was = 0; continue; }
+        if (!ds_gate_open()) { ds_sync(0); was = 0; raw.seen = 0; nanosleep(&ts, NULL); continue; }   /* shown again: all of it */
+        if (access(D.frame, F_OK)) {
+            if (pm_raw_wait(&raw, D.raw, 25) > 0 && ds_gate_open()) pm_raw_show(&raw, D.rot, D.map, (int)D.pitch, D.w, D.h);
+            if (raw.seen && ds_gate_open()) ds_sync(1);   /* there is a page in the buffer */
+            was = 0;
+            continue;
+        }
         raw.seen = 0;
         nanosleep(&ts, NULL);
+        if (was && ds_gate_open()) ds_sync(1);
         if (stat(D.frame, &st) || (was && st.st_mtim.tv_sec == seen_s && st.st_mtim.tv_nsec == seen_ns)) continue;
         if (!pm_frame_read(D.frame, px, DS_W, DS_H)) {
             pm_fill(px, DS_W, DS_H, D.rot, D.map, (int)D.pitch, D.w, D.h);
@@ -315,6 +344,7 @@ static int ds_atomic(int fd, struct drm_mode_atomic *a) {
     if (D.dead) return real_ioctl(fd, IOC_ATOMIC, a);
     if (!D.ready) {
         int r = ds_setup(fd, a);
+        if (!r) { D.fd = fd; D.mpcfb = (uint32_t)*ds_find(a, D.plane, D.fbprop); }
         if (r < 0) D.dead = 1;
         else if (!r) {
             pthread_t th, tt;
@@ -324,9 +354,15 @@ static int ds_atomic(int fd, struct drm_mode_atomic *a) {
         return real_ioctl(fd, IOC_ATOMIC, a);
     }
     ds_undo_t u;
+    pthread_mutex_lock(&ds_mu);
+    const uint64_t *p = ds_find(a, D.plane, D.fbprop);
+    uint32_t theirs = p ? (uint32_t)*p : 0;
     int swapped = ds_gate_open() && ds_swap(a, &D, &u);
-    int r = real_ioctl(fd, IOC_ATOMIC, a);
+    int r = real_ioctl(fd, IOC_ATOMIC, a), e = errno;
     if (swapped) ds_restore(&u);
+    if (!r && p && !(a->flags & DRM_MODE_ATOMIC_TEST_ONLY)) { D.fd = fd; D.mpcfb = theirs; D.shown = swapped; }
+    pthread_mutex_unlock(&ds_mu);
+    errno = e;
     return r;
 }
 

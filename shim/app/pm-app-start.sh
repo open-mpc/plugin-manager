@@ -36,13 +36,15 @@ unpack() {   # the packaged skins, with the chosen one in place as "Plugin Skins
 }
 want=$(cat "$P/rev" 2>/dev/null); have=$(cat "$S/.thumbs-rev" 2>/dev/null); misfit=$(cat "$R/thumbs.misfit" 2>/dev/null)
 fresh=0
+# skin.ok has the time of the skin file it was made from: a file dated ahead of this clock (the zip has no time zone) must not look new at every
+# start, which stopped the daemon each time the page was opened
 if [ ! -f "$R/skin.ok" ] || [ "$D/pm-skin.tar" -nt "$R/skin.ok" ]; then fresh=1; rm -f "$R/thumbs.misfit"; misfit=''; fi
 if [ -d "$S.dark" ] && [ "$(cat "$S/.theme" 2>/dev/null || echo light)" != "$theme" ]; then fresh=1; rm -f "$R/thumbs.misfit"; misfit=''; fi
 [ -n "$want" ] && [ "$want" != "$have" ] && [ "$want" != "$misfit" ] && fresh=1
 if [ $fresh = 1 ]; then
     [ -n "$ONLY_SKIN" ] || systemctl stop "$U" 2>/dev/null   # it reads the skin's id list and table once, at its start
     rm -rf "$S" "$S.dark" "$R/skin.ok" "$R/thumbs.new"
-    unpack && touch "$R/skin.ok" || { log "could not unpack the skin"; exit 1; }
+    unpack && touch -r "$D/pm-skin.tar" "$R/skin.ok" || { log "could not unpack the skin"; exit 1; }
     if [ -n "$want" ] && [ -d "$P" ]; then
         t=$(cat "$S/.theme" 2>/dev/null || echo light)
         if [ -f "$P/$t/.thumbs-manifest" ] && cp -a "$S" "$R/thumbs.new" && { [ ! -d "$P/common" ] || cp -a "$P/common/." "$R/thumbs.new/"; } \
