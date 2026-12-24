@@ -4483,9 +4483,11 @@ static int matches(const pkg_t *p, const char *q) {   /* the search: name, autho
 
 /* not offered on this MPC: the catalog's "devices" does not list this model (an unknown model hides nothing), its author supports only MPC OS
  * 3.10.1+ ("min_os") and this MPC OS is older (no VST2 Support setting in MPC.settings), it is closed source and External Plugin Support is
- * not on, or it is a beta and SETTINGS hides betas. Something installed always shows. The screen and the web page both use this. */
+ * not on, or it is a beta and SETTINGS hides betas, or it is one of the Manager's own older forms (the 2.x plugin, the 3.10.1 add-in: this app
+ * replaces them). Something installed always shows. The screen and the web page both use this. */
 static int hidden_here(const mgr_t *m, const pkg_t *p) {
     if (installed(p)) return 0;
+    if (!strcmp(p->id, "pm-app") || !strcmp(p->id, "plugin-manager-g2")) return 1;
     if (!strcmp(p->min_os, "3.10.1") && m->dev->vst2 == 0) return 1;
     if (p->closed && m->dev->vst2 != 2) return 1;
     if (p->devices[0] && m->dev->model_id[0]) {

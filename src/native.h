@@ -155,22 +155,53 @@ static void nat_count(int v, char *b, size_t n) {
     else if (v >= 1000) snprintf(b, n, "%d.%dk", v / 1000, v % 1000 / 100);
     else snprintf(b, n, "%d", v);
 }
+/* The counts' pictures, drawn as smooth shapes: how much of each pixel is inside, by 4x4 samples, worked out once for each picture and size.
+ * The shapes are on a 24x24 grid: a downloads arrow over its tray and a tick as round-ended strokes, a filled heart. */
+#define NAT_ICON_MAX 32
+static float nat_seg2(float px, float py, float ax, float ay, float bx, float by) {   /* squared distance from a point to a stroke */
+    float dx = bx - ax, dy = by - ay, t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    float ex = px - ax - t * dx, ey = py - ay - t * dy;
+    return ex * ex + ey * ey;
+}
+static int nat_inside(int kind, float x, float y) {
+    static const float down[4][4] = { { 12, 3, 12, 15 }, { 6.5f, 10, 12, 15.5f }, { 17.5f, 10, 12, 15.5f }, { 4, 21, 20, 21 } };
+    static const float tick[2][4] = { { 3.5f, 13, 9, 18.5f }, { 9, 18.5f, 20.5f, 5.5f } };
+    if (kind == 1) {   /* (a^2 + b^2 - 1)^3 <= a^2 b^3 */
+        float a = (x - 12) / 9.6f, b = (11 - y) / 9.0f, c = a * a + b * b - 1;
+        return c * c * c <= a * a * b * b * b;
+    }
+    const float (*s)[4] = kind ? tick : down;
+    for (int k = 0; k < (kind ? 2 : 4); k++)
+        if (nat_seg2(x, y, s[k][0], s[k][1], s[k][2], s[k][3]) <= 1.6f * 1.6f) return 1;
+    return 0;
+}
+static void nat_icon(ui_t *u, int x, int y, int sz, int kind, uint32_t rgb) {   /* kind: 0 downloads, 1 likes, 2 works */
+    static struct { int sz; uint8_t a[NAT_ICON_MAX * NAT_ICON_MAX]; } c[3][2];
+    int slot = sz > 20;
+    if (sz > NAT_ICON_MAX) sz = NAT_ICON_MAX;
+    if (c[kind][slot].sz != sz) {
+        for (int j = 0; j < sz; j++)
+            for (int i = 0; i < sz; i++) {
+                int in = 0;
+                for (int q = 0; q < 16; q++) in += nat_inside(kind, (i + (q % 4 + .5f) / 4) * 24 / sz, (j + (q / 4 + .5f) / 4) * 24 / sz);
+                c[kind][slot].a[j * sz + i] = (uint8_t)(in * 255 / 16);
+            }
+        c[kind][slot].sz = sz;
+    }
+    for (int j = 0; j < sz; j++)
+        for (int i = 0; i < sz; i++) ui_px(u, x + i, y + j, rgb, c[kind][slot].a[j * sz + i]);
+}
 static int nat_signals(ui_t *u, int x, int y, int downloads, int likes, int works, int big, int draw) {
-    static const char *const pic[3][9] = {
-        { "...##....", "...##....", "...##....", "#..##..#.", ".#.##.#..", "..####...", "...##....", ".........", "#########" },   /* downloads */
-        { ".##...##.", "####.####", "#########", "#########", ".#######.", "..#####..", "...###...", "....#....", "........." },   /* likes */
-        { ".........", "........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##.....", "........." } };  /* works */
-    int v[3] = { downloads, likes, works }, at = x, px = big ? 3 : 2, fs = big ? FS_SMALL : FS_MIN, off = (fs - 9 * px) / 2 + (big ? 3 : 4);
+    /* big: 0 a grid card, else a list row or a home tile */
+    int v[3] = { downloads, likes, works }, at = x, sz = big ? 26 : 20, fs = big ? FS_SMALL : FS_MIN, off = (fs - sz) / 2 + (big ? 3 : 4);
     uint32_t col[3] = { C_DIM, C_RED, C_GREEN };
     for (int k = 0; k < 3; k++) {
         if (v[k] <= 0) continue;
         char b[16];
         nat_count(v[k], b, sizeof b);
-        if (draw)
-            for (int r = 0; r < 9; r++)
-                for (int c = 0; c < 9; c++)
-                    if (pic[k][r][c] == '#') ui_fill(u, at + c * px, y + off + r * px, px, px, col[k]);
-        at += 9 * px + 6;
+        if (draw) nat_icon(u, at, y + off, sz, k, col[k]);
+        at += sz + 7;
         float w = draw ? ui_text(u, at, y, (float)fs, 1, C_MUTED, b, 0, 0) : ui_text_w(u, 1, (float)fs, b, NULL);
         at += (int)w + 16;
     }
