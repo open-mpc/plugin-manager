@@ -68,6 +68,20 @@ int main(void) {
     CHECK(!N_nat.sel, "a finger takes the highlight away");
     n_touch(3, 0, 0); draw();
     CHECK(!N_v.det, "a press without a highlight does nothing");
+    /* the scroll buttons: a row, a page, the ends */
+    {
+        mgr_set_param(N_m, "filters_clear", "1"); draw(); N_sy = 0; draw();
+        static const struct { const char *key; int dir; } b[] = { {"scroll_down", 1}, {"scroll_down", 1}, {"scroll_up", -1}, {"scroll_pgdn", 2}, {"scroll_pgup", -2}, {"scroll_end", 9}, {"scroll_top", -9} };
+        int row = N_item, page = N_nat.vp_y1 - N_nat.vp_y0 - row, at = 0;
+        CHECK(row > 0 && page > 0 && N_nat.max_y > row, "a list that scrolls (%d, %d, %d)", row, page, N_nat.max_y);
+        for (unsigned i = 0; i < sizeof b / sizeof *b; i++) {
+            int x = -1, y = -1;
+            for (int k = 0; k < N_nat.nhit; k++) if (!strcmp(N_nat.hit[k].key, b[i].key)) { x = N_nat.hit[k].x + 36; y = N_nat.hit[k].y + 30; }
+            n_touch(0, x, y); n_tap(x, y); draw();
+            at = b[i].dir == 9 ? N_nat.max_y : b[i].dir == -9 ? 0 : n_clamp(at + (abs(b[i].dir) == 2 ? page : row) * (b[i].dir > 0 ? 1 : -1), N_nat.max_y);
+            CHECK(N_sy == at, "%s: at %d, wanted %d", b[i].key, N_sy, at);
+        }
+    }
     /* a finger on a button is shown at once, before it lifts; scrolling away, or a touch on nothing, leaves the picture as it was */
     static uint8_t was[sizeof FB];
     mgr_set_param(N_m, "home_show", "1"); draw(); draw();

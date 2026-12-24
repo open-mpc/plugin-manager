@@ -36,7 +36,7 @@ static int nat_light;   /* the theme of the screen being drawn (the snapshot's) 
 #define FS_MIN   24   /* dense spots only: a grid card, the footer's second line */
 #define NAT_BTN  64   /* a button's height */
 #define NAT_FOOT 72   /* the footer */
-#define NAT_LISTR 1168   /* where rows and text end, so that TOP and BOTTOM never cover a button */
+#define NAT_LISTR 1168   /* where rows and text end, so that the scroll buttons never cover a button */
 #define NAT_SHELFW (NAT_LISTR - 24)   /* a home shelf: the tile cut off at its end says that it swipes */
 #define NAT_TILE_H 222   /* a home tile */
 #define NAT_SHELVES 7   /* the home's rows of tiles */
@@ -203,15 +203,17 @@ static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int pagin
     else nat_para(u, 24, fy + 7, sw, FS_MIN, 0, sc, v->status, 2, 29);
 }
 
-/* a scroll button: an arrow (up or down), with a bar for "to the end"; dimmed when there is nowhere to go */
-static void nat_arrow(ui_t *u, native_t *n, int x, int y, int up, int end, int live, const char *key) {
+/* a scroll button: one arrow a row, two a page, one against a bar the end; dimmed when there is nowhere to go */
+enum { ARROW_ROW, ARROW_PAGE, ARROW_END };
+static void nat_arrow(ui_t *u, native_t *n, int x, int y, int bh, int up, int kind, int live, const char *key) {
     uint32_t ink = live ? C_INK : C_DIM;
-    int bw = 72, bh = 72;
+    int bw = 72, cx = x + bw / 2, th = kind == ARROW_PAGE ? 15 : 20, gh = kind == ARROW_PAGE ? 2 * th + 4 : kind == ARROW_END ? th + 9 : th, gy = y + (bh - gh) / 2;
     ui_rrect(u, x, y, bw, bh, 14, C_LINE, 0);
-    int cx = x + bw / 2, ty = y + bh / 2 - 10 + (end ? (up ? 4 : -4) : 0);
-    for (int r = 0; r < 20; r++) ui_fill(u, cx - r, up ? ty + r : ty + 19 - r, 2 * r + 1, 1, ink);
-    if (end) ui_fill(u, cx - 19, up ? ty - 9 : ty + 24, 39, 5, ink);
+    if (kind == ARROW_END) { ui_fill(u, cx - 19, up ? gy : gy + th + 4, 39, 5, ink); if (up) gy += 9; }
+    for (int k = 0; k <= (kind == ARROW_PAGE); k++, gy += th + 4)
+        for (int r = 0; r < th; r++) { int w = r * 19 / (th - 1); ui_fill(u, cx - w, up ? gy + r : gy + th - 1 - r, 2 * w + 1, 1, ink); }
     nat_hit(n, x, y, bw, bh, key, "1", 1);
+    n->hit[n->nhit - 1].r = 14;
 }
 static void nat_bar(ui_t *u, const native_t *n, int x, int top, int h, int sy) {   /* where in the page */
     int th = h * h / (h + n->max_y);
@@ -219,12 +221,20 @@ static void nat_bar(ui_t *u, const native_t *n, int x, int top, int h, int sy) {
     ui_fill(u, x, top, 4, h, C_TRACK);
     ui_fill(u, x, top + (h - th) * (sy > n->max_y ? n->max_y : sy) / n->max_y, 4, th, C_DIM);
 }
-/* every page that scrolls: TOP and BOTTOM, at the right, beside what scrolls (the wheel and a drag do the rest) */
+/* every page that scrolls, at the right, beside what scrolls: up to the top, a page and a row, then down a row, a page and to the end. They share the
+ * height, up to 84 each; a page too low for six keeps the four without the rows. */
 static void nat_ends(ui_t *u, native_t *n, int top, int h, int sy) {
+    static const struct { const char *key; int up, kind; } b[6] = { {"scroll_top", 1, ARROW_END}, {"scroll_pgup", 1, ARROW_PAGE}, {"scroll_up", 1, ARROW_ROW},
+                                                                   {"scroll_down", 0, ARROW_ROW}, {"scroll_pgdn", 0, ARROW_PAGE}, {"scroll_end", 0, ARROW_END} };
     if (n->max_y <= 0) return;
     nat_bar(u, n, 1268, top, h, sy);
-    nat_arrow(u, n, 1184, top, 1, 1, sy > 0, "scroll_top");
-    nat_arrow(u, n, 1184, top + 72 + 12, 0, 1, sy < n->max_y, "scroll_end");
+    int rows = h >= 6 * 64 + 5 * 10, cnt = rows ? 6 : 4, gap = 10, bh = (h - (cnt - 1) * gap) / cnt, y = top;
+    if (bh > 84) bh = 84;
+    for (int i = 0; i < 6; i++) {
+        if (!rows && b[i].kind == ARROW_ROW) continue;
+        nat_arrow(u, n, 1184, y, bh, b[i].up, b[i].kind, b[i].up ? sy > 0 : sy < n->max_y, b[i].key);
+        y += bh + gap;
+    }
 }
 
 /* word-wrapped text (a '\n' ends a line); at most maxlines, the last one cut with "..." when there is more. Returns the y below it. */

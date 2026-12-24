@@ -699,6 +699,7 @@ Two things seen on the device that are not about device mode: adding a Plugin tr
 - **Developer** is a filter, and a plugin's page has "All N by X". The browsing lists show at most two plugins in a row by one developer (not in
   A to Z, and not while searching).
 - **Sizes** are for a 7 inch panel: body text 28 px, nothing under 24 px, buttons 64 px or higher (the `FS_` and `NAT_` values in `src/native.h`).
+- **Scroll buttons** at the right of every page that scrolls: top, a page up, a row up, a row down, a page down, bottom (`nat_ends`).
 - **A touch shows at once.** What the finger is on is tinted on the frame that is already up, before the tap is worked out (`n_press`). It goes when
   the finger scrolls. A touch that hit nothing shows nothing, so a missed button and a slow one look different.
 - **The frame goes through shared memory** (`frame.raw`, `src/pmframe.h`), not a PNG written and read for each frame. The daemon marks the 64 x 16 cells

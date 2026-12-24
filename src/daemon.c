@@ -288,10 +288,10 @@ static int n_tap(int x, int y) {
     const nhit_t *h = nat_at(&N_nat, x, y);
     if (!h || !h->key[0]) return 0;
     if (!strncmp(h->key, "scroll_", 7)) {   /* the buttons at the right edge: a page is the view less one row, so one row carries over */
-        int page = N_nat.vp_y1 - N_nat.vp_y0 - (N_item > 0 ? N_item : NAT_RH);
+        int row = N_item > 0 ? N_item : NAT_RH, page = N_nat.vp_y1 - N_nat.vp_y0 - row;
         if (!strcmp(h->key, "scroll_top")) N_sy = 0;
         else if (!strcmp(h->key, "scroll_end")) N_sy = N_nat.max_y;
-        else N_sy = n_clamp(N_sy + (!strcmp(h->key, "scroll_up") ? -page : page), N_nat.max_y);
+        else N_sy = n_clamp(N_sy + (!strcmp(h->key, "scroll_up") ? -row : !strcmp(h->key, "scroll_down") ? row : !strcmp(h->key, "scroll_pgup") ? -page : page), N_nat.max_y);
         return 1;
     }
     if (!strcmp(h->key, "nav_about") || !strcmp(h->key, "nav_settings")) {   /* ABOUT and back: the page's own */

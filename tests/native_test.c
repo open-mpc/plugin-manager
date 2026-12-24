@@ -72,7 +72,7 @@ int main(void) {
     for (int i = 0; i < n.nhit; i++) rows_drawn += !strncmp(n.hit[i].key, "row", 3) && strstr(n.hit[i].key, "_open") && n.hit[i].h > 0;
     CHECK(rows_drawn >= 4 && rows_drawn <= 5, "four rows and the top of a fifth show: %d", rows_drawn);
     CHECK(n.pos_n == 30 && n.pos_a == 1 && n.pos_b >= 4 && n.pos_b <= 5, "the footer says rows %d-%d of %d", n.pos_a, n.pos_b, n.pos_n);
-    CHECK(n.max_y == n.hdr_h + 30 * NAT_RH - (n.vp_y1 - n.vp_y0) && has(&n, "scroll_top", "1") && !has(&n, "scroll_up", NULL) && !has(&n, "scroll_down", NULL) && has(&n, "scroll_end", "1"), "scrolls %d, TOP and BOTTOM are there", n.max_y);
+    CHECK(n.max_y == n.hdr_h + 30 * NAT_RH - (n.vp_y1 - n.vp_y0) && has(&n, "scroll_top", "1") && has(&n, "scroll_pgup", "1") && has(&n, "scroll_up", "1") && has(&n, "scroll_down", "1") && has(&n, "scroll_pgdn", "1") && has(&n, "scroll_end", "1"), "scrolls %d, the six buttons are there", n.max_y);
     for (int i = 0; i < n.nhit; i++) if (!strncmp(n.hit[i].key, "scroll_", 7)) CHECK(n.hit[i].w >= 64 && n.hit[i].h >= 64 && n.hit[i].x >= 1184 && n.hit[i].x + n.hit[i].w <= 1280, "scroll button %s: big enough, right of the rows", n.hit[i].key);
     for (int i = 0; i < n.nhit; i++) if (strstr(n.hit[i].key, "_act") || strstr(n.hit[i].key, "_open") || strstr(n.hit[i].key, "_remove")) CHECK(n.hit[i].x + n.hit[i].w <= 1184, "%s is clear of TOP and BOTTOM", n.hit[i].key);
     for (int i = 0; i < n.nhit; i++) if (n.hit[i].y < 100 || n.hit[i].y > 660) CHECK(n.hit[i].h == 0 || n.hit[i].h >= 60 || strstr(n.hit[i].key, "row"), "%s is tall enough for a finger: %d", n.hit[i].key, n.hit[i].h);
@@ -140,11 +140,17 @@ int main(void) {
         save(&u, "/tmp/native_manage.ppm");
         int acts1 = 0, opens1 = 0; for (int i = 0; i < n.nhit; i++) { acts1 += !strcmp(n.hit[i].key, "row1_act"); opens1 += !strcmp(n.hit[i].key, "row1_open"); }
         CHECK(!acts1 && opens1 == 1 && has(&n, "row1_remove", "1"), "an installed one: REMOVE on its card (%d %d)", acts1, opens1);
-        /* a full-width page: only TOP and BOTTOM, square, stacked at the right under REFRESH, drawn over the page (they win the tap) */
-        CHECK(has(&n, "scroll_top", "1") && has(&n, "scroll_end", "1") && !has(&n, "scroll_up", NULL), "MANAGE has TOP and BOTTOM only");
-        {
-            const nhit_t *t1 = nat_at(&n, 1220, 124), *t2 = nat_at(&n, 1220, 208);
-            CHECK(t1 && !strcmp(t1->key, "scroll_top") && t2 && !strcmp(t2->key, "scroll_end") && t1->w == 72 && t1->h == 72 && t1->x == t2->x, "stacked under REFRESH");
+        {   /* the scroll buttons: six, in order from the top, one column under REFRESH, none over another or below the page */
+            static const char *const key[6] = { "scroll_top", "scroll_pgup", "scroll_up", "scroll_down", "scroll_pgdn", "scroll_end" };
+            int y = n.vp_y0, k = 0;
+            for (int i = 0; i < n.nhit; i++) {
+                const nhit_t *t = &n.hit[i];
+                if (strncmp(t->key, "scroll_", 7)) continue;
+                CHECK(k < 6 && !strcmp(t->key, key[k]) && t->x == 1184 && t->w == 72 && t->h >= 64 && t->y >= y && t->y + t->h <= n.vp_y1, "scroll button %d: %s at %d, %d high", k, t->key, t->y, t->h);
+                CHECK(nat_at(&n, t->x + 36, t->y + t->h / 2) == t, "%s takes its own tap", t->key);
+                y = t->y + t->h + 8; k++;
+            }
+            CHECK(k == 6, "six of them (%d)", k);
         }
         /* the light theme: a light background */
         v.light = 1; native_draw(&u, &n, &v, 738);
