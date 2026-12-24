@@ -727,5 +727,5 @@ and is not explained yet.
 
 ## Home tiles and grid/list (2026-12-25, beta feedback)
 
-A home tile carries its downloads, likes and works counts beside the picture (small pictures, the row's number size), not on a line of their own, so a
-tile is 190 high instead of 222; the title has two lines and the NEW badge sits on the picture. GRID and LIST are one pill with the chosen half filled.
+A home tile carries its counts beside the picture, stacked (downloads over likes and works, at a list row's size), not on a line of their
+own, so a tile is 198 high instead of 222; the title has two lines and the NEW badge sits on the picture. GRID and LIST are one pill with the chosen half filled.

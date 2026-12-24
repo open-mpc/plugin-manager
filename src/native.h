@@ -38,7 +38,7 @@ static int nat_light;   /* the theme of the screen being drawn (the snapshot's) 
 #define NAT_FOOT 72   /* the footer */
 #define NAT_LISTR 1168   /* where rows and text end, so that the scroll buttons never cover a button */
 #define NAT_SHELFW (NAT_LISTR - 24)   /* a home shelf: the tile cut off at its end says that it swipes */
-#define NAT_TILE_H 190   /* a home tile */
+#define NAT_TILE_H 198   /* a home tile */
 #define NAT_SHELVES 7   /* the home's rows of tiles */
 typedef struct { int x, y, w, h; char key[24], val[8]; int momentary, r; } nhit_t;   /* r: how round its corners are, for the look of a press */
 typedef struct {
@@ -160,9 +160,7 @@ static int nat_signals(ui_t *u, int x, int y, int downloads, int likes, int work
         { "...##....", "...##....", "...##....", "#..##..#.", ".#.##.#..", "..####...", "...##....", ".........", "#########" },   /* downloads */
         { ".##...##.", "####.####", "#########", "#########", ".#######.", "..#####..", "...###...", "....#....", "........." },   /* likes */
         { ".........", "........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##.....", "........." } };  /* works */
-    /* big: 0 a grid card, 1 a list row, 2 a home tile (beside the picture: small pictures and close together, the numbers as big as a row's) */
-    int v[3] = { downloads, likes, works }, at = x, px = big == 1 ? 3 : 2, fs = big ? FS_SMALL : FS_MIN, off = (fs - 9 * px) / 2 + (big ? 3 : 4);
-    int in = big == 2 ? 4 : 6, gap = big == 2 ? 8 : 16;
+    int v[3] = { downloads, likes, works }, at = x, px = big ? 3 : 2, fs = big ? FS_SMALL : FS_MIN, off = (fs - 9 * px) / 2 + (big ? 3 : 4);
     uint32_t col[3] = { C_DIM, C_RED, C_GREEN };
     for (int k = 0; k < 3; k++) {
         if (v[k] <= 0) continue;
@@ -172,11 +170,11 @@ static int nat_signals(ui_t *u, int x, int y, int downloads, int likes, int work
             for (int r = 0; r < 9; r++)
                 for (int c = 0; c < 9; c++)
                     if (pic[k][r][c] == '#') ui_fill(u, at + c * px, y + off + r * px, px, px, col[k]);
-        at += 9 * px + in;
+        at += 9 * px + 6;
         float w = draw ? ui_text(u, at, y, (float)fs, 1, C_MUTED, b, 0, 0) : ui_text_w(u, 1, (float)fs, b, NULL);
-        at += (int)w + gap;
+        at += (int)w + 16;
     }
-    return at > x ? at - x - gap : 0;
+    return at > x ? at - x - 16 : 0;
 }
 
 static int nat_para(ui_t *u, int x, int y, int w, float fs, int bold, uint32_t col, const char *text, int maxlines, int lh);
@@ -514,11 +512,13 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                     ui_rrect(u, tx, y, tw, th, 10, C_PANEL, 0);
                     ui_rrect(u, tx, y, tw, th, 10, C_EDGE, 2);
                     nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 12, 192, 96, 1);
-                    nat_para(u, tx + 216, y + 8, 176, 30, 1, C_INK, t[i].title, 2, 35);
+                    nat_para(u, tx + 216, y + 8, 176, 30, 1, C_INK, t[i].title, 2, 32);
                     if (t[i].badge[0]) { int bw = (int)ui_text_w(u, 1, FS_MIN, t[i].badge, NULL) + 24; ui_rrect(u, tx + 18, y + 70, bw, 32, 16, C_ACCENT, 0); ui_text(u, tx + 18, y + 73, FS_MIN, 1, 0xffffff, t[i].badge, (float)bw, 1); }
-                    nat_signals(u, tx + 216, y + 79, t[i].downloads, t[i].likes, t[i].works, 2, 1);   /* level with the picture's foot */
-                    ui_text(u, tx + 14, y + 118, FS_SMALL, 0, C_INK, t[i].sub, 374, 0);
-                    ui_text(u, tx + 14, y + 150, FS_MIN, 0, C_MUTED, t[i].meta, 374, 0);
+                    /* beside the picture, stacked: downloads over likes and works */
+                    nat_signals(u, tx + 216, y + 72, t[i].downloads, 0, 0, 1, 1);
+                    nat_signals(u, tx + 216, y + (t[i].downloads > 0 ? 102 : 72), 0, t[i].likes, t[i].works, 1, 1);
+                    ui_text(u, tx + 14, y + 132, FS_SMALL, 0, C_INK, t[i].sub, 374, 0);
+                    ui_text(u, tx + 14, y + 162, FS_MIN, 0, C_MUTED, t[i].meta, 374, 0);
                     snprintf(key, sizeof key, "%.8s%d", fmt, i + 1);
                     nat_hit(n, tx, y, tw, th, key, "1", 1);
                     if (n->sel == sel0 + i + 1) nat_ring(u, tx, y, tw, th);
