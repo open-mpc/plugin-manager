@@ -13,6 +13,10 @@ removed with an update waiting; a mode-button table per model; audit fixes. Host
   questions, light and dark, uninstall, a reboot with Addin Restore.
 - Gen1 and Force on MPC OS 3.11 (testers; our Force is on 3.10.1): wheel press note, model names, uninstall (failed once on the Gen1 emulator, output not kept).
 
+**Hardware, 2026-12-24:** beta.1 installed by hand on the Live III (folder swapped, add-in installed with `install.sh -y -n`, MPC restarted). The user tested it
+by hand, including updating 20 plugins: all good. Not reported separately: first run from the SD card, uninstall, a reboot, Gen1 and Force.
+Site pages for 3.0 are live (mpc-vst-plugins #2004).
+
 **2. Tester feedback and issues**
 - #116 download stalls, #99 install fails on One G2: check they are gone in 3.0. #75, #64, #5: check whether they carry over. #11 data wheel: answer at release.
 - #114 RAM use per plugin: after 3.0.
