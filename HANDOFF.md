@@ -3,6 +3,30 @@
 **State:** release `plugin-manager-g2-v0.2.1` is published with a 32-bit (Gen1) and a 64-bit (Gen2) zip. The catalog lists it as **Open MPC Plugin Manager G2**,
 Verified on Gen1 and Gen2 (device tests on an MPC Live III, MPC OS 3.10.0.49, and a Force, MPC OS 3.9.1.2).
 
+## 2026-12-24: 3.0.0-beta.1 is out for testers; what remains (this section replaces the older "Next" and "Open" lists)
+**State:** `feature/manage-tab` pushed (`7c885f9`), PR #112 still a draft, CI passing. Pre-release `plugin-manager-app-v3.0.0-beta.1` (both zips; install steps in its
+notes). 2.6.1 is still "Latest". New since 2026-12-23: the data wheel moves a highlight and a press opens the card; MANAGE has Apps and Controllers; they can be
+removed with an update waiting; a mode-button table per model; audit fixes. Host tests and both emulators pass. **Nothing in the beta has run on a device.**
+
+**1. Prove it on hardware**
+- Live III: the SD card install as in the beta notes, first run (OK and NOT NOW), wheel and press, MAIN / MENU, install / update / remove, the search keyboard and
+  questions, light and dark, uninstall, a reboot with Addin Restore.
+- Gen1 and Force on MPC OS 3.11 (testers; our Force is on 3.10.1): wheel press note, model names, uninstall (failed once on the Gen1 emulator, output not kept).
+
+**2. Tester feedback and issues**
+- #116 download stalls, #99 install fails on One G2: check they are gone in 3.0. #75, #64, #5: check whether they carry over. #11 data wheel: answer at release.
+- #114 RAM use per plugin: after 3.0.
+
+**3. Before the final 3.0.0**
+- Check the move from 2.x: remove the 2.x app, install 3.0, plugins and settings still there.
+- The beta calls itself 3.0.0: decide whether the final needs another number so beta testers are offered it.
+- Catalog entry for the app (zip, sha256, device report, root and port 8790 flags, `conflicts: ["pm-app"]`, min OS 3.11); remove the `pm-app` add-in entry. Self-update can only be tried once this exists.
+- README (still describes the 2.x add-in install), release notes, site install page.
+- Check the workflow's TOOLS_REF, run it, check the zips, publish, merge PR #112.
+
+**Waiting on others or on the user:** mpc-vst-plugins #1990 (download cache, needs approval to merge); controller script PRs to their authors; GreasyCratez message;
+promo video (needs a free device, and a re-shoot with the wheel); cleanup of old backups on both devices.
+
 ## 2026-12-23: the 3.0 screens are all native; thumbnails published (branch feature/manage-tab, draft PR #112)
 - Every screen is drawn by the daemon (src/native.h): DISCOVER (scrolling home with the site's shelves, grid or list), MANAGE (Installed / Updates), details, SETTINGS, ABOUT (under SETTINGS), LOCATIONS, PATCHES, the search keyboard, the restart and closed-source questions, the download. The skin pages remain as the fallback for menus.
 - Website colours; light and dark switch at once. Touch scroll and swipe, data wheel (the shim keeps it from MPC), mode buttons (Live III) close the Manager, EXIT is a tab.
