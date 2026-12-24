@@ -38,7 +38,7 @@ static int nat_light;   /* the theme of the screen being drawn (the snapshot's) 
 #define NAT_FOOT 72   /* the footer */
 #define NAT_LISTR 1168   /* where rows and text end, so that the scroll buttons never cover a button */
 #define NAT_SHELFW (NAT_LISTR - 24)   /* a home shelf: the tile cut off at its end says that it swipes */
-#define NAT_TILE_H 222   /* a home tile */
+#define NAT_TILE_H 190   /* a home tile */
 #define NAT_SHELVES 7   /* the home's rows of tiles */
 typedef struct { int x, y, w, h; char key[24], val[8]; int momentary, r; } nhit_t;   /* r: how round its corners are, for the look of a press */
 typedef struct {
@@ -160,7 +160,9 @@ static int nat_signals(ui_t *u, int x, int y, int downloads, int likes, int work
         { "...##....", "...##....", "...##....", "#..##..#.", ".#.##.#..", "..####...", "...##....", ".........", "#########" },   /* downloads */
         { ".##...##.", "####.####", "#########", "#########", ".#######.", "..#####..", "...###...", "....#....", "........." },   /* likes */
         { ".........", "........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##.....", "........." } };  /* works */
-    int v[3] = { downloads, likes, works }, at = x, px = big ? 3 : 2, fs = big ? FS_SMALL : FS_MIN, off = (fs - 9 * px) / 2 + (big ? 3 : 4);
+    /* big: 0 a grid card, 1 a list row, 2 a home tile (beside the picture: small pictures and close together, the numbers as big as a row's) */
+    int v[3] = { downloads, likes, works }, at = x, px = big == 1 ? 3 : 2, fs = big ? FS_SMALL : FS_MIN, off = (fs - 9 * px) / 2 + (big ? 3 : 4);
+    int in = big == 2 ? 4 : 6, gap = big == 2 ? 8 : 16;
     uint32_t col[3] = { C_DIM, C_RED, C_GREEN };
     for (int k = 0; k < 3; k++) {
         if (v[k] <= 0) continue;
@@ -170,11 +172,11 @@ static int nat_signals(ui_t *u, int x, int y, int downloads, int likes, int work
             for (int r = 0; r < 9; r++)
                 for (int c = 0; c < 9; c++)
                     if (pic[k][r][c] == '#') ui_fill(u, at + c * px, y + off + r * px, px, px, col[k]);
-        at += 9 * px + 6;
+        at += 9 * px + in;
         float w = draw ? ui_text(u, at, y, (float)fs, 1, C_MUTED, b, 0, 0) : ui_text_w(u, 1, (float)fs, b, NULL);
-        at += (int)w + 16;
+        at += (int)w + gap;
     }
-    return at > x ? at - x - 16 : 0;
+    return at > x ? at - x - gap : 0;
 }
 
 static int nat_para(ui_t *u, int x, int y, int w, float fs, int bold, uint32_t col, const char *text, int maxlines, int lh);
@@ -421,8 +423,15 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     nat_button(u, n, rx, y, 160, NAT_BTN, "REFRESH", C_LINE, C_INK, 1, "refresh", "1", 1);   /* read the catalog and the drive again */
     if (!v->home) {
         rx -= 12 + 200;
-        nat_button(u, n, rx, y, 100, NAT_BTN, "GRID", !n->list_view ? C_SOLID : C_LINE, !n->list_view ? C_BG : C_INK, n->list_view, "view_grid", "1", 1);
-        nat_button(u, n, rx + 100, y, 100, NAT_BTN, "LIST", n->list_view ? C_SOLID : C_LINE, n->list_view ? C_BG : C_INK, !n->list_view, "view_list", "1", 1);
+        /* one pill, the chosen half filled inside it: it reads as one or the other */
+        ui_rrect(u, rx, y, 200, NAT_BTN, NAT_BTN / 2, C_PANEL, 0);
+        ui_rrect(u, rx, y, 200, NAT_BTN, NAT_BTN / 2, C_MUTED, 2);
+        ui_rrect(u, rx + (n->list_view ? 100 : 6), y + 6, 94, NAT_BTN - 12, (NAT_BTN - 12) / 2, C_SOLID, 0);
+        for (int i = 0; i < 2; i++) {
+            ui_text(u, rx + i * 100, y + (NAT_BTN - FS_SMALL) / 2 - 1, FS_SMALL, 1, (n->list_view != 0) == i ? C_BG : C_INK, i ? "LIST" : "GRID", 100, 1);
+            nat_hit(n, rx + i * 100, y, 100, NAT_BTN, i ? "view_list" : "view_grid", "1", 1);
+            n->hit[n->nhit - 1].r = NAT_BTN / 2;
+        }
     }
     {
         char fl[24];
@@ -504,12 +513,12 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                     if (tx + tw < 12 || tx > NAT_LISTR) continue;
                     ui_rrect(u, tx, y, tw, th, 10, C_PANEL, 0);
                     ui_rrect(u, tx, y, tw, th, 10, C_EDGE, 2);
-                    nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 12, 200, 100, 1);
-                    int ny = nat_para(u, tx + 224, y + 8, 166, 30, 1, C_INK, t[i].title, t[i].badge[0] ? 2 : 3, 35);
-                    if (t[i].badge[0]) { int bw = (int)ui_text_w(u, 1, FS_MIN, t[i].badge, NULL) + 24; if (ny < y + 80) ny = y + 80; ui_rrect(u, tx + 224, ny, bw, 32, 16, C_ACCENT, 0); ui_text(u, tx + 224, ny + 3, FS_MIN, 1, 0xffffff, t[i].badge, (float)bw, 1); }
+                    nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 12, 192, 96, 1);
+                    nat_para(u, tx + 216, y + 8, 176, 30, 1, C_INK, t[i].title, 2, 35);
+                    if (t[i].badge[0]) { int bw = (int)ui_text_w(u, 1, FS_MIN, t[i].badge, NULL) + 24; ui_rrect(u, tx + 18, y + 70, bw, 32, 16, C_ACCENT, 0); ui_text(u, tx + 18, y + 73, FS_MIN, 1, 0xffffff, t[i].badge, (float)bw, 1); }
+                    nat_signals(u, tx + 216, y + 79, t[i].downloads, t[i].likes, t[i].works, 2, 1);   /* level with the picture's foot */
                     ui_text(u, tx + 14, y + 118, FS_SMALL, 0, C_INK, t[i].sub, 374, 0);
                     ui_text(u, tx + 14, y + 150, FS_MIN, 0, C_MUTED, t[i].meta, 374, 0);
-                    nat_signals(u, tx + 14, y + 184, t[i].downloads, t[i].likes, t[i].works, 1, 1);
                     snprintf(key, sizeof key, "%.8s%d", fmt, i + 1);
                     nat_hit(n, tx, y, tw, th, key, "1", 1);
                     if (n->sel == sel0 + i + 1) nat_ring(u, tx, y, tw, th);

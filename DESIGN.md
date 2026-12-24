@@ -724,3 +724,8 @@ makes none, so the page sometimes did not open while touch was already taken. Th
 when it closes (`ds_sync`), in turn with MPC's commits. `pm-app-start.sh` also took a skin file dated ahead of the clock for a new one at every open, and
 restarted the daemon each time. In five opens on the Key 37 the page was up within a second in four. The first, 14 seconds after MPC started, took longer
 and is not explained yet.
+
+## Home tiles and grid/list (2026-12-25, beta feedback)
+
+A home tile carries its downloads, likes and works counts beside the picture (small pictures, the row's number size), not on a line of their own, so a
+tile is 190 high instead of 222; the title has two lines and the NEW badge sits on the picture. GRID and LIST are one pill with the chosen half filled.
