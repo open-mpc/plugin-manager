@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 IMG=arm64v8/gcc:12-bookworm
 IMG32=arm32v7/gcc:12-bookworm
 FLAGS='-O2 -Wall -Wextra -std=gnu11 -fPIC -fvisibility=hidden'
-FLAGS32="$FLAGS -marm"
+FLAGS32="$FLAGS -O3 -marm -march=armv7-a -mfpu=neon -mtune=cortex-a17"
 # What the stand-in "MPC" run checks: the library is silent in a program that is not MPC and with OMM_DISABLE; in MPC it runs
 # pm-shim-start.sh next to itself once (no LD_PRELOAD) and, with OMM_NO_APP, not at all.
 CHECK='mkdir -p /tmp/x /tmp/lib && echo "int main(void){return 0;}" > /tmp/x/m.c && gcc /tmp/x/m.c -o /tmp/x/MPC && cp /tmp/x/MPC /tmp/x/other &&

@@ -1,7 +1,8 @@
 /* The native screen's drawing kit (DESIGN.md "The native screen for 3.0"): a canvas of RGB bytes, boxes with rounded corners, text in
  * Titillium Web (stb_truetype) with an ellipsis, and chips that size to their text and wrap onto rows, with hit testing.
- * Header only; the including file defines STB_TRUETYPE_IMPLEMENTATION once (page.c does; tests/ui_test.c does). No allocation
- * except the font files, which ui_font_load reads. Sizes are pixel line heights from ascent to descent, as the skin's were. */
+ * Header only; the including file defines STB_TRUETYPE_IMPLEMENTATION once (page.c does; tests/ui_test.c does). It allocates
+ * the font files (ui_font_load) and one block of drawn letters (ui_glyph). A page is drawn whole for every change, while a finger scrolls too, on a
+ * 32-bit MPC: letters and round corners are worked out once and kept, and boxes are filled by the line, not by the pixel. One thread draws. Sizes are pixel line heights from ascent to descent, as the skin's were. */
 #ifndef PM_UI_H
 #define PM_UI_H
 #include <stdint.h>
@@ -47,14 +48,22 @@ static int ui_font_load(ui_t *u, const char *regular, const char *bold) {
 }
 __attribute__((unused)) static void ui_free(ui_t *u) { for (int i = 0; i < 2; i++) { free(u->fdata[i]); u->fdata[i] = NULL; } u->fonts = 0; }
 
+static void ui_span(uint8_t *d, int n, uint32_t rgb) {   /* n pixels of one colour */
+    uint8_t a = (uint8_t)(rgb >> 16), b = (uint8_t)(rgb >> 8), c = (uint8_t)rgb;
+    if (n <= 0) return;
+    if (a == b && b == c) { memset(d, a, (size_t)n * 3); return; }
+    int k = n < 8 ? n : 8;
+    for (int i = 0; i < k; i++) { d[i * 3] = a; d[i * 3 + 1] = b; d[i * 3 + 2] = c; }
+    for (; k < n; k *= 2) memcpy(d + (size_t)k * 3, d, (size_t)(n - k < k ? n - k : k) * 3);   /* the start, doubled until it is long enough */
+}
 static void ui_fill(ui_t *u, int x, int y, int w, int h, uint32_t rgb) {
     int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + w < u->W ? x + w : u->W, y1 = y + h < u->H ? y + h : u->H;
     if (u->clip) { if (x0 < u->cx0) x0 = u->cx0; if (y0 < u->cy0) y0 = u->cy0; if (x1 > u->cx1) x1 = u->cx1; if (y1 > u->cy1) y1 = u->cy1; }
-    for (int j = y0; j < y1; j++)
-        for (int i = x0; i < x1; i++) {
-            uint8_t *d = u->fb + ((size_t)j * u->W + i) * 3;
-            d[0] = (uint8_t)(rgb >> 16); d[1] = (uint8_t)(rgb >> 8); d[2] = (uint8_t)rgb;
-        }
+    if (x1 <= x0) return;
+    for (int j = y0; j < y1; j++) {
+        uint8_t *d = u->fb + ((size_t)j * u->W + x0) * 3;
+        if (j == y0) ui_span(d, x1 - x0, rgb); else memcpy(d, d - (size_t)u->W * 3, (size_t)(x1 - x0) * 3);
+    }
 }
 
 /* A pixel blended over what is there, a = 0..255 */
@@ -66,39 +75,54 @@ static void ui_px(ui_t *u, int x, int y, uint32_t rgb, unsigned a) {
     d[2] = (uint8_t)(((rgb & 255) * a + d[2] * (255 - a)) / 255);
 }
 
-/* A rounded box (radius r); the corners are smoothed by 4x4 coverage. ring > 0: only the outline of that width. */
+/* How much of each pixel of a box's top left corner (r x r) is covered, 0..255: the whole box (ring 0) or its outline of that width. Worked out by
+ * 4x4 samples, once for each radius and width. */
+#define UI_CORNER_R 48
+static const uint8_t *ui_corner(int r, int ring) {
+    static struct { int r, ring; uint8_t a[UI_CORNER_R * UI_CORNER_R]; } c[24];
+    static int n, at;
+    for (int i = 0; i < n; i++) if (c[i].r == r && c[i].ring == ring) return c[i].a;
+    int k = n < 24 ? n++ : (at = (at + 1) % 24);
+    c[k].r = r; c[k].ring = ring;
+    int rr = r > ring ? r - ring : 0;
+    for (int j = 0; j < r; j++)
+        for (int i = 0; i < r; i++) {
+            unsigned cov = 0, in = 0;
+            for (int q = 0; q < 16; q++) {
+                float dx = i + (q % 4 + .5f) / 4 - (r + .5f), dy = j + (q / 4 + .5f) / 4 - (r + .5f);
+                cov += dx * dx + dy * dy <= (float)r * r;
+            }
+            if (ring > 0 && i >= ring && j >= ring) {   /* inside the box shrunk by ring: the same at that radius */
+                int ii = i - ring, jj = j - ring;
+                if (ii >= rr || jj >= rr) in = 16;
+                else for (int q = 0; q < 16; q++) {
+                    float dx = ii + (q % 4 + .5f) / 4 - (rr + .5f), dy = jj + (q / 4 + .5f) / 4 - (rr + .5f);
+                    in += dx * dx + dy * dy <= (float)rr * rr;
+                }
+            }
+            c[k].a[j * r + i] = (uint8_t)((cov > in ? cov - in : 0) * 255 / 16);
+        }
+    return c[k].a;
+}
+/* A rounded box (radius r) with smoothed corners. ring > 0: only the outline of that width. */
 static void ui_rrect(ui_t *u, int x, int y, int w, int h, int r, uint32_t rgb, int ring) {
     if (r * 2 > h) r = h / 2;
     if (r * 2 > w) r = w / 2;
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++) {
-            int cx = i < r ? r : i >= w - r ? w - 1 - r : -1, cy = j < r ? r : j >= h - r ? h - 1 - r : -1;
-            unsigned cov = 16, covin = 0;
-            if (cx >= 0 && cy >= 0) {   /* a corner: count the sub-samples inside the arc */
-                cov = 0;
-                for (int sy = 0; sy < 4; sy++)
-                    for (int sx = 0; sx < 4; sx++) {
-                        float dx = i + (sx + .5f) / 4 - (cx + .5f), dy = j + (sy + .5f) / 4 - (cy + .5f);
-                        cov += dx * dx + dy * dy <= (float)r * r;
-                    }
-            }
-            if (ring > 0) {   /* inside the box shrunk by ring: the same test at that radius */
-                int ii = i - ring, jj = j - ring, ww = w - 2 * ring, hh = h - 2 * ring, rr = r > ring ? r - ring : 0;
-                if (ii >= 0 && jj >= 0 && ii < ww && jj < hh) {
-                    int cx2 = ii < rr ? rr : ii >= ww - rr ? ww - 1 - rr : -1, cy2 = jj < rr ? rr : jj >= hh - rr ? hh - 1 - rr : -1;
-                    covin = 16;
-                    if (cx2 >= 0 && cy2 >= 0) {
-                        covin = 0;
-                        for (int sy = 0; sy < 4; sy++)
-                            for (int sx = 0; sx < 4; sx++) {
-                                float dx = ii + (sx + .5f) / 4 - (cx2 + .5f), dy = jj + (sy + .5f) / 4 - (cy2 + .5f);
-                                covin += dx * dx + dy * dy <= (float)rr * rr;
-                            }
-                    }
-                }
-                cov = cov > covin ? cov - covin : 0;
-            }
-            if (cov) ui_px(u, x + i, y + j, rgb, cov * 255 / 16);
+    if (r > UI_CORNER_R) r = UI_CORNER_R;
+    if (w <= 0 || h <= 0 || y >= u->H || y + h <= 0 || (u->clip && (y >= u->cy1 || y + h <= u->cy0 || x >= u->cx1 || x + w <= u->cx0))) return;
+    if (ring > 0) {   /* the straight parts: four bars */
+        ui_fill(u, x + r, y, w - 2 * r, ring, rgb); ui_fill(u, x + r, y + h - ring, w - 2 * r, ring, rgb);
+        ui_fill(u, x, y + r, ring, h - 2 * r, rgb); ui_fill(u, x + w - ring, y + r, ring, h - 2 * r, rgb);
+    } else {
+        ui_fill(u, x + r, y, w - 2 * r, r, rgb); ui_fill(u, x, y + r, w, h - 2 * r, rgb); ui_fill(u, x + r, y + h - r, w - 2 * r, r, rgb);
+    }
+    if (r <= 0) return;
+    const uint8_t *a = ui_corner(r, ring);
+    for (int j = 0; j < r; j++)
+        for (int i = 0; i < r; i++, a++) {
+            if (!*a) continue;
+            ui_px(u, x + i, y + j, rgb, *a); ui_px(u, x + w - 1 - i, y + j, rgb, *a);
+            ui_px(u, x + i, y + h - 1 - j, rgb, *a); ui_px(u, x + w - 1 - i, y + h - 1 - j, rgb, *a);
         }
 }
 
@@ -121,26 +145,63 @@ static float ui_scale(const stbtt_fontinfo *f, float height) {
 }
 
 #define UI_TEXT_SCALE 1.08f   /* every text a little larger than the sizes the screens name (read at arm's length on a 7" screen) */
-static float ui_text_w(const ui_t *u, int bold, float height, const char *text, const char *stop) {
+/* A letter's advance in the font's units; asked of the font once */
+static int ui_adv(const ui_t *u, int bold, uint32_t c) {
+    static struct { const unsigned char *font; int16_t a[0x2200]; } k[2];
     const stbtt_fontinfo *f = &u->font[bold ? 1 : 0];
-    float sc = ui_scale(f, height * UI_TEXT_SCALE), w = 0;
-    for (const char *s = text; *s && (!stop || s < stop);) {
-        int adv, lsb;
-        stbtt_GetCodepointHMetrics(f, (int)ui_utf8(&s), &adv, &lsb);
-        w += adv * sc;
-    }
+    int adv = 0, lsb, b = bold ? 1 : 0;
+    if (c >= 0x2200) { stbtt_GetCodepointHMetrics(f, (int)c, &adv, &lsb); return adv; }
+    if (k[b].font != f->data) { k[b].font = f->data; memset(k[b].a, 0xff, sizeof k[b].a); }
+    if (k[b].a[c] < 0) { stbtt_GetCodepointHMetrics(f, (int)c, &adv, &lsb); k[b].a[c] = (int16_t)(adv < 0 ? 0 : adv); }
+    return k[b].a[c];
+}
+static float ui_text_w(const ui_t *u, int bold, float height, const char *text, const char *stop) {
+    float sc = ui_scale(&u->font[bold ? 1 : 0], height * UI_TEXT_SCALE), w = 0;
+    for (const char *s = text; *s && (!stop || s < stop);) w += ui_adv(u, bold, ui_utf8(&s)) * sc;
     return w;
+}
+
+/* A letter drawn at a size, starting at a quarter of a pixel: kept, as the same few hundred come back on every page. When the block is full it starts
+ * again. NULL: nothing to draw (a space, no memory). */
+#define UI_GLYPHS 4096   /* a power of two */
+#define UI_GLYPH_MEM (3 << 20)
+typedef struct { uint32_t c; float sc; const unsigned char *font; int16_t w, h, x, y; uint8_t sub, used; uint32_t at; } ui_glyph_t;
+static const ui_glyph_t *ui_glyph(const stbtt_fontinfo *f, float sc, uint32_t c, int sub, const uint8_t **bits) {
+    static ui_glyph_t *t;
+    static uint8_t *mem;
+    static uint32_t fill, n;
+    if (!t) { t = calloc(UI_GLYPHS, sizeof *t); mem = malloc(UI_GLYPH_MEM); if (!t || !mem) { free(t); free(mem); t = NULL; mem = NULL; return NULL; } }
+    uint32_t sb; memcpy(&sb, &sc, 4);
+    uint32_t h = (c * 2654435761u) ^ (sb * 40503u) ^ ((uint32_t)sub * 97u) ^ (uint32_t)((uintptr_t)f->data >> 4);
+    h ^= h >> 15;
+    ui_glyph_t *g;
+    for (h &= UI_GLYPHS - 1; (g = &t[h])->used; h = (h + 1) & (UI_GLYPHS - 1))
+        if (g->c == c && g->sc == sc && g->sub == sub && g->font == f->data) { *bits = mem + g->at; return g->w > 0 ? g : NULL; }
+    int gw = 0, gh = 0, gx = 0, gy = 0;
+    unsigned char *bm = stbtt_GetCodepointBitmapSubpixel(f, sc, sc, (float)sub / 4, 0, (int)c, &gw, &gh, &gx, &gy);
+    if (!bm) gw = gh = 0;
+    uint32_t size = (uint32_t)(gw * gh);
+    if (n >= UI_GLYPHS * 3 / 4 || fill + size > UI_GLYPH_MEM) {
+        memset(t, 0, UI_GLYPHS * sizeof *t); fill = n = 0;
+        if (size > UI_GLYPH_MEM) { stbtt_FreeBitmap(bm, NULL); return NULL; }
+        g = &t[h];
+    }
+    *g = (ui_glyph_t){ .c = c, .sc = sc, .font = f->data, .w = (int16_t)gw, .h = (int16_t)gh, .x = (int16_t)gx, .y = (int16_t)gy, .sub = (uint8_t)sub, .used = 1, .at = fill };
+    if (bm) { memcpy(mem + fill, bm, size); stbtt_FreeBitmap(bm, NULL); }
+    fill += size; n++;
+    *bits = mem + g->at;
+    return gw > 0 ? g : NULL;
 }
 
 /* The longest start of text that fits in maxw with "..." after it (the text itself when it fits); written into out. Returns the width. */
 static float ui_fit(const ui_t *u, int bold, float height, const char *text, float maxw, char *out, size_t n) {
     float w = ui_text_w(u, bold, height, text, NULL);
     if (w <= maxw) { snprintf(out, n, "%s", text); return w; }
-    float ell = ui_text_w(u, bold, height, "...", NULL);
+    float ell = ui_text_w(u, bold, height, "...", NULL), sc = ui_scale(&u->font[bold ? 1 : 0], height * UI_TEXT_SCALE), at = 0;
     const char *s = text, *last = text;
     while (*s) {
-        ui_utf8(&s);
-        if (ui_text_w(u, bold, height, text, s) + ell > maxw) break;
+        at += ui_adv(u, bold, ui_utf8(&s)) * sc;
+        if (at + ell > maxw) break;
         last = s;
     }
     size_t k = (size_t)(last - text);
@@ -162,16 +223,33 @@ static float ui_text(ui_t *u, int x, int y, float h, int bold, uint32_t rgb, con
     else if (maxw > 0 && align == 2) px += maxw - width;
     int asc, desc, gap;
     stbtt_GetFontVMetrics(f, &asc, &desc, &gap);
-    float base = y + asc * sc;
+    int base = (int)(y + asc * sc), cx0 = u->clip ? u->cx0 : 0, cy0 = u->clip ? u->cy0 : 0, cx1 = u->clip ? u->cx1 : u->W, cy1 = u->clip ? u->cy1 : u->H;
+    if (cx0 < 0) cx0 = 0;
+    if (cy0 < 0) cy0 = 0;
+    if (cx1 > u->W) cx1 = u->W;
+    if (cy1 > u->H) cy1 = u->H;
+    if (y >= cy1 || y + h * 2 < cy0) return width;   /* scrolled out of its area */
+    unsigned cr = rgb >> 16 & 255, cg = rgb >> 8 & 255, cb = rgb & 255;
     for (const char *s = text; *s;) {
         uint32_t c = ui_utf8(&s);
-        int adv, lsb, gw, gh, gx, gy;
-        stbtt_GetCodepointHMetrics(f, (int)c, &adv, &lsb);
-        unsigned char *bm = stbtt_GetCodepointBitmapSubpixel(f, sc, sc, px - (int)px, 0, (int)c, &gw, &gh, &gx, &gy);
-        for (int j = 0; bm && j < gh; j++)
-            for (int i = 0; i < gw; i++) ui_px(u, (int)px + gx + i, (int)base + gy + j, rgb, bm[j * gw + i]);
-        if (bm) stbtt_FreeBitmap(bm, NULL);
-        px += adv * sc;
+        int ix = (int)px, sub = (int)((px - ix) * 4);
+        const uint8_t *bits;
+        const ui_glyph_t *g = c == ' ' ? NULL : ui_glyph(f, sc, c, sub < 0 ? 0 : sub, &bits);
+        if (g) {
+            int gx = ix + g->x, gy = base + g->y, i0 = gx < cx0 ? cx0 - gx : 0, i1 = gx + g->w > cx1 ? cx1 - gx : g->w, j0 = gy < cy0 ? cy0 - gy : 0, j1 = gy + g->h > cy1 ? cy1 - gy : g->h;
+            for (int j = j0; j < j1; j++) {
+                const uint8_t *m = bits + j * g->w;
+                uint8_t *d = u->fb + ((size_t)(gy + j) * u->W + gx + i0) * 3;
+                for (int i = i0; i < i1; i++, d += 3) {
+                    unsigned a = m[i], b;
+                    if (!a) continue;
+                    if (a == 255) { d[0] = (uint8_t)cr; d[1] = (uint8_t)cg; d[2] = (uint8_t)cb; continue; }
+                    b = 255 - a;
+                    d[0] = (uint8_t)((cr * a + d[0] * b + 127) * 257 >> 16); d[1] = (uint8_t)((cg * a + d[1] * b + 127) * 257 >> 16); d[2] = (uint8_t)((cb * a + d[2] * b + 127) * 257 >> 16);
+                }
+            }
+        }
+        px += ui_adv(u, bold, c) * sc;
     }
     return width;
 }
@@ -220,14 +298,33 @@ __attribute__((unused)) static int ui_chip_at(const ui_chip_t *c, int n, int x, 
     return -1;
 }
 
-/* A raw RGB tile (w x h x 3 bytes) at x, y, scaled to dw x dh by nearest neighbour; the catalog's thumbnails will come in this form. */
+/* A raw RGB tile (w x h x 3 bytes) at x, y, scaled to dw x dh (blended between pixels when the size differs): the catalog's thumbnails come in this form. */
 static void ui_blit_rgb(ui_t *u, const uint8_t *src, int w, int h, int x, int y, int dw, int dh) {
-    for (int j = 0; j < dh; j++)
-        for (int i = 0; i < dw; i++) {
-            int xx = x + i, yy = y + j;
-            if (xx < 0 || yy < 0 || xx >= u->W || yy >= u->H || !UI_IN(u, xx, yy)) continue;
-            const uint8_t *s = src + ((size_t)(j * h / dh) * w + (size_t)(i * w / dw)) * 3;
-            memcpy(u->fb + ((size_t)yy * u->W + xx) * 3, s, 3);
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + dw < u->W ? x + dw : u->W, y1 = y + dh < u->H ? y + dh : u->H;
+    if (u->clip) { if (x0 < u->cx0) x0 = u->cx0; if (y0 < u->cy0) y0 = u->cy0; if (x1 > u->cx1) x1 = u->cx1; if (y1 > u->cy1) y1 = u->cy1; }
+    if (x1 <= x0 || dw > 1280) return;
+    static struct { uint16_t a, b; uint8_t f; } col[1280];   /* for each column: the two it lies between (byte offsets), and how far (0..255) */
+    if (w != dw || h != dh)
+        for (int i = x0 - x; i < x1 - x; i++) {
+            int fx = ((2 * i + 1) * w * 128) / dw - 128;   /* the pixel's centre in the picture, in 1/256 */
+            if (fx < 0) fx = 0;
+            int c = fx >> 8;
+            col[i].a = (uint16_t)(c * 3); col[i].b = (uint16_t)((c + 1 < w ? c + 1 : c) * 3); col[i].f = (uint8_t)(fx & 255);
         }
+    for (int j = y0 - y; j < y1 - y; j++) {
+        uint8_t *d = u->fb + ((size_t)(y + j) * u->W + x0) * 3;
+        if (w == dw && h == dh) { memcpy(d, src + ((size_t)j * w + (x0 - x)) * 3, (size_t)(x1 - x0) * 3); continue; }
+        int fy = ((2 * j + 1) * h * 128) / dh - 128;
+        if (fy < 0) fy = 0;
+        int r0 = fy >> 8;
+        unsigned v = fy & 255, nv = 256 - v;
+        const uint8_t *a = src + (size_t)r0 * w * 3, *b = r0 + 1 < h ? a + w * 3 : a;
+        for (int i = x0 - x; i < x1 - x; i++, d += 3) {
+            unsigned ca = col[i].a, cb = col[i].b, g = col[i].f, ng = 256 - g;
+            d[0] = (uint8_t)(((a[ca] * ng + a[cb] * g) * nv + (b[ca] * ng + b[cb] * g) * v) >> 16);
+            d[1] = (uint8_t)(((a[ca + 1] * ng + a[cb + 1] * g) * nv + (b[ca + 1] * ng + b[cb + 1] * g) * v) >> 16);
+            d[2] = (uint8_t)(((a[ca + 2] * ng + a[cb + 2] * g) * nv + (b[ca + 2] * ng + b[cb + 2] * g) * v) >> 16);
+        }
+    }
 }
 #endif

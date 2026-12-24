@@ -5,7 +5,45 @@
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
+/* the shared frame: what arrives on the panel is what pm_fill would have put there, for every rotation, on a smaller panel, and when the shim missed frames */
+static void raw_test(void) {
+    enum { W = 1280, H = 800 };
+    static const struct { int rot, bw, bh; } p[] = { {0, 1280, 800}, {180, 1280, 800}, {90, 800, 1280}, {270, 800, 1280}, {0, 800, 480}, {180, 800, 480}, {90, 480, 800}, {270, 480, 800} };
+    uint8_t *fb = malloc(W * H * 3), *was = calloc(W * H, 3);
+    uint32_t *px = malloc(W * H * 4);
+    const char *path = "/tmp/pm_raw_test.raw";
+    unlink(path);
+    pm_raw_t none = {0};
+    CHECK(pm_raw_wait(&none, path, 1) == -1, "no file: says so");
+    pm_raw_file_t *f = pm_raw_map(path, 1, NULL);
+    CHECK(f != NULL, "the shared frame is made");
+    if (!f) return;
+    for (unsigned k = 0; k < sizeof p / sizeof *p; k++) {
+        int pitch = p[k].bw * 4 + 64;
+        size_t size = (size_t)pitch * p[k].bh;
+        uint8_t *a = calloc(1, size), *b = calloc(1, size);
+        pm_raw_t r = {0};
+        for (int i = 0; i < W * H * 3; i++) fb[i] = (uint8_t)(i * 7 + i / 911 + k);
+        for (int step = 0; step < 6; step++) {
+            if (step) for (int y = step * 90; y < step * 90 + 33; y++) memset(fb + (y * W + step * 111) * 3, step * 40, 150 * 3);
+            int n = pm_raw_put(f, fb, was, W, H, step == 0);
+            CHECK(step ? n > 0 && n < 40 : n == PM_CELLS_X * PM_CELLS_Y, "only what changed is sent (%d cells)", n);
+            CHECK(pm_raw_put(f, fb, was, W, H, 0) == 0, "the same frame again: nothing");
+            if (step == 2 || step == 3) continue;   /* the shim was busy: it missed these */
+            CHECK(pm_raw_wait(&r, path, 1) == 1, "a new frame is seen");
+            pm_raw_show(&r, p[k].rot, a, pitch, p[k].bw, p[k].bh);
+            CHECK(pm_raw_wait(&r, path, 1) == 0, "and seen once");
+            for (int i = 0; i < W * H; i++) px[i] = (uint32_t)fb[i * 3] << 16 | (uint32_t)fb[i * 3 + 1] << 8 | fb[i * 3 + 2];
+            pm_fill(px, W, H, p[k].rot, b, pitch, p[k].bw, p[k].bh);
+            CHECK(!memcmp(a, b, size), "rotation %d on %dx%d, step %d: the same picture", p[k].rot, p[k].bw, p[k].bh, step);
+        }
+        if (r.f) munmap(r.f, sizeof *r.f);
+        free(a); free(b);
+    }
+    munmap(f, sizeof *f); unlink(path); free(fb); free(was); free(px);
+}
 int main(void) {
+    raw_test();
     (void)ds_atomic; (void)ds_touch;   /* the live path is not run on the host */
     /* an atomic request: three objects (crtc 82, plane 34 with FB_ID 100 / CRTC_ID 101 / clips 105, plane 40) */
     uint32_t objs[3] = {82, 34, 40}, cnt[3] = {2, 3, 1};

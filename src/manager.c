@@ -200,6 +200,9 @@ typedef struct {
     int disc_pend;                /* DISCOVER's name was asked and no MANAGE name has followed yet: the tab is not settled */
     int tab, kindf;               /* 0 discover, 1 installed, 2 updates; 0 all, 1 instruments, 2 effects, 3 addins, 4 MIDI, 5 apps */
     char stylef[32];              /* the STYLE menu's choice within the kind ("" all) */
+    char devf[32];                /* the developer filter: one author's plugins ("" everyone's; not saved) */
+    int flt;                      /* the native screen's filter sheet: 0 closed, else the section it shows (FLT_* in nview.h) */
+    struct { int kindf, srcf, sort, home; char azf, stylef[32], tag[32], devf[32]; } flt_was;   /* what was chosen when it opened: CANCEL puts it back */
     int online, loaded, failed;   /* catalog reachable; ever loaded; the last APPLY failed (offer RETRY) */
     char tpick[260];              /* a drive pick that could not be saved (a full settings drive): it holds in memory until it can be */
     int sticky, status_kind;      /* status set by the worker or an action (else the queue summary); 0 ok, 1 warn, 2 error */
@@ -4186,6 +4189,7 @@ static int tool_rows(const mgr_t *m, int *ref) {
         for (int a = 0; a < tool_count(m, ctl); a++) {
             const app_t *p = ctl ? &m->ctl[a] : &m->app[a];
             int r = a | ctl << 8;
+            if (m->devf[0] && strcmp(p->author, m->devf)) continue;
             if (m->tab != 0) {
                 int st = tool_state(m, r);
                 if (st != S_UPDATE && !(m->tab == 1 && st == S_INSTALLED)) continue;
@@ -4513,7 +4517,34 @@ static int local_twin(const mgr_t *m, const pkg_t *p) {
     return 0;
 }
 
-static int visible_ex(const mgr_t *m, int *idx, int nostyle, int notag) {   /* nostyle: ignore the STYLE choice (the menu counts what each style would show); notag: ignore the tag choice (the tag chips count what each tag would show) */
+/* In the current sort: a stable merge sort. The list is worked out again after each change, a letter typed or a tap, and is hundreds long. */
+static void sort_shown(const mgr_t *m, int *idx, int n) {
+    int tmp[MAXPKG], *a = idx, *b = tmp;
+    for (int w = 1; w < n; w *= 2) {
+        for (int lo = 0; lo < n; lo += 2 * w) {
+            int i = lo, mid = lo + w < n ? lo + w : n, hi = lo + 2 * w < n ? lo + 2 * w : n, j = mid;
+            for (int k = lo; k < hi; k++) b[k] = i < mid && (j >= hi || !sorts_before(m, a[j], a[i])) ? a[i++] : a[j++];
+        }
+        int *t = a; a = b; b = t;
+    }
+    if (a != idx) memcpy(idx, a, sizeof *idx * (size_t)n);
+}
+/* No developer fills a list: at most two of theirs in a row, the next of anyone else's moved up (what the catalog site's lists do). The order is
+ * kept otherwise, and when only theirs are left they follow. */
+static void spread(const mgr_t *m, int *idx, int n) {
+    for (int k = 2; k < n; k++) {
+        const char *a = m->pkg[idx[k - 1]].author;
+        if (strcmp(a, m->pkg[idx[k - 2]].author) || strcmp(a, m->pkg[idx[k]].author)) continue;
+        int j = k + 1;
+        while (j < n && !strcmp(m->pkg[idx[j]].author, a)) j++;
+        if (j == n) return;
+        int t = idx[j];
+        memmove(idx + k + 1, idx + k, sizeof *idx * (size_t)(j - k));
+        idx[k] = t;
+    }
+}
+
+static int visible_ex(const mgr_t *m, int *idx, int nostyle, int notag, int nodev) {   /* nostyle: ignore the STYLE choice (the menu counts what each style would show); notag, nodev: ignore the tag or the developer choice (the chips count what each would show) */
     int n = 0;
     for (int i = 0; i < m->npkg; i++) {
         const pkg_t *p = &m->pkg[i];
@@ -4525,17 +4556,18 @@ static int visible_ex(const mgr_t *m, int *idx, int nostyle, int notag) {   /* n
         if (m->azf && name_initial(p) != m->azf) continue;
         if (m->tab == 0 && installed(p)) continue;   /* DISCOVER: what isn't on this MPC yet */
         if (!notag && m->tag[0] && !has_tag(p, m->tag)) continue;
+        if (!nodev && m->devf[0] && strcmp(p->author, m->devf)) continue;
         if (m->q[0] && !matches(p, m->q)) continue;
         if (m->tab == 1 && (!installed(p) || local_twin(m, p))) continue;
         if (m->tab == 2 && !has_update(p)) continue;
         idx[n++] = i;
     }
-    for (int a = 1; a < n; a++)   /* insertion sort, stable; n is small */
-        for (int b = a; b > 0 && sorts_before(m, idx[b], idx[b - 1]); b--) { int t = idx[b]; idx[b] = idx[b - 1]; idx[b - 1] = t; }
+    sort_shown(m, idx, n);
+    if (m->tab == 0 && m->sort != 3 && !m->q[0]) spread(m, idx, n);   /* browsing by date or downloads; a search and the A to Z order are left as they are */
     return n;
 }
 
-static int visible_core(const mgr_t *m, int *idx, int nostyle) { return visible_ex(m, idx, nostyle, 0); }
+static int visible_core(const mgr_t *m, int *idx, int nostyle) { return visible_ex(m, idx, nostyle, 0, 0); }
 static int visible_now(const mgr_t *m, int *idx) { return visible_core(m, idx, 0); }
 
 /* The tag chips: the tags of the plugins listed now (the tag choice itself ignored), the commonest first then by name, at most `max`; a tag on
@@ -4546,7 +4578,7 @@ static int tag_list(const mgr_t *m, char names[][32], int *cnt, int max) {
     int n = 0, all[MAXTAGS_SEEN];
     int *idx = malloc(sizeof(int) * MAXPKG);
     if (!idx) return 0;
-    int nv = visible_ex(m, idx, 0, 1);
+    int nv = visible_ex(m, idx, 0, 1, 0);
     static char seen[MAXTAGS_SEEN][32];
     int ns = 0;
     for (int j = 0; j < nv; j++) {
@@ -4575,6 +4607,42 @@ static int tag_list(const mgr_t *m, char names[][32], int *cnt, int max) {
             memcpy(t, names[b], 32); memcpy(names[b], names[b - 1], 32); memcpy(names[b - 1], t, 32);
             cnt[b] = cnt[b - 1]; cnt[b - 1] = c;
         }
+    return n;
+}
+
+/* The developers of the plugins listed now (the developer choice itself ignored), the one with the most first, then by name. Returns how many;
+ * *all: the plugins of everyone. */
+static int dev_list(const mgr_t *m, char names[][32], int *cnt, int max, int *all) {
+    int n = 0, *idx = malloc(sizeof(int) * MAXPKG);
+    *all = 0;
+    if (!idx) return 0;
+    *all = visible_ex(m, idx, 0, 0, 1);
+    for (int j = 0; j < *all; j++) {
+        const char *a = m->pkg[idx[j]].author;
+        int k = 0;
+        if (!a[0]) continue;
+        while (k < n && strcmp(names[k], a)) k++;
+        if (k == n) { if (n == max) continue; snprintf(names[n], 32, "%s", a); cnt[n++] = 0; }
+        cnt[k]++;
+    }
+    free(idx);
+    for (int a = 1; a < n; a++)
+        for (int b = a; b > 0 && (cnt[b] > cnt[b - 1] || (cnt[b] == cnt[b - 1] && strcasecmp(names[b], names[b - 1]) < 0)); b--) {
+            char t[32]; int c = cnt[b];
+            memcpy(t, names[b], 32); memcpy(names[b], names[b - 1], 32); memcpy(names[b - 1], t, 32);
+            cnt[b] = cnt[b - 1]; cnt[b - 1] = c;
+        }
+    return n;
+}
+/* How many of p's developer's plugins the tab lists with nothing else chosen (the details' button to them) */
+static int dev_count(const mgr_t *m, const pkg_t *p) {
+    int n = 0;
+    for (int i = 0; p->author[0] && i < m->npkg; i++) {
+        const pkg_t *q = &m->pkg[i];
+        if (!q->url[0] || strcmp(q->author, p->author) || hidden_here(m, q)) continue;
+        if (m->tab == 0 ? installed(q) : m->tab == 1 ? !installed(q) || local_twin(m, q) : !has_update(q)) continue;
+        n++;
+    }
     return n;
 }
 
@@ -5168,6 +5236,7 @@ static void act(mgr_t *m, int i, const char *f) {   /* act, reinstall or remove 
 
 /* MPC sent one tap twice on a Live III (2026-10-28 trace of THEME, and the page arrows): a second press within `ms` of the last
  * accepted one is the same tap. Returns 1 for that repeat; otherwise records the time and returns 0. */
+static int tap_window = 250;   /* the native screen (daemon.c) shortens it: its taps come from the touchscreen itself, once each */
 static int repeated(long long *last, int ms) {
 #ifdef FS_ANY
     if (getenv("PM_TAPMS")) ms = ms ? atoi(getenv("PM_TAPMS")) : 0;   /* tests: a short window, so they need not wait 250 ms between taps */
@@ -5272,7 +5341,7 @@ static int day_of(const char *iso) {   /* days since 1970-01-01 of "YYYY-MM-DD",
 }
 
 static int shelf_on(const mgr_t *m) {   /* the shelf home is up: DISCOVER with nothing chosen yet */
-    return m->tab == 0 && m->home && !m->detail[0] && !m->kb && !m->kindf && !m->srcf && !m->azf && !m->q[0] && !m->tag[0];
+    return m->tab == 0 && m->home && !m->detail[0] && !m->kb && !m->kindf && !m->srcf && !m->azf && !m->q[0] && !m->tag[0] && !m->devf[0];
 }
 
 static int home_ok(const mgr_t *m, const pkg_t *p) {   /* a plugin the shelves may offer */
@@ -5532,7 +5601,8 @@ static void home_reset(mgr_t *m) {   /* back to the shelf home: nothing filtered
     m->kindf = m->srcf = m->appd = 0;
     m->stylef[0] = 0;
     m->azf = 0;
-    m->q[0] = m->tag[0] = 0;
+    m->q[0] = m->tag[0] = m->devf[0] = 0;
+    m->flt = 0;
     m->kb = 0;
     m->detail[0] = 0;
     m->menu = -1;
@@ -5554,7 +5624,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     if (!strcmp(key, "nfirst")) {   /* the native screen scrolls its list: the first row it needs (nview_fill gives it a window from there) */
         int f = (int)v;
         if (f < 0) f = 0;
-        if (f != m->nfirst) { m->nfirst = f; m->rev++; }
+        m->nfirst = f;   /* asked for while it draws: nothing it shows changed, so no new rev (each scroll step used to be drawn twice) */
     } else if (!strcmp(key, "rows")) {   /* cards per page, for a taller screen (the mode-slot page); the first card shown stays in view */
         int r = (int)v;
         if (r >= 1 && r <= ROWS_MAX && r != m->rows) {
@@ -5571,14 +5641,14 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     pages = nv + nt ? (nv + nt + m->rows - 1) / m->rows : 1;
     int busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     if (v >= 0.5 && is_button(key)) {   /* the same button twice within 250 ms is one tap */
-        if (!strcmp(key, m->tap_key) && repeated(&m->tap_t, 250)) { pthread_mutex_unlock(&m->mu); return; }
+        if (!strcmp(key, m->tap_key) && repeated(&m->tap_t, tap_window)) { pthread_mutex_unlock(&m->mu); return; }
         if (strcmp(key, m->tap_key)) { snprintf(m->tap_key, sizeof m->tap_key, "%s", key); repeated(&m->tap_t, 0); }
     }
     if (v >= 0.5 && m->kb && !strncmp(key, "k_", 2)) {
         /* MPC sends a tap on a drawn key twice, with no release: Live III trace 2026-10-30, "set k_A=1" twice per tap, 30 to 140 ms apart
          * (the finger going down and lifting), so a letter was typed twice. The same key again within 250 ms of the accepted press is the same
          * tap, as for the buttons; only the same key counts, so typing different keys quickly is not affected. */
-        if (!strcmp(key + 2, m->kb_key) && repeated(&m->kb_t, 250)) { pthread_mutex_unlock(&m->mu); return; }
+        if (!strcmp(key + 2, m->kb_key) && repeated(&m->kb_t, tap_window)) { pthread_mutex_unlock(&m->mu); return; }
         if (strcmp(key + 2, m->kb_key)) { snprintf(m->kb_key, sizeof m->kb_key, "%s", key + 2); repeated(&m->kb_t, 0); }
     }
     if (m->confirm && !m->reprompt && (!m->ready || busy)) m->confirm = 0;   /* nothing left to restart for */
@@ -5618,7 +5688,8 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         m->azf = 0;
         m->menu_open = 0;
         m->detail[0] = 0;
-        m->tag[0] = 0;
+        m->tag[0] = m->devf[0] = 0;
+        m->flt = 0;
         m->menu = -1;
     } else if (v >= 0.5 && !strcmp(key, "q_clear")) { m->q[0] = 0; m->kb = 0; m->page = 0; }
     else if (v >= 0.5 && m->kb && !strncmp(key, "k_", 2)) {   /* a key */
@@ -5711,7 +5782,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
                 htile_t t[HOME_MAXT];
                 int total, top, nt = home_new(m, t, &total, &top);
                 if (k >= 0 && k < nt && t[k].n > 1) {
-                    snprintf(m->q, sizeof m->q, "%s", m->pkg[t[k].lead].author);
+                    snprintf(m->devf, sizeof m->devf, "%s", m->pkg[t[k].lead].author);
                     m->sort = 1; m->home = 0; m->page = 0;
                 } else if (k >= 0 && k < nt) { m->sel = t[k].lead; snprintf(m->detail, sizeof m->detail, "%s", m->pkg[t[k].lead].id); }
             } else {
@@ -5784,7 +5855,37 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         if (k >= 1 && k <= nt) { if (!strcmp(m->tag, nm[k - 1])) m->tag[0] = 0; else snprintf(m->tag, sizeof m->tag, "%s", nm[k - 1]); }
         m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
     } else if (v >= 0.5 && !strcmp(key, "filters_clear")) {   /* the breadcrumb's x: the kind, style, tag and search go; the list stays */
-        m->kindf = 0; m->stylef[0] = 0; m->tag[0] = 0; m->q[0] = 0; m->srcf = 0; m->azf = 0; m->kb = 0; m->appd = 0; m->page = 0; m->home = 0;
+        m->kindf = 0; m->stylef[0] = 0; m->tag[0] = 0; m->q[0] = 0; m->srcf = 0; m->azf = 0; m->kb = 0; m->appd = 0; m->page = 0; m->home = 0; m->devf[0] = 0;
+    }
+    /* the native screen's filter sheet: what is tapped in it counts at once (its button says how many plugins that leaves), CANCEL puts back what was */
+    else if (v >= 0.5 && !strcmp(key, "flt_open")) {
+        if (!m->flt && m->loaded) {
+            m->flt_was.kindf = m->kindf; m->flt_was.srcf = m->srcf; m->flt_was.sort = m->sort; m->flt_was.home = m->home; m->flt_was.azf = m->azf;
+            snprintf(m->flt_was.stylef, sizeof m->flt_was.stylef, "%s", m->stylef);
+            snprintf(m->flt_was.tag, sizeof m->flt_was.tag, "%s", m->tag);
+            snprintf(m->flt_was.devf, sizeof m->flt_was.devf, "%s", m->devf);
+            m->flt = FLT_TYPE; m->menu = -1;
+        }
+    } else if (v >= 0.5 && !strncmp(key, "flt_sec", 7) && key[7] > '0' && key[7] < '0' + FLT_END && !key[8]) { if (m->flt) m->flt = key[7] - '0'; }
+    else if (v >= 0.5 && !strcmp(key, "flt_clear")) {   /* the filters, not the order or the search; the sheet stays */
+        m->kindf = m->srcf = m->appd = 0; m->azf = 0; m->stylef[0] = m->tag[0] = m->devf[0] = 0; m->page = 0;
+    } else if (v >= 0.5 && !strcmp(key, "flt_apply")) {
+        if (m->flt) { m->flt = 0; m->page = 0; if (m->tab == 0) m->home = 0; }
+    } else if (v >= 0.5 && !strcmp(key, "flt_cancel")) {
+        if (m->flt) {
+            m->flt = 0;
+            m->kindf = m->flt_was.kindf; m->srcf = m->flt_was.srcf; m->sort = m->flt_was.sort; m->home = m->flt_was.home; m->azf = m->flt_was.azf;
+            snprintf(m->stylef, sizeof m->stylef, "%s", m->flt_was.stylef);
+            snprintf(m->tag, sizeof m->tag, "%s", m->flt_was.tag);
+            snprintf(m->devf, sizeof m->devf, "%s", m->flt_was.devf);
+        }
+    } else if (v >= 0.5 && !strncmp(key, "sort_set", 8) && key[8] >= '0' && key[8] <= '3' && !key[9]) { m->sort = key[8] - '0'; m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0; }
+    else if (v >= 0.5 && !strncmp(key, "dev_set", 7) && key[7] >= '0' && key[7] <= '9') {   /* a developer of dev_list, from 1; 0, or the chosen one again: everyone */
+        static char nm[NV_DEVS][32]; static int ct[NV_DEVS];
+        int all, nd = dev_list(m, nm, ct, NV_DEVS, &all), k = atoi(key + 7);
+        if (k == 0 || (k <= nd && !strcmp(m->devf, nm[k - 1]))) m->devf[0] = 0;
+        else if (k <= nd) snprintf(m->devf, sizeof m->devf, "%s", nm[k - 1]);
+        m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
     }
     else if (!strncmp(key, "style_pick", 10) && key[10] >= '1' && key[10] <= '9' && m->menu_open == 6) {   /* a row of the STYLE menu (1 is All) */
         char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), k = atoi(key + 10);
@@ -5918,7 +6019,14 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     else if (!strcmp(key, "tag_clear")) { m->tag[0] = 0; m->page = 0; }
     else if (!strncmp(key, "d_tag", 5) && key[5] >= '1' && key[5] <= '8') {   /* a tag button: list the plugins with that tag (in the current tab) */
         int i = detail_of(m);
-        if (i >= 0 && nth_tag(&m->pkg[i], key[5] - '1', m->tag, sizeof m->tag)) { m->detail[0] = 0; m->menu = -1; m->page = 0; m->q[0] = 0; m->azf = 0; }
+        if (i >= 0 && nth_tag(&m->pkg[i], key[5] - '1', m->tag, sizeof m->tag)) { m->detail[0] = 0; m->menu = -1; m->page = 0; m->q[0] = 0; m->azf = 0; m->devf[0] = 0; }
+    } else if (!strcmp(key, "d_dev")) {   /* the developer on the details: everything of theirs (in the current tab), nothing else chosen */
+        int i = detail_of(m);
+        if (i >= 0 && m->pkg[i].author[0]) {
+            snprintf(m->devf, sizeof m->devf, "%s", m->pkg[i].author);
+            m->kindf = m->srcf = m->appd = 0; m->azf = 0; m->stylef[0] = m->tag[0] = m->q[0] = 0;
+            m->detail[0] = 0; m->menu = -1; m->page = 0; m->home = 0;
+        }
     } else if (key[0] == 'd' && key[1] == '_') {   /* d_act, d_more, d_reinstall, d_remove */
         int i = detail_of(m);
         if (i >= 0 && !busy) act(m, i, key + 2);
@@ -5980,11 +6088,11 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     int idx[MAXPKG], nv = visible(m, idx);
     int tr[2 * APP_MAX], nt = tool_rows(m, tr), busy = m->busy == J_PREPARE || m->busy == J_LAUNCH;
     v->rev = m->rev;
-    v->modal = !m->loaded ? MODAL_LOADING : m->confirm && m->ready && !busy ? MODAL_CONFIRM : m->cwarn[0] ? MODAL_CWARN : busy ? MODAL_BUSY : m->kb ? MODAL_KB : MODAL_NONE;
-    v->clear = m->loaded && !m->kb && !m->confirm && !m->cwarn[0] && !busy;
-    v->plain = m->loaded && m->tab >= 0 && m->tab <= 2 && !m->detail[0] && !m->kb && !m->confirm && !m->cwarn[0] && !busy;
+    v->modal = !m->loaded ? MODAL_LOADING : m->confirm && m->ready && !busy ? MODAL_CONFIRM : m->cwarn[0] ? MODAL_CWARN : busy ? MODAL_BUSY : m->kb ? MODAL_KB : m->flt ? MODAL_FILTER : MODAL_NONE;
+    v->clear = m->loaded && !m->kb && !m->flt && !m->confirm && !m->cwarn[0] && !busy;
+    v->plain = m->loaded && m->tab >= 0 && m->tab <= 2 && !m->detail[0] && !m->kb && !m->flt && !m->confirm && !m->cwarn[0] && !busy;
     int di = detail_of(m);
-    v->det = m->loaded && m->tab >= 0 && m->tab <= 2 && di >= 0 && !m->kb && !m->confirm && !m->cwarn[0] && !busy;
+    v->det = m->loaded && m->tab >= 0 && m->tab <= 2 && di >= 0 && !m->kb && !m->flt && !m->confirm && !m->cwarn[0] && !busy;
     if (v->det) {   /* the details of pkg di: what is not a ready string is copied here, the rest is asked below with the skin page's own d_* params */
         const pkg_t *p = &m->pkg[di];
         ndet_t *d = &v->d;
@@ -6002,6 +6110,8 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         d->state = card_state(m, di);
         d->installed = installed(p) && !p->orphan;
         d->closed = p->closed;
+        snprintf(d->dev, sizeof d->dev, "%s", p->author);
+        d->ndev = dev_count(m, p);
         d->tested_ok = p->tested[0] != 0;
         for (int k = 0; k < 8 && nth_tag(p, k, d->tag[d->ntags], sizeof d->tag[0]); k++) d->ntags++;
     }
@@ -6014,8 +6124,16 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     for (int i = 0; i < m->npkg; i++) v->installed += m->pkg[i].url[0] && installed(&m->pkg[i]) && !local_twin(m, &m->pkg[i]) && !hidden_here(m, &m->pkg[i]);
     v->sort = m->sort;
     snprintf(v->query, sizeof v->query, "%s", m->q);
-    snprintf(v->style, sizeof v->style, "%s", m->stylef);
+    spaced(m->stylef, v->style, sizeof v->style);   /* in words, as the rows have it */
     snprintf(v->tag, sizeof v->tag, "%s", m->tag);
+    snprintf(v->dev, sizeof v->dev, "%s", m->devf);
+    v->flt = m->flt;
+    v->nflt = (m->kindf != 0) + (m->stylef[0] != 0) + (m->tag[0] != 0) + (m->devf[0] != 0) + (m->srcf != 0) + (m->azf != 0);
+    if (m->flt == FLT_DEV) {
+        static char nm[NV_DEVS][32]; static int ct[NV_DEVS];
+        v->ndevs = dev_list(m, nm, ct, NV_DEVS, &v->devs_all);
+        for (int i = 0; i < v->ndevs; i++) { snprintf(v->devs[i].label, sizeof v->devs[i].label, "%s", nm[i]); v->devs[i].count = ct[i]; v->devs[i].on = !strcmp(nm[i], m->devf); }
+    }
     for (int k = 1; k <= 4; k++) {
         for (int i = 0; i < m->npkg; i++) {
             const pkg_t *q = &m->pkg[i];
@@ -6036,8 +6154,8 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     int n = nv + nt;
     v->pages = n ? (n + m->rows - 1) / m->rows : 1;
     v->page = m->page < v->pages ? m->page : v->pages - 1;
-    if (!v->home && m->kindf >= 1 && m->kindf <= 4) {
-        char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), all = visible_ex(m, idx, 1, 0);
+    if (m->flt == FLT_STYLE && m->kindf >= 1 && m->kindf <= 4) {   /* the sheet's options: counted only while it shows them */
+        char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), all = visible_ex(m, idx, 1, 0, 0);
         if (ns > 0) {
             v->nstyles = 0;
             snprintf(v->styles[0].label, sizeof v->styles[0].label, "All styles");
@@ -6045,7 +6163,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
             v->styles[0].on = !m->stylef[0];
             v->nstyles = 1;
             for (int i = 0; i < ns && v->nstyles < NV_CHIPS; i++) {
-                snprintf(v->styles[v->nstyles].label, sizeof v->styles[0].label, "%s", nm[i]);
+                spaced(nm[i], v->styles[v->nstyles].label, sizeof v->styles[0].label);
                 v->styles[v->nstyles].count = ct[i];
                 v->styles[v->nstyles].on = !strcmp(nm[i], m->stylef);
                 v->nstyles++;
@@ -6053,7 +6171,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         }
         nv = visible(m, idx);   /* visible_ex above reused idx */
     }
-    if (!v->home && m->kindf <= 4) {
+    if (m->flt == FLT_TAG && m->kindf <= 4) {
         char nm[TAG_CHIPS][32]; int ct[TAG_CHIPS], nt = tag_list(m, nm, ct, TAG_CHIPS);
         for (int i = 0; i < nt && i < NV_CHIPS; i++) {
             snprintf(v->tags[i].label, sizeof v->tags[i].label, "%s", nm[i]);
@@ -6609,6 +6727,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
                !strcmp(key, "app_back") || !strcmp(key, "app_act") || !strcmp(key, "app_remove") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "src_set", 7) || !strncmp(key, "az_set", 6) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
+               !strncmp(key, "dev_set", 7) || !strncmp(key, "sort_set", 8) || !strcmp(key, "d_dev") || !strcmp(key, "flt_open") || !strcmp(key, "flt_apply") || !strcmp(key, "flt_cancel") || !strcmp(key, "flt_clear") || !strncmp(key, "flt_sec", 7) ||
                !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) || !strncmp(key, "hx", 2) ||
                !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");

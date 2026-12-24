@@ -691,3 +691,29 @@ Two things seen on the device that are not about device mode: adding a Plugin tr
 - **Without the display add-in** (the Manager drawn with MPC stopped) there is no wheel: touch only.
 - **MANAGE** lists installed launcher apps and controller scripts beside the plugins; UPDATE ALL takes them too (not the Manager itself,
   which restarts when it updates: its own card does that).
+
+## Filters, larger text and speed on the 3.0 screens (2026-12-24; host tests, and timed on a Key 37 outside MPC; not yet used through MPC)
+
+- **Filters** are a sheet of their own (FILTERS in the header): sort, type, style, tag, developer, source and letter on the left, the options of the
+  chosen one on the right. The button at the bottom says how many plugins match; CANCEL puts back what was chosen before.
+- **Developer** is a filter, and a plugin's page has "All N by X". The browsing lists show at most two plugins in a row by one developer (not in
+  A to Z, and not while searching).
+- **Sizes** are for a 7 inch panel: body text 28 px, nothing under 24 px, buttons 64 px or higher (the `FS_` and `NAT_` values in `src/native.h`).
+- **A touch shows at once.** What the finger is on is tinted on the frame that is already up, before the tap is worked out (`n_press`). It goes when
+  the finger scrolls. A touch that hit nothing shows nothing, so a missed button and a slow one look different.
+- **The frame goes through shared memory** (`frame.raw`, `src/pmframe.h`), not a PNG written and read for each frame. The daemon marks the 64 x 16 cells
+  that changed and wakes the shim, which copies only those. The shim says it can read it (`size W H raw`). An older shim, and the full-screen mode,
+  still get `frame.png`, so the app and the add-in can be updated in either order.
+- **Drawing:** letters and round corners are worked out once and kept, boxes are filled by the line. The skin's values are not asked for while a
+  native screen shows.
+- **32-bit build:** NEON is on. Every Gen1 MPC and the Force is an RK3288, and Akai's own MPC program there already needs NEON with VFPv4.
+
+Timed on a Key 37 (the slowest kind we support), from the touch message to the pixels in a display buffer:
+
+| | before | after |
+| --- | --- | --- |
+| a tap's result | 94 to 212 ms | 23 to 39 ms |
+| the pressed look | none | 9 to 13 ms |
+| scrolling | 5 to 6 frames a second | 42 to 46 |
+| drawing a page | 77 ms | 10 ms |
+| standing still | 58% of a core | 0.5% |

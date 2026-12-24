@@ -4,6 +4,9 @@
 #define PM_NVIEW_H
 #define NV_ROWS 24   /* rows sent: the grid shows three a line */
 #define NV_CHIPS 16
+#define NV_DEVS 256   /* developers offered by the filter sheet */
+/* the filter sheet's sections, in the order shown (manager.c m->flt) */
+enum { FLT_NONE, FLT_SORT, FLT_TYPE, FLT_STYLE, FLT_TAG, FLT_DEV, FLT_SOURCE, FLT_LETTER, FLT_END };
 #define NV_TILES 12   /* tiles per shelf the screen can swipe through */
 typedef struct {
     char id[40], name[72], meta[200], ver[24], from[24], tested[40];
@@ -25,6 +28,7 @@ typedef struct {
     int cpuk;        /* 1 pass, 2 warn, 3 fail, 4 no bench */
     int tested_ok, closed, wnk;
     int ntags; char tag[8][40];
+    char dev[32]; int ndev;   /* its developer, and how many of theirs the tab lists */
 } ndet_t;
 /* SETTINGS, LOCATIONS, PATCHES and ABOUT: the engine's own strings and option numbers, as the skin pages show them */
 enum { SHEET_NONE, SHEET_SETTINGS, SHEET_LOCATIONS, SHEET_PATCHES, SHEET_ABOUT };
@@ -38,7 +42,7 @@ typedef struct {
     char ver[96], inst[160], mpc[160], net[64];
 } nsheet_t;
 /* what covers a page: the search keyboard, a question before MPC restarts or before closed source, or the download */
-enum { MODAL_NONE, MODAL_KB, MODAL_CONFIRM, MODAL_CWARN, MODAL_BUSY, MODAL_LOADING };   /* LOADING: the catalog is not read yet, or cannot be */
+enum { MODAL_NONE, MODAL_KB, MODAL_CONFIRM, MODAL_CWARN, MODAL_BUSY, MODAL_LOADING, MODAL_FILTER };   /* LOADING: the catalog is not read yet, or cannot be */
 typedef struct {
     int plain;       /* 1: the native screen may draw (no keyboard, menu, details, prompt or busy overlay); 0: the skin page draws */
     int det;         /* 1: a plugin's details are up and the native screen draws them (d); 0: not */
@@ -60,6 +64,9 @@ typedef struct {
     char query[64], style[32], tag[40];
     struct { char label[48]; int count; int on; } styles[NV_CHIPS]; int nstyles;
     struct { char label[48]; int count; int on; } tags[NV_CHIPS]; int ntags;
+    char dev[32];    /* the developer chosen, "" everyone */
+    int flt, nflt;   /* the filter sheet's section (FLT_*, 0: closed); how many filters are on (the order and the search are not counted) */
+    struct { char label[32]; int count, on; } devs[NV_DEVS]; int ndevs, devs_all;   /* filled while the sheet shows them; devs_all: everyone's plugins */
     int total;       /* plugins in the list */
     int updates;     /* updates available */
     int page, pages, rows;

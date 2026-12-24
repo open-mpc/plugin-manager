@@ -35,7 +35,7 @@ int main(void) {
     for (int i = 0; i < 2; i++) { strcpy(v.picks[i].meta, "polysynth  \xc2\xb7  analog modeling"); v.picks[i].downloads = 23000; v.picks[i].likes = 80; v.picks[i].works = 103; }
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_home.ppm");
-    CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hk_open6", "1") && has(&n, "hn_t3", "1") && has(&n, "hp_t2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1"), "the home's hit areas");
+    CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hk_open6", "1") && has(&n, "hn_t3", "1") && has(&n, "hp_t2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1") && has(&n, "flt_open", "1"), "the home's hit areas");
     CHECK(!has(&n, "home_show", NULL) && !has(&n, "sort", NULL), "no SHELVES or sort on the home");
     const nhit_t *h = nat_at(&n, 24 + 3 * 207 + 100, 140);   /* six pads, 195 wide, 12 apart */
     CHECK(h && !strcmp(h->key, "hk_open3"), "a tap on the fourth pad is Addins, engine kind 3: got %s", h ? h->key : "none");
@@ -44,7 +44,7 @@ int main(void) {
     CHECK(found, "the tile's picture is drawn on the first New tile");
     /* the list */
     memset(&v, 0, sizeof v);
-    v.plain = 1; v.kind = 2; v.sort = 1; strcpy(v.style, "Distortion"); strcpy(v.tag, "tube");
+    v.plain = 1; v.kind = 2; v.sort = 1; strcpy(v.style, "Distortion"); strcpy(v.tag, "tube"); v.nflt = 3;
     v.kind_n[0] = 430; v.kind_n[1] = 149; v.kind_n[2] = 264; v.kind_n[3] = 9; v.kind_n[4] = 5; v.kind_n[5] = 2;
     v.nstyles = 5; const char *sl[5] = { "All styles", "Distortion", "Delay", "Reverb", "Compressor" };
     for (int i = 0; i < 5; i++) { strcpy(v.styles[i].label, sl[i]); v.styles[i].count = 30 + i; v.styles[i].on = i == 1; }
@@ -64,7 +64,7 @@ int main(void) {
     strcpy(v.status, "2 updates available");
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_list.ppm");
-    CHECK(has(&n, "home_show", "1") && has(&n, "sort", "2") && has(&n, "nv_kind2", "1") && has(&n, "style_set2", "1") && has(&n, "tag_set1", "1") && has(&n, "filters_clear", "1"), "the list's hit areas");
+    CHECK(has(&n, "home_show", "1") && has(&n, "flt_open", "1") && has(&n, "filters_clear", "1") && !has(&n, "nv_kind2", NULL) && !has(&n, "style_set2", NULL) && !has(&n, "tag_set1", NULL), "the list's hit areas: the filters are behind their button");
     CHECK(has(&n, "refresh", "1") && has(&n, "row1_open", "1") && has(&n, "row1_act", "1") && has(&n, "row4_act", "1") && !has(&n, "page_next", NULL) && has(&n, "update_all", "1") && has(&n, "apply", "1"), "rows and the footer");
     for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "row1_act")) { h = nat_at(&n, n.hit[i].x + n.hit[i].w / 2, n.hit[i].y + n.hit[i].h / 2); break; }
     CHECK(h && !strcmp(h->key, "row1_act"), "a tap on a row's action button is that button");
@@ -74,6 +74,8 @@ int main(void) {
     CHECK(n.pos_n == 30 && n.pos_a == 1 && n.pos_b >= 4 && n.pos_b <= 5, "the footer says rows %d-%d of %d", n.pos_a, n.pos_b, n.pos_n);
     CHECK(n.max_y == n.hdr_h + 30 * NAT_RH - (n.vp_y1 - n.vp_y0) && has(&n, "scroll_top", "1") && !has(&n, "scroll_up", NULL) && !has(&n, "scroll_down", NULL) && has(&n, "scroll_end", "1"), "scrolls %d, TOP and BOTTOM are there", n.max_y);
     for (int i = 0; i < n.nhit; i++) if (!strncmp(n.hit[i].key, "scroll_", 7)) CHECK(n.hit[i].w >= 64 && n.hit[i].h >= 64 && n.hit[i].x >= 1184 && n.hit[i].x + n.hit[i].w <= 1280, "scroll button %s: big enough, right of the rows", n.hit[i].key);
+    for (int i = 0; i < n.nhit; i++) if (strstr(n.hit[i].key, "_act") || strstr(n.hit[i].key, "_open") || strstr(n.hit[i].key, "_remove")) CHECK(n.hit[i].x + n.hit[i].w <= 1184, "%s is clear of TOP and BOTTOM", n.hit[i].key);
+    for (int i = 0; i < n.nhit; i++) if (n.hit[i].y < 100 || n.hit[i].y > 660) CHECK(n.hit[i].h == 0 || n.hit[i].h >= 60 || strstr(n.hit[i].key, "row"), "%s is tall enough for a finger: %d", n.hit[i].key, n.hit[i].h);
     for (int i = 0; i < n.nhit; i++) if (!strncmp(n.hit[i].key, "row", 3)) CHECK(n.hit[i].x + n.hit[i].w <= 1256, "row hit %s within the page", n.hit[i].key);
     for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 740 && n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1281, "hit area %s inside the screen", n.hit[i].key);
     /* an empty list says so */
@@ -104,7 +106,7 @@ int main(void) {
         for (int i = 0; i < 8; i++) { snprintf(v.news[i].id, 40, "n%d", i); snprintf(v.news[i].title, 72, "New %d", i); strcpy(v.news[i].sub, "by x"); }
         for (int i = 0; i < 2; i++) { snprintf(v.picks[i].id, 40, "p%d", i); snprintf(v.picks[i].title, 72, "Pick %d", i); strcpy(v.picks[i].sub, "by y"); }
         n.sx[1] = 0; native_draw(&u, &n, &v, 738);
-        CHECK(n.max_sx[1] == 8 * 416 - 16 - 1232 && n.max_sx[0] == 0 && n.shelf_y0[0] > 0 && n.shelf_y0[1] > n.shelf_y1[0], "the New shelf swipes (%d), Picks above it does not (%d)", n.max_sx[1], n.max_sx[0]);
+        CHECK(n.max_sx[1] == 8 * 416 - 16 - NAT_SHELFW && n.max_sx[0] == 0 && n.shelf_y0[0] > 0 && n.shelf_y0[1] > n.shelf_y1[0], "the New shelf swipes (%d), Picks above it does not (%d)", n.max_sx[1], n.max_sx[0]);
         int x1 = -1; for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "hn_t1")) x1 = n.hit[i].x;
         CHECK(x1 == 24 && has(&n, "hn_t3", "1") && !has(&n, "hn_t4", NULL), "three tiles show at rest: first at %d", x1);
         n.sx[1] = 416 * 2; native_draw(&u, &n, &v, 738);
@@ -130,20 +132,18 @@ int main(void) {
         CHECK(n.cols == 3 && n.item_h == NAT_GRID_H && x1 == 24 && x4 == 24 && x3 > 700 && y4 == y1 + NAT_GRID_H, "three a line: %d %d %d, %d %d", x1, x3, x4, y1, y4);
         CHECK(n.max_y == n.hdr_h + 14 * NAT_GRID_H - (n.vp_y1 - n.vp_y0), "14 lines scroll %d", n.max_y);
         CHECK(n.pos_a == 1 && n.pos_b >= 9 && n.pos_b <= 12, "the footer says %d-%d", n.pos_a, n.pos_b);
-        CHECK(has(&n, "row2_act", "1") && has(&n, "view_list", "1") && has(&n, "src_set2", "1") && has(&n, "az_toggle", "1") && has(&n, "sort", "3") && !has(&n, "az_set1", NULL), "the grid's controls");
+        CHECK(has(&n, "row2_act", "1") && has(&n, "view_list", "1") && has(&n, "flt_open", "1") && !has(&n, "src_set2", NULL) && !has(&n, "az_set1", NULL), "the grid's controls");
         for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h == 0 || (n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1280 && n.hit[i].y >= 0 && n.hit[i].y + n.hit[i].h <= 740), "grid hit %s inside the screen", n.hit[i].key);
-        n.az_open = 1; v.azf = 'B'; v.srcf = 1; native_draw(&u, &n, &v, 738);
-        CHECK(has(&n, "az_set0", "1") && has(&n, "az_set2", "1") && has(&n, "az_set27", "1"), "the letters are out");
-        n.az_open = 0; v.azf = 0; v.srcf = 0;
         /* MANAGE: its switch instead of SHELVES, the same kinds as DISCOVER, an installed plugin offers MORE (its details) */
         v.manage = 1; v.installed = 40; v.updates = 2; v.row[0].state = 3; native_draw(&u, &n, &v, 738);
-        CHECK(has(&n, "m_inst", "1") && has(&n, "m_upd", "1") && !has(&n, "home_show", NULL) && has(&n, "nv_kind5", "1") && has(&n, "nv_kind6", "1") && has(&n, "update_all", "1"), "MANAGE's top row and chips");
+        CHECK(has(&n, "m_inst", "1") && has(&n, "m_upd", "1") && !has(&n, "home_show", NULL) && has(&n, "flt_open", "1") && has(&n, "update_all", "1"), "MANAGE's top row and pads");
+        save(&u, "/tmp/native_manage.ppm");
         int acts1 = 0, opens1 = 0; for (int i = 0; i < n.nhit; i++) { acts1 += !strcmp(n.hit[i].key, "row1_act"); opens1 += !strcmp(n.hit[i].key, "row1_open"); }
         CHECK(!acts1 && opens1 == 1 && has(&n, "row1_remove", "1"), "an installed one: REMOVE on its card (%d %d)", acts1, opens1);
         /* a full-width page: only TOP and BOTTOM, square, stacked at the right under REFRESH, drawn over the page (they win the tap) */
         CHECK(has(&n, "scroll_top", "1") && has(&n, "scroll_end", "1") && !has(&n, "scroll_up", NULL), "MANAGE has TOP and BOTTOM only");
         {
-            const nhit_t *t1 = nat_at(&n, 1220, 112), *t2 = nat_at(&n, 1220, 196);
+            const nhit_t *t1 = nat_at(&n, 1220, 124), *t2 = nat_at(&n, 1220, 208);
             CHECK(t1 && !strcmp(t1->key, "scroll_top") && t2 && !strcmp(t2->key, "scroll_end") && t1->w == 72 && t1->h == 72 && t1->x == t2->x, "stacked under REFRESH");
         }
         /* the light theme: a light background */
@@ -163,7 +163,7 @@ int main(void) {
         CHECK(has(&n, "theme_btn", "1") && has(&n, "set_beta_btn", "1") && has(&n, "set_bgsrv_btn", "1") && has(&n, "set_cache_btn", "1") && has(&n, "nav_about", "1") && n.max_y == 0, "settings' five buttons, nothing to scroll");
         for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 738, "settings %s on the screen", n.hit[i].key);
         memset(&s, 0, sizeof s); s.kind = SHEET_ABOUT; strcpy(s.ver, "Plugin Manager 3.0.0");
-        native_draw_sheet(&u, &n, &v, &s, 738);
+        native_draw_sheet(&u, &n, &v, &s, 738); save(&u, "/tmp/native_about.ppm");
         CHECK(has(&n, "nav_settings", "1"), "ABOUT has BACK");
         memset(&s, 0, sizeof s); s.kind = SHEET_LOCATIONS; s.pages = 1; strcpy(s.page, "1 / 2");
         for (int i = 0; i < 4; i++) { nloc_t *l = &s.loc[i]; l->vis = 1; l->ok = 1 + i % 3; l->bar = 5 * (i + 1); l->canpick = i == 1; l->canreg = i == 2 ? 1 : i == 3 ? 2 : 0; l->def = i == 0; snprintf(l->name, sizeof l->name, "Drive %d  /media/x/Synths", i); strcpy(l->info, "ext4  read-write"); strcpy(l->state, "Ready  12 plugins"); }
@@ -191,10 +191,39 @@ int main(void) {
         native_draw_modal(&u, &n, &v, 738);
         save(&u, "/tmp/native_confirm.ppm");
         CHECK(has(&n, "confirm_go", "1") && has(&n, "confirm_cancel", "1") && has(&n, "target_next", "1") && n.nhit == 3, "the restart question: %d", n.nhit);
-        v.modal = MODAL_CWARN; native_draw_modal(&u, &n, &v, 738);
+        v.modal = MODAL_CWARN; native_draw_modal(&u, &n, &v, 738); save(&u, "/tmp/native_cwarn.ppm");
         CHECK(has(&n, "cwarn_go", "1") && has(&n, "cwarn_cancel", "1") && n.nhit == 2, "the closed-source question");
         v.modal = MODAL_BUSY; v.busy = 10; native_draw_modal(&u, &n, &v, 738);
         CHECK(n.nhit == 0, "the download takes no taps");
+    }
+    /* the filter sheet: every filter at the left, the options of one at the right; each is an engine key, and nothing is too small to hit */
+    {
+        static const char *sec[FLT_END] = { "", "sort_set3", "nv_kind6", "style_set5", "tag_set3", "dev_set2", "src_set2", "az_set26" };
+        memset(&v, 0, sizeof v);
+        v.modal = MODAL_FILTER; v.kind = 2; v.sort = 1; v.total = 42; v.nflt = 3; strcpy(v.style, "Distortion"); strcpy(v.dev, "Developer 1");
+        v.kind_n[0] = 430; v.kind_n[1] = 149; v.kind_n[2] = 264; v.kind_n[3] = 9; v.kind_n[4] = 5; v.kind_n[5] = 2; v.kind_n[6] = 3;
+        v.nstyles = 5; for (int i = 0; i < 5; i++) { snprintf(v.styles[i].label, 48, "%s", (const char *[]){ "All styles", "Distortion", "Delay", "Reverb", "Channel strip and more" }[i]); v.styles[i].count = 30 + i; v.styles[i].on = i == 1; }
+        v.ntags = 3; for (int i = 0; i < 3; i++) { snprintf(v.tags[i].label, 48, "tag%d", i); v.tags[i].count = 9 - i; }
+        v.ndevs = 120; v.devs_all = 430; for (int i = 0; i < 120; i++) { snprintf(v.devs[i].label, 32, "Developer %d", i + 1); v.devs[i].count = 120 - i; v.devs[i].on = i == 0; }
+        for (int k = FLT_SORT; k < FLT_END; k++) {
+            char path[40]; snprintf(path, sizeof path, "/tmp/native_flt%d.ppm", k);
+            v.flt = k; n.sy = 0; n.sel = 0; native_draw_modal(&u, &n, &v, 738); save(&u, path);
+            CHECK(has(&n, sec[k], "1") && has(&n, "flt_sec1", "1") && has(&n, "flt_sec7", "1") && has(&n, "flt_apply", "1") && has(&n, "flt_cancel", "1") && has(&n, "flt_clear", "1"), "section %d: its options, the filters and the buttons", k);
+            for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h == 0 || (n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1280 && n.hit[i].y >= 0 && n.hit[i].y + n.hit[i].h <= 738), "filter %s on the screen", n.hit[i].key);
+            if (k != FLT_DEV) CHECK(n.max_y == 0, "section %d fits without scrolling (%d)", k, n.max_y);
+            if (!n.max_y) for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h >= 60 && n.hit[i].w >= 60, "filter %s is big enough for a finger", n.hit[i].key);
+        }
+        v.flt = FLT_DEV; native_draw_modal(&u, &n, &v, 738);
+        CHECK(n.max_y > 0 && !has(&n, "dev_set120", NULL), "120 developers scroll (%d)", n.max_y);
+        n.sy = n.max_y; native_draw_modal(&u, &n, &v, 738);
+        CHECK(has(&n, "dev_set120", "1") && !has(&n, "dev_set1", NULL) && has(&n, "flt_apply", "1"), "scrolled to the last developer, the buttons stay");
+        n.sy = 0; n.sel = NAT_RAIL + 3; native_draw_modal(&u, &n, &v, 738);
+        CHECK(!strcmp(n.sel_key, "dev_set2") && n.sel_h > 0 && n.nsel == NAT_RAIL + 121 + 1, "the wheel reaches the options (%s, %d)", n.sel_key, n.nsel);
+        n.sel = n.nsel; native_draw_modal(&u, &n, &v, 738);
+        CHECK(!strcmp(n.sel_key, "flt_apply"), "and the button after the last one (%s)", n.sel_key);
+        n.sel = 0; v.total = 0; v.flt = FLT_STYLE; v.kind = 0; v.nstyles = 0; v.nflt = 0; v.light = 1; native_draw_modal(&u, &n, &v, 738); save(&u, "/tmp/native_flt_none.ppm");
+        CHECK(!has(&n, "flt_apply", NULL) && !has(&n, "flt_clear", NULL) && has(&n, "flt_cancel", "1"), "nothing matches: only CANCEL");
+        v.light = 0;
     }
     /* a listed app, and the catalog not read yet: both drawn here, never by the skin */
     {
@@ -215,16 +244,19 @@ int main(void) {
     v.d.wnk = 1; strcpy(v.d.wn_head, "WHAT'S NEW IN 1.6.0"); strcpy(v.d.wn, "Arpeggiator rate sync\nBetter filter curve on low notes\nFixes a click on preset change");
     strcpy(v.d.tags_head, "TAGS  \xc2\xb7  TAP ONE TO FIND SIMILAR PLUGINS");
     v.d.ntags = 3; strcpy(v.d.tag[0], "wavetable"); strcpy(v.d.tag[1], "arpeggiator"); strcpy(v.d.tag[2], "pads");
-    v.d.state = 2; v.d.installed = 1;
+    v.d.state = 2; v.d.installed = 1; strcpy(v.d.dev, "CLVRKE"); v.d.ndev = 7;
     strcpy(v.status, "Ready.");
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_detail.ppm");
-    CHECK(has(&n, "d_back", "1") && has(&n, "d_act", "1") && has(&n, "d_more", "1") && has(&n, "d_tag1", "1") && has(&n, "d_tag3", "1") && !has(&n, "d_tag4", NULL), "the details' hit areas");
+    CHECK(has(&n, "d_back", "1") && has(&n, "d_act", "1") && has(&n, "d_more", "1") && has(&n, "d_tag1", "1") && has(&n, "d_tag3", "1") && has(&n, "d_dev", "1") && !has(&n, "d_tag4", NULL), "the details' hit areas");
     CHECK(!has(&n, "row1_open", NULL) && n.pos_n == 0 && !has(&n, "update_all", NULL) && !has(&n, "home_show", NULL), "the details have no list parts");
     found = 0;
     for (int yy = 80; yy < 340 && !found; yy++) found = px(&u, 200, yy) == 0x28c85a;
     CHECK(found, "the details' big picture is drawn");
     for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].y + n.hit[i].h <= 740 && n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1281, "details hit area %s inside the screen", n.hit[i].key);
+    v.d.ndev = 1; native_draw(&u, &n, &v, 738);
+    CHECK(!has(&n, "d_dev", NULL), "nothing else of theirs: no button to it");
+    v.d.ndev = 7;
     v.d.state = 8;   /* its menu is open */
     native_draw(&u, &n, &v, 738);
     CHECK(has(&n, "d_reinstall", "1") && has(&n, "d_remove", "1") && has(&n, "d_more", "1") && !has(&n, "d_act", NULL), "the open menu: REINSTALL, REMOVE and CLOSE");

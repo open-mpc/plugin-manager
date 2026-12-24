@@ -813,9 +813,26 @@ static int page_write_png(const char *path, const uint8_t *fb, int W, int H) {
 
 /* The native screen (src/native.h, wired in daemon.c) draws some of the page itself: render returns 1 when it drew the frame (0: the skin page draws),
  * tap returns 1 when it took a tap at x, y, and state is a number that changes when what it shows changes. */
-typedef struct { int (*render)(uint8_t *fb, int W, int H); int (*tap)(int x, int y); uint64_t (*state)(void); int (*touch)(int ev, int x, int y); } page_native_t;   /* touch: ev 0 down, 1 drag (scrolling), 2 the data wheel (y the clicks); 1 returned: redraw */
+typedef struct { int (*render)(uint8_t *fb, int W, int H); int (*tap)(int x, int y); uint64_t (*state)(void); int (*touch)(int ev, int x, int y); int (*press)(uint8_t *fb, int W, int H); } page_native_t;   /* touch: ev 0 down, 1 drag (scrolling), 2 the data wheel (y the clicks); 1 returned: redraw. press: shows on the frame drawn what the finger is on, or takes that away; 1: the frame changed */
 static const page_native_t *page_native;
 static int native_drawn;   /* the last frame was the native screen's: taps go to it */
+
+/* The frame, to whoever shows it: shared memory for a shim that reads it (pmframe.h), else frame.png. */
+#include "pmframe.h"
+static struct { int on, all; pm_raw_file_t *f; uint8_t *was; } page_raw;
+static void page_show(const char *png, const char *raw, const uint8_t *fb, int W, int H) {
+    if (page_raw.on) {
+        if (!page_raw.was) page_raw.was = malloc((size_t)1280 * 800 * 3);
+        if (!page_raw.f) { page_raw.f = pm_raw_map(raw, 1, NULL); page_raw.all = 1; }
+        if (page_raw.f && page_raw.was) {
+            pm_raw_put(page_raw.f, fb, page_raw.was, W, H, page_raw.all);
+            if (page_raw.all) unlink(png);   /* the shim turns to the shared frame when there is no file */
+            page_raw.all = 0;
+            return;
+        }
+    }
+    page_write_png(png, fb, W, H);
+}
 
 /* ---- the page thread: socket events in, frames out ---- */
 static volatile int page_quit;
@@ -824,9 +841,10 @@ __attribute__((unused)) static void *page_thread(void *arg) {
     (void)arg;
     const char *dir = getenv("OMM_PAGE_DIR");
     if (!dir || !*dir) dir = "/run/openmpc-page";
-    char sock_path[108], frame[600];
+    char sock_path[108], frame[600], raw[600];
     snprintf(sock_path, sizeof sock_path, "%s/input.sock", dir);
     snprintf(frame, sizeof frame, "%s/frame.png", dir);
+    snprintf(raw, sizeof raw, "%s/frame.raw", dir);
     mkdir(dir, 0755);
     int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     struct sockaddr_un a = {.sun_family = AF_UNIX};
@@ -841,7 +859,7 @@ __attribute__((unused)) static void *page_thread(void *arg) {
     clock_gettime(CLOCK_MONOTONIC, &t0);
     while (!page_quit) {
         struct pollfd p = {.fd = s, .events = POLLIN};
-        int r = poll(&p, 1, shown ? 150 : 1000);
+        int r = poll(&p, 1, !shown ? 1000 : native_drawn ? 50 : 150);
         if (r > 0) {
             char buf[64];
             ssize_t n;
@@ -852,6 +870,8 @@ __attribute__((unused)) static void *page_thread(void *arg) {
                 else if (!strcmp(buf, "leave")) shown = 0;
                 else if (sscanf(buf, "size %d %d", &x, &y) == 2) {
                     if (x > 0 && y > 0 && x <= 1280 && y <= 800 && (x != W || y != H)) { W = x; H = y; dirty = 1; }
+                    int can = strstr(buf, " raw") != NULL;   /* the shim reads the shared frame; the full-screen app does not */
+                    if (can != page_raw.on) { page_raw.on = can; page_raw.all = 1; dirty = 1; }
                     shown = 1;
                 } else if ((sscanf(buf, "down %d %d", &x, &y) == 2 || sscanf(buf, "drag %d %d", &x, &y) == 2) && native_drawn && page_native && page_native->touch) {
                     if (page_native->touch(buf[0] == 'd' && buf[1] == 'o' ? 0 : 1, x, y)) dirty = 1;
@@ -866,16 +886,17 @@ __attribute__((unused)) static void *page_thread(void *arg) {
         if (P.eng.get && P.eng.get(P.eng.inst, "skin_gen", gen, sizeof gen) > 0 && atoi(gen) != skin_gen) { skin_gen = atoi(gen); page_reload(); dirty = 1; }
         if (!shown && !dirty) continue;
         /* the engine changes on its own (downloads, the catalog): redraw when what the page shows changed */
-        uint64_t h = read_state();
-        if (page_native) h = h * 1099511628211ull + page_native->state();
+        uint64_t h = native_drawn ? page_native->state() : read_state() * 1099511628211ull + (page_native ? page_native->state() : 0);   /* the skin's hundreds of values only while the skin is what shows */
         if (h != last) dirty = 1;
         if (dirty) {
+            int was = native_drawn;
             native_drawn = page_native && page_native->render(fb, W, H);
             if (!native_drawn) page_render(fb, W, H);
-            last = h;
-            page_write_png(frame, fb, W, H);
+            else if (page_native->press) page_native->press(fb, W, H);   /* a finger still on it */
+            last = native_drawn == was ? h : native_drawn ? page_native->state() : 0;   /* the other kind of page: its own state from here */
+            page_show(frame, raw, fb, W, H);
             dirty = 0;
-        }
+        } else if (native_drawn && page_native->press && page_native->press(fb, W, H)) page_show(frame, raw, fb, W, H);
     }
     free(fb);
     close(s);

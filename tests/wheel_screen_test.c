@@ -30,7 +30,7 @@ int main(void) {
     turn(1);
     CHECK(N_nat.sel == 2, "the next (%d)", N_nat.sel);
     int hidden = 0, total = N_nat.nsel;
-    for (int i = 2; i < total; i++) { turn(1); hidden += !in_view() || (N_nat.sel_shelf >= 0 && (N_nat.sel_left < N_sx[N_nat.sel_shelf] || N_nat.sel_left + N_nat.sel_w > N_sx[N_nat.sel_shelf] + 1232)); }
+    for (int i = 2; i < total; i++) { turn(1); hidden += !in_view() || (N_nat.sel_shelf >= 0 && (N_nat.sel_left < N_sx[N_nat.sel_shelf] || N_nat.sel_left + N_nat.sel_w > N_sx[N_nat.sel_shelf] + NAT_SHELFW)); }
     CHECK(N_nat.sel == total && !hidden && N_sy > 0, "through every card, each in view (sel %d of %d, %d hidden, scrolled %d)", N_nat.sel, total, hidden, N_sy);
     turn(-1000);
     CHECK(N_nat.sel == 1 && N_sy == 0, "back to the start: the top of the page (%d, %d)", N_nat.sel, N_sy);
@@ -49,10 +49,43 @@ int main(void) {
     CHECK(N_v.det && !N_nat.nsel, "a press opens the plugin's page, where the wheel scrolls");
     mgr_set_param(N_m, "d_back", "1"); mgr_set_param(N_m, "d_back", "0"); draw();
     CHECK(!N_v.det && N_nat.sel == sel && N_sy == sy, "BACK: the same card and place (%d/%d, %d/%d)", N_nat.sel, sel, N_sy, sy);
+    /* the filter sheet: the wheel goes through its options, a press takes one; CANCEL returns to the same place, SHOW to the top of the new list */
+    mgr_set_param(N_m, "flt_open", "1"); mgr_set_param(N_m, "flt_open", "0"); draw();
+    CHECK(N_v.modal == MODAL_FILTER && !N_nat.sel && N_sy == 0, "the sheet opens at its top");
+    turn(1); CHECK(N_nat.sel == NAT_RAIL + 1 && !strcmp(N_nat.sel_key, "nv_kind0"), "the first click: the first option (%s)", N_nat.sel_key);
+    turn(2); n_touch(3, 0, 0); draw();
+    CHECK(N_v.kind == 2 && N_v.modal == MODAL_FILTER, "a press takes Effects (%d)", N_v.kind);
+    mgr_set_param(N_m, "flt_cancel", "1"); mgr_set_param(N_m, "flt_cancel", "0"); draw();
+    CHECK(N_v.modal == MODAL_NONE && N_v.kind == 0 && N_nat.sel == sel && N_sy == sy, "CANCEL: the same list and place (%d/%d, %d/%d)", N_nat.sel, sel, N_sy, sy);
+    usleep(300000);
+    mgr_set_param(N_m, "flt_open", "1"); mgr_set_param(N_m, "flt_open", "0"); draw();
+    turn(1); turn(2); n_touch(3, 0, 0); draw(); turn(1000);
+    CHECK(!strcmp(N_nat.sel_key, "flt_apply"), "the wheel's last stop is the button (%s)", N_nat.sel_key);
+    n_touch(3, 0, 0); draw();
+    CHECK(N_v.modal == MODAL_NONE && N_v.kind == 2 && N_sy == 0 && !N_nat.sel, "SHOW: the effects, from the top (kind %d, %d)", N_v.kind, N_sy);
+    turn(1);
     n_touch(0, 100, 400);
     CHECK(!N_nat.sel, "a finger takes the highlight away");
     n_touch(3, 0, 0); draw();
     CHECK(!N_v.det, "a press without a highlight does nothing");
+    /* a finger on a button is shown at once, before it lifts; scrolling away, or a touch on nothing, leaves the picture as it was */
+    static uint8_t was[sizeof FB];
+    mgr_set_param(N_m, "home_show", "1"); draw(); draw();
+    memcpy(was, FB, sizeof FB);
+    const nhit_t *h = NULL;
+    for (int i = 0; i < N_nat.nhit; i++) if (!strcmp(N_nat.hit[i].key, "hk_open2")) h = &N_nat.hit[i];
+    CHECK(h != NULL, "the Effects pad is there");
+    if (h) {
+        int x = h->x + h->w / 2, y = h->y + h->h / 2, out = 0, in = 0, hx = h->x, hy = h->y, hw = h->w, hh = h->h;
+        n_touch(0, x, y);
+        CHECK(n_press(FB, 1280, 738) == 1 && n_press(FB, 1280, 738) == 0, "the pad under the finger is drawn pressed, once");
+        for (int i = 0; i < 1280 * 738; i++) if (memcmp(FB + i * 3, was + i * 3, 3)) { int px = i % 1280, py = i / 1280; if (px >= hx && px < hx + hw && py >= hy && py < hy + hh) in++; else out++; }
+        CHECK(in > hw * hh / 2 && !out, "the pad, and only the pad (%d of %d, %d outside)", in, hw * hh, out);
+        n_touch(1, x, y - 4); n_touch(1, x, y - 60);
+        CHECK(n_press(FB, 1280, 738) == 1 && !memcmp(FB, was, 1280 * 738 * 3), "it scrolls: as it was");
+        draw(); n_touch(0, 640, 3);
+        if (!nat_at(&N_nat, 640, 3)) CHECK(n_press(FB, 1280, 738) == 0, "a touch on nothing shows nothing");
+    }
     mgr_destroy(N_m);
     printf(bad ? "wheel_screen_test: %d FAILED\n" : "wheel_screen_test OK\n", bad);
     return bad != 0;

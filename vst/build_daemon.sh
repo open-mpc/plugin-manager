@@ -17,10 +17,10 @@ want="${1:-aarch64}"
 mkdir -p "$out"
 U="$(id -u):$(id -g)"
 
-build() {   # <docker image> <platform> <output basename>
-    local img="$1" plat="$2" name="$3"
+build() {   # <docker image> <platform> <output basename> [flags]
+    local img="$1" plat="$2" name="$3" arch="${4:-}"
     docker run --rm --platform "$plat" -u "$U" -v "$repo":/b -w /b "$img" bash -euc "
-        gcc -DPM_DAEMON -O2 -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
+        gcc -DPM_DAEMON -O2 -ftree-vectorize $arch -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
             -Isrc src/daemon.c -lpthread -ldl -lm -Wl,--no-undefined \
             -o vst/build/daemon/$name
         strip vst/build/daemon/$name
@@ -31,5 +31,5 @@ build() {   # <docker image> <platform> <output basename>
 }
 
 [ "$want" = aarch64 ] || [ "$want" = all ] && build arm64v8/gcc:12-bookworm  linux/arm64   openmpc-pm-daemon
-[ "$want" = armv7 ]   || [ "$want" = all ] && build arm32v7/gcc:11-bullseye linux/arm/v7 openmpc-pm-daemon-armv7
+[ "$want" = armv7 ]   || [ "$want" = all ] && build arm32v7/gcc:11-bullseye linux/arm/v7 openmpc-pm-daemon-armv7 '-march=armv7-a -mfpu=neon -mtune=cortex-a17'   # every Gen1 MPC and the Force is an RK3288, and Akai's own MPC program there needs NEON (VFPv4); the image's default leaves the vector unit out. -mtune only orders the code
 true

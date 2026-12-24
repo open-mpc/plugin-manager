@@ -12,7 +12,7 @@ static ui_t U;
 static native_t N;
 static nview_t V;
 static mgr_t *M;
-static void draw(const char *ppm) { nview_fill(M, &V); memset(U.fb, 0, (size_t)U.W * U.H * 3); native_draw(&U, &N, &V, 738); if (ppm) save(&U, ppm); }
+static void draw(const char *ppm) { nview_fill(M, &V); memset(U.fb, 0, (size_t)U.W * U.H * 3); if (V.modal == MODAL_FILTER) native_draw_modal(&U, &N, &V, 738); else native_draw(&U, &N, &V, 738); if (ppm) save(&U, ppm); }
 static int tap_key(const char *key) {
     for (int i = 0; i < N.nhit; i++) if (!strcmp(N.hit[i].key, key)) { const nhit_t *h = &N.hit[i]; int x = h->x + h->w / 2, y = h->y + h->h / 2; const nhit_t *t = nat_at(&N, x, y);
         if (!t || strcmp(t->key, key)) return -2;
@@ -22,6 +22,16 @@ static int tap_key(const char *key) {
         return 0; }
     return -1;
 }
+/* the filter sheet, opened at a section; and its main button */
+static void sheet(int sec) {
+    char k[12]; snprintf(k, sizeof k, "flt_sec%d", sec);
+    draw(NULL);
+    if (V.modal != MODAL_FILTER) { CHECK(tap_key("flt_open") == 0, "tap FILTERS"); draw(NULL); }
+    CHECK(V.modal == MODAL_FILTER && !V.plain, "the filter sheet is up (%d)", V.modal);
+    CHECK(tap_key(k) == 0, "tap the filter %s", k); draw(NULL);
+    CHECK(V.flt == sec, "its options show (%d, wanted %d)", V.flt, sec);
+}
+static void show(void) { draw(NULL); CHECK(tap_key("flt_apply") == 0, "tap SHOW"); draw(NULL); CHECK(V.modal == MODAL_NONE && V.plain, "the sheet is closed"); }
 int main(void) {
     U.W = 1280; U.H = 800; U.fb = calloc((size_t)U.W * U.H, 3);
     if (ui_font_load(&U, "vst/TitilliumWeb-SemiBold.ttf", "vst/TitilliumWeb-Bold.ttf")) { printf("FAIL: fonts\n"); return 1; }
@@ -48,17 +58,18 @@ int main(void) {
     CHECK(tap_key("hk_open2") == 0, "tap the Effects pad");
     draw("/tmp/native_eng_fx.ppm");
     CHECK(V.plain && !V.home && V.kind == 2 && V.nrow > 0, "Effects list: home %d kind %d rows %d", V.home, V.kind, V.nrow);
-    CHECK(V.nstyles > 1 && !strcmp(V.styles[0].label, "All styles") && V.styles[0].on, "style chips with All styles on (%d)", V.nstyles);
     int total0 = V.total;
     CHECK(V.total == V.kind_n[2], "the list holds what the pad counted (%d vs %d)", V.total, V.kind_n[2]);
     CHECK(V.row[0].name[0] && V.row[0].id[0] && V.row[0].state >= 1, "a row has a name, an id and a state (%s %s %d)", V.row[0].name, V.row[0].id, V.row[0].state);
     CHECK(N.fit >= 3 && N.fit <= 9, "rows that fit: %d", N.fit);
     /* a style chip filters the list, All styles brings it back */
+    sheet(FLT_STYLE);
+    CHECK(V.nstyles > 1 && !strcmp(V.styles[0].label, "All styles") && V.styles[0].on, "styles with All styles on (%d)", V.nstyles);
     CHECK(tap_key("style_set2") == 0, "tap the first style chip");
     draw(NULL);
     CHECK(V.style[0] && V.total < total0 && V.total > 0 && V.styles[1].on, "style '%s': %d of %d", V.style, V.total, total0);
-    int tagged = V.ntags;
-    if (tagged > 0) {
+    sheet(FLT_TAG);
+    if (V.ntags > 0) {
         int before = V.total;
         CHECK(tap_key("tag_set1") == 0, "tap the first tag chip");
         draw(NULL);
@@ -67,22 +78,63 @@ int main(void) {
         draw(NULL);
         CHECK(!V.tag[0] && V.total == before, "the tag is cleared by a second tap");
     }
-    CHECK(tap_key("filters_clear") == 0, "tap the breadcrumb's x");
+    show();
+    CHECK(tap_key("filters_clear") == 0, "tap CLEAR");
     draw("/tmp/native_eng_all.ppm");
     CHECK(!V.home && V.kind == 0 && !V.style[0] && V.total > total0, "all plugins listed after clearing (%d, home %d)", V.total, V.home);
     /* kind chips and sorting */
+    sheet(FLT_TYPE);
     CHECK(tap_key("nv_kind1") == 0, "tap the Instruments chip");
     draw(NULL);
     CHECK(V.kind == 1 && V.total == V.kind_n[1], "Instruments: %d vs %d", V.total, V.kind_n[1]);
-    CHECK(tap_key("sort") == 0 || 1, "sort");
-    for (int i = 0; i < N.nhit; i++) if (!strcmp(N.hit[i].key, "sort") && !strcmp(N.hit[i].val, "2")) { mgr_set_param(M, "sort", "2"); break; }
+    sheet(FLT_SORT);
+    CHECK(tap_key("sort_set2") == 0, "tap Popular");
     draw(NULL);
     CHECK(V.sort == 2, "sorted by downloads (%d)", V.sort);
     /* the Apps pad: the apps in rows, no state button */
-    CHECK(tap_key("nv_kind5") == 0, "tap the Apps chip");
+    sheet(FLT_TYPE);
+    CHECK(tap_key("nv_kind5") == 0, "tap Apps");
+    show();
     draw("/tmp/native_eng_apps.ppm");
     CHECK(V.kind == 5 && V.nrow == 2 && V.row[0].app && V.row[0].state == 0 && !strcmp(V.row[0].name, "Alpha app"), "Apps: %d rows, first '%s'", V.nrow, V.row[0].name);
-    CHECK(V.nstyles == 0 && V.ntags == 0, "no style or tag chips for apps");
+    sheet(FLT_STYLE); CHECK(V.nstyles == 0, "no styles for apps (%d)", V.nstyles);
+    sheet(FLT_TAG); CHECK(V.ntags == 0, "no tags for apps (%d)", V.ntags);
+    show();
+    /* CANCEL puts back what was chosen; the developers are counted, and one narrows the list to what they made */
+    sheet(FLT_TYPE);
+    CHECK(tap_key("nv_kind2") == 0, "tap Effects"); draw(NULL);
+    CHECK(V.kind == 2 && tap_key("flt_cancel") == 0, "Effects, then CANCEL"); draw(NULL);
+    CHECK(V.kind == 5 && V.sort == 2 && V.modal == MODAL_NONE, "back to Apps (kind %d)", V.kind);
+    sheet(FLT_DEV);
+    CHECK(tap_key("flt_clear") == 0, "tap CLEAR FILTERS"); draw("/tmp/native_eng_devs.ppm");
+    CHECK(!V.nflt && V.modal == MODAL_FILTER && V.ndevs > 1 && V.devs_all == V.total, "nothing chosen, %d developers of %d plugins", V.ndevs, V.devs_all);
+    { int sum = 0; for (int i = 0; i < V.ndevs; i++) sum += V.devs[i].count; CHECK(sum == V.devs_all && V.devs[0].count >= V.devs[V.ndevs - 1].count, "their counts add up (%d of %d), the most first", sum, V.devs_all); }
+    {
+        char who[32]; snprintf(who, sizeof who, "%s", V.devs[1].label); int made = V.devs[1].count;
+        CHECK(tap_key("dev_set2") == 0, "tap the second developer");
+        show();
+        CHECK(!strcmp(V.dev, who) && V.total == made && V.nflt == 1, "'%s': %d of %d", V.dev, V.total, made);
+        for (int i = 0; i < V.nrow; i++) CHECK(strstr(V.row[i].meta, who), "%s is theirs: %s", V.row[i].name, V.row[i].meta);
+        CHECK(tap_key("row1_open") == 0, "open one"); draw(NULL);
+        CHECK(!strcmp(V.d.dev, who) && V.d.ndev == made, "its details know %s made %d (%d)", V.d.dev, made, V.d.ndev);
+        mgr_set_param(M, "d_back", "1"); mgr_set_param(M, "d_back", "0"); usleep(300000);
+        mgr_set_param(M, "filters_clear", "1"); mgr_set_param(M, "filters_clear", "0"); usleep(300000);
+        /* the details' button: from any plugin of the developer with the most, all of theirs */
+        int k = -1; draw(NULL); snprintf(who, sizeof who, "%s", "");
+        pthread_mutex_lock(&M->mu); for (int i = 0; i < M->npkg && k < 0; i++) if (dev_count(M, &M->pkg[i]) > 1 && !installed(&M->pkg[i])) { k = i; snprintf(who, sizeof who, "%s", M->pkg[i].author); snprintf(M->detail, sizeof M->detail, "%s", M->pkg[i].id); M->rev++; } pthread_mutex_unlock(&M->mu);
+        draw(NULL); made = V.d.ndev;
+        CHECK(k >= 0 && V.det && tap_key("d_dev") == 0, "tap All by %s", who); draw(NULL);
+        CHECK(V.plain && !V.det && !strcmp(V.dev, who) && V.total == made && V.nflt == 1, "their %d plugins: %d by %s", made, V.total, V.dev);
+    }
+    /* no developer fills a list */
+    {
+        static mgr_t f; pkg_t *pk = f.pkg; int at[9]; char got[10] = "";
+        const char *who = "AAAAABCAA"; for (int i = 0; i < 9; i++) { snprintf(pk[i].author, 32, "%c", who[i]); at[i] = i; }
+        spread(&f, at, 9); for (int i = 0; i < 9; i++) got[i] = pk[at[i]].author[0];
+        CHECK(!strcmp(got, "AABAACAAA"), "two in a row at most, while there is anyone else: %s", got);
+        int seen = 0; for (int i = 0; i < 9; i++) seen |= 1 << at[i];
+        CHECK(seen == 511, "nothing lost or doubled: %x", seen);
+    }
     /* back to the shelves */
     CHECK(tap_key("home_show") == 0, "tap SHELVES");
     draw(NULL);
@@ -178,6 +230,7 @@ int main(void) {
     CHECK(tap_key("m_upd") == 0, "tap UPDATES");
     draw(NULL);
     CHECK(V.manage == 2 && V.total == V.updates, "updates: %d listed, %d updates", V.total, V.updates);
+    sheet(FLT_SOURCE);
     CHECK(tap_key("src_set2") == 0, "tap SOURCE closed");
     draw(NULL);
     CHECK(V.srcf == 2, "closed source only: %d", V.srcf);
@@ -188,6 +241,8 @@ int main(void) {
     mgr_set_param(M, "az_set27", "1"); mgr_set_param(M, "az_set27", "0"); usleep(300000);
     draw(NULL);
     CHECK(!V.azf, "All letters again");
+    CHECK(tap_key("flt_cancel") == 0, "tap CANCEL");
+    draw(NULL);
     /* the sheets read the engine's own strings */
     {
         static nsheet_t S;

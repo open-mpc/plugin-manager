@@ -15,7 +15,8 @@
  *     fresh (3 s) the shim swaps FB_ID in each commit for its own framebuffer, for the length of that call, and puts MPC's value back
  *     after it: MPC never sees a difference. A commit that changes the mode (ALLOW_MODESET) is never touched. When the file goes stale
  *     (the app died, or let go) the next commit is MPC's own, and MPC's picture is back within one commit (~8 a second idle).
- *   - A thread draws <dir>/frame.png (the daemon's frame, src/page.c) into that buffer through the panel's rotation (src/pmframe.h).
+ *   - A thread draws the daemon's frame into that buffer through the panel's rotation (src/pmframe.h): what changed in <dir>/frame.raw, shared memory,
+ *     as soon as the daemon says there is a new one; or <dir>/frame.png, looked at 40 times a second, from a daemon that writes that.
  *   - Any failure while setting up turns the shim off for good (logged once to stderr): MPC then runs as if it were not there.
  *   - A second thread takes the touchscreen (EVIOCGRAB, as force-shadow does) for the same time, so MPC's hidden screen does not also react,
  *     and sends the touches to <dir>/input.sock as screen.c does ("size W H" each second, "down", "drag", "up", then "leave" when it lets go).
@@ -73,7 +74,7 @@ typedef struct {
     int ready, dead, rot, w, h;
     uint32_t plane, fbprop, clipsprop, fb, pitch;
     uint8_t *map;
-    char dir[96], gate[120], frame[120];   /* dir + "/input.sock" fits a socket path (107) */
+    char dir[96], gate[120], frame[120], raw[120];   /* dir + "/input.sock" fits a socket path (107) */
 } ds_t;
 static ds_t D;
 
@@ -230,12 +231,15 @@ static void *ds_draw(void *arg) {
     time_t seen_s = 0;
     long seen_ns = 0;
     int was = 0;
+    pm_raw_t raw;
+    memset(&raw, 0, sizeof raw);
     while (px) {
         struct timespec ts = {0, 25 * 1000 * 1000};
-        nanosleep(&ts, NULL);
-        int open = ds_gate_open();
         struct stat st;
-        if (!open) { was = 0; continue; }
+        if (!ds_gate_open()) { was = 0; raw.seen = 0; nanosleep(&ts, NULL); continue; }   /* shown again: all of it */
+        if (access(D.frame, F_OK)) { if (pm_raw_wait(&raw, D.raw, 25) > 0 && ds_gate_open()) pm_raw_show(&raw, D.rot, D.map, (int)D.pitch, D.w, D.h); was = 0; continue; }
+        raw.seen = 0;
+        nanosleep(&ts, NULL);
         if (stat(D.frame, &st) || (was && st.st_mtim.tv_sec == seen_s && st.st_mtim.tv_nsec == seen_ns)) continue;
         if (!pm_frame_read(D.frame, px, DS_W, DS_H)) {
             pm_fill(px, DS_W, DS_H, D.rot, D.map, (int)D.pitch, D.w, D.h);
@@ -286,7 +290,7 @@ static void *ds_touch(void *arg) {
         }
         ds_shown = active;
         if (!active) { struct timespec ts = {0, 50 * 1000 * 1000}; nanosleep(&ts, NULL); continue; }
-        if (tick % 50 == 0) { char m[40]; snprintf(m, sizeof m, "size %d %d", DS_W, DS_H); ds_say(s, &to, m); }   /* also says the page is on show */
+        if (tick % 50 == 0) { char m[40]; snprintf(m, sizeof m, "size %d %d raw", DS_W, DS_H); ds_say(s, &to, m); }   /* also says the page is on show */
         tick++;
         if (t.fd < 0) { struct timespec ts = {0, 20 * 1000 * 1000}; nanosleep(&ts, NULL); continue; }
         struct pollfd pf = {t.fd, POLLIN, 0};
@@ -374,6 +378,7 @@ __attribute__((constructor)) static void ds_init(void) {
     snprintf(D.dir, sizeof D.dir, "%s", d && *d ? d : "/run/openmpc-page");
     snprintf(D.gate, sizeof D.gate, "%s/open", D.dir);
     snprintf(D.frame, sizeof D.frame, "%s/frame.png", D.dir);
+    snprintf(D.raw, sizeof D.raw, "%s/frame.raw", D.dir);
     if (!real_ioctl) D.dead = 1;
 }
 
