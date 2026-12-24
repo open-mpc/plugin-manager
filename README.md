@@ -21,8 +21,10 @@ You need a computer once, to copy the Manager onto a drive.
 
    | Zip | For |
    |---|---|
-   | armv7 (Gen1) | Live, Live II, One, X, Key 37, Key 61, Force |
-   | aarch64 (Gen2) | Live III, One G2, Key G2, XL |
+   | armv7 (Gen1) | Live, Live II, X, Key 61, Force, and the first One and Key 37 |
+   | aarch64 (Gen2) | Live III, XL, One G2, Key 37 G2 |
+
+   The One and the Key 37 come in both generations. The second is sold as G2 or Gen 2 and needs the aarch64 zip.
 
 3. Copy that folder into a folder called `Launchers` in the root of an SD card or USB drive, and leave the drive in. The root of the internal
    drive works too, if your MPC lets a computer or its browser write there.
