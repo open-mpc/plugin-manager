@@ -18,9 +18,8 @@ static int nat_light;   /* the theme of the screen being drawn (the snapshot's) 
 #define C_EDGE   NAT_C(0x2c2e33, 0xd8d5ce)   /* a panel's outline, a rule */
 #define C_HOLD   NAT_C(0x2a2b2f, 0xdedbd4)   /* where a picture will be */
 #define C_TRACK  NAT_C(0x1d1e21, 0xd8d5ce)   /* a scroll bar's track */
-#define C_BAR    NAT_C(0x26272b, 0xdcd9d3)   /* the status bar: the website's sidebar, with its rule and the buttons on it */
+#define C_BAR    NAT_C(0x26272b, 0xdcd9d3)   /* the status bar: the website's sidebar, with its rule */
 #define C_BARLINE NAT_C(0x3e4046, 0xc8c5be)
-#define C_BARBTN NAT_C(0x45474d, 0xc3c0b9)
 #define C_ACCENT 0xd63a30u                   /* the one main action, with white on it */
 #define C_ACCTXT NAT_C(0xff7a72, 0xb8281f)   /* the accent as ink */
 #define C_SOLID  C_INK                       /* what is chosen (a filter, a view): the page turned inside out, with C_BG on it */
@@ -40,9 +39,8 @@ static int nat_light;   /* the theme of the screen being drawn (the snapshot's) 
 #define NAT_BTN  64   /* a button's height */
 #define NAT_FOOT 72   /* the footer */
 #define NAT_LISTR 1168   /* where rows and text end, so that the scroll buttons never cover a button */
-#define NAT_SHELFW 1232          /* a home shelf, the screen less its margins: three whole tiles (its page buttons are in the status bar) */
-#define NAT_HOMER  (24 + NAT_SHELFW)
-#define NAT_TILE_H 184   /* a home tile */
+#define NAT_SHELFW (NAT_LISTR - 24)   /* a home shelf: three whole tiles, clear of the scroll buttons */
+#define NAT_TILE_H 176   /* a home tile */
 #define NAT_SHELVES 7   /* the home's rows of tiles */
 typedef struct { int x, y, w, h; char key[24], val[8]; int momentary, r; } nhit_t;   /* r: how round its corners are, for the look of a press */
 typedef struct {
@@ -213,30 +211,11 @@ static int nat_signals(ui_t *u, int x, int y, int downloads, int likes, int work
 }
 
 static int nat_para(ui_t *u, int x, int y, int w, float fs, int bold, uint32_t col, const char *text, int maxlines, int lh);
-/* a scroll button: one arrow a row, two a page, one against a bar the end; dimmed when there is nowhere to go */
-enum { ARROW_ROW, ARROW_PAGE, ARROW_END };
-static void nat_arrow(ui_t *u, native_t *n, int x, int y, int bh, int up, int kind, int live, const char *key, uint32_t bg) {
-    uint32_t ink = live ? C_INK : C_DIM;
-    int bw = 72, cx = x + bw / 2, th = kind == ARROW_PAGE ? 15 : 20, gh = kind == ARROW_PAGE ? 2 * th + 4 : kind == ARROW_END ? th + 9 : th, gy = y + (bh - gh) / 2;
-    ui_rrect(u, x, y, bw, bh, 14, bg, 0);
-    if (kind == ARROW_END) { ui_fill(u, cx - 19, up ? gy : gy + th + 4, 39, 5, ink); if (up) gy += 9; }
-    for (int k = 0; k <= (kind == ARROW_PAGE); k++, gy += th + 4)
-        for (int r = 0; r < th; r++) { int w = r * 19 / (th - 1); ui_fill(u, cx - w, up ? gy + r : gy + th - 1 - r, 2 * w + 1, 1, ink); }
-    nat_hit(n, x, y, bw, bh, key, "1", 1);
-    n->hit[n->nhit - 1].r = 14;
-}
 static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int paging) {
     int fy = Hc - NAT_FOOT;
     ui_fill(u, 0, fy, u->W, NAT_FOOT, C_BAR);
     ui_fill(u, 0, fy, u->W, 1, C_BARLINE);
     int fx = 1256;
-    if (paging && v->home && n->max_y > 0) {   /* the home page's buttons: to the top, up a page, down a page, to the end */
-        static const struct { const char *key; int up, kind; } b[4] = { {"scroll_top", 1, ARROW_END}, {"scroll_pgup", 1, ARROW_PAGE}, {"scroll_pgdn", 0, ARROW_PAGE}, {"scroll_end", 0, ARROW_END} };
-        int sy = n->sy < 0 ? 0 : n->sy;
-        fx -= 4 * 72 + 3 * 10;
-        for (int i = 0; i < 4; i++) nat_arrow(u, n, fx + i * 82, fy + 6, 60, b[i].up, b[i].kind, b[i].up ? sy > 0 : sy < n->max_y, b[i].key, C_BARBTN);
-        fx -= 10;
-    }
     if (v->apply) {
         static const char *al[5] = { "", "APPLY", "PREPARING...", "RESTART MPC", "RETRY" };
         fx -= 220;
@@ -258,6 +237,18 @@ static void nat_footer(ui_t *u, native_t *n, const nview_t *v, int Hc, int pagin
     else nat_para(u, 24, fy + 7, sw, FS_MIN, 0, sc, v->status, 2, 29);
 }
 
+/* a scroll button: one arrow a row, two a page, one against a bar the end; dimmed when there is nowhere to go */
+enum { ARROW_ROW, ARROW_PAGE, ARROW_END };
+static void nat_arrow(ui_t *u, native_t *n, int x, int y, int bh, int up, int kind, int live, const char *key) {
+    uint32_t ink = live ? C_INK : C_DIM;
+    int bw = 72, cx = x + bw / 2, th = kind == ARROW_PAGE ? 15 : 20, gh = kind == ARROW_PAGE ? 2 * th + 4 : kind == ARROW_END ? th + 9 : th, gy = y + (bh - gh) / 2;
+    ui_rrect(u, x, y, bw, bh, 14, C_LINE, 0);
+    if (kind == ARROW_END) { ui_fill(u, cx - 19, up ? gy : gy + th + 4, 39, 5, ink); if (up) gy += 9; }
+    for (int k = 0; k <= (kind == ARROW_PAGE); k++, gy += th + 4)
+        for (int r = 0; r < th; r++) { int w = r * 19 / (th - 1); ui_fill(u, cx - w, up ? gy + r : gy + th - 1 - r, 2 * w + 1, 1, ink); }
+    nat_hit(n, x, y, bw, bh, key, "1", 1);
+    n->hit[n->nhit - 1].r = 14;
+}
 static void nat_bar(ui_t *u, const native_t *n, int x, int top, int h, int sy) {   /* where in the page */
     int th = h * h / (h + n->max_y);
     if (th < 40) th = 40;
@@ -275,7 +266,7 @@ static void nat_ends(ui_t *u, native_t *n, int top, int h, int sy) {
     if (bh > 84) bh = 84;
     for (int i = 0; i < 6; i++) {
         if (!rows && b[i].kind == ARROW_ROW) continue;
-        nat_arrow(u, n, 1184, y, bh, b[i].up, b[i].kind, b[i].up ? sy > 0 : sy < n->max_y, b[i].key, C_LINE);
+        nat_arrow(u, n, 1184, y, bh, b[i].up, b[i].kind, b[i].up ? sy > 0 : sy < n->max_y, b[i].key);
         y += bh + gap;
     }
 }
@@ -530,9 +521,9 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                 snprintf(fmt, sizeof fmt, "hx%c_t", (char)('0' + e));
             }
             if (nt <= 0) continue;
-            int tw = 400, th = NAT_TILE_H, gap = 16, ntiles = nt < NV_TILES ? nt : NV_TILES;
+            int tw = 372, th = NAT_TILE_H, gap = 14, ntiles = nt < NV_TILES ? nt : NV_TILES;
             ui_text(u, 24, y, FS_SMALL, 1, C_MUTED, head, 900, 0);
-            if (row == 2) { int b0 = n->nhit; nat_button(u, n, NAT_HOMER - 210, y - 12, 210, 48, "SEE ALL NEW", C_LINE, C_INK, 1, "hn_all", "1", 1); nat_clamp_hits(n, b0, 0, u->W, ctop, ctop + vh); }
+            if (row == 2) { int b0 = n->nhit; nat_button(u, n, NAT_LISTR - 210, y - 12, 210, 48, "SEE ALL NEW", C_LINE, C_INK, 1, "hn_all", "1", 1); nat_clamp_hits(n, b0, 0, u->W, ctop, ctop + vh); }
             y += 42;
             int cy0 = y > ctop ? y : ctop, cy1 = y + th < ctop + vh ? y + th : ctop + vh, shit0 = n->nhit, sel0 = n->nsel;
             n->nsel += ntiles;
@@ -547,33 +538,32 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
             n->max_sx[sec] = ntiles * (tw + gap) - gap - NAT_SHELFW > 0 ? ntiles * (tw + gap) - gap - NAT_SHELFW : 0;
             int sx = n->sx[sec] < 0 ? 0 : n->sx[sec] > n->max_sx[sec] ? n->max_sx[sec] : n->sx[sec];
             if (cy1 > cy0) {
-                ui_clip(u, 12, cy0, NAT_HOMER + 4 - 12, cy1 - cy0);
+                ui_clip(u, 12, cy0, NAT_LISTR + 4 - 12, cy1 - cy0);
                 for (int i = 0; i < ntiles; i++) {
                     int tx = 24 + i * (tw + gap) - sx;
                     char key[24];
-                    if (tx + tw < 12 || tx > NAT_HOMER) continue;
+                    if (tx + tw < 12 || tx > NAT_LISTR) continue;
                     ui_rrect(u, tx, y, tw, th, 10, C_PANEL, 0);
                     ui_rrect(u, tx, y, tw, th, 10, C_EDGE, 2);
-                    nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 12, 192, 96, 1);
-                    /* beside the picture: the title, whose it is under it, then the counts, downloads over likes and works. When it was added or
-                     * updated goes with the tags, on the line across the bottom. */
+                    nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 12, 176, 88, 1);
+                    /* beside the picture: the title and whose it is under it. Under them both: the counts in one row, then when it was added
+                     * or updated with the tags. */
                     char who[100];
                     snprintf(who, sizeof who, "%s", t[i].sub);
                     char *when = strstr(who, "  \xc2\xb7  ");
                     if (when) { *when = 0; when += 6; }
-                    int ty = nat_para(u, tx + 216, y + 8, 176, 30, 1, C_INK, t[i].title, 2, 31);
-                    ui_text(u, tx + 216, ty, FS_MIN, 0, C_INK, who, 176, 0);
-                    if (t[i].badge[0]) { int bw = (int)ui_text_w(u, 1, FS_MIN, t[i].badge, NULL) + 24; ui_rrect(u, tx + 18, y + 70, bw, 32, 16, C_ACCENT, 0); ui_text(u, tx + 18, y + 73, FS_MIN, 1, 0xffffff, t[i].badge, (float)bw, 1); }
-                    nat_signals(u, tx + 216, y + 96, t[i].downloads, 0, 0, 1, 1);
-                    nat_signals(u, tx + 216, y + (t[i].downloads > 0 ? 122 : 96), 0, t[i].likes, t[i].works, 1, 1);
+                    int ty = nat_para(u, tx + 200, y + 8, 164, 30, 1, C_INK, t[i].title, 2, 31);
+                    ui_text(u, tx + 200, ty, FS_MIN, 0, C_INK, who, 164, 0);
+                    if (t[i].badge[0]) { int bw = (int)ui_text_w(u, 1, FS_MIN, t[i].badge, NULL) + 24; ui_rrect(u, tx + 18, y + 62, bw, 32, 16, C_ACCENT, 0); ui_text(u, tx + 18, y + 65, FS_MIN, 1, 0xffffff, t[i].badge, (float)bw, 1); }
+                    nat_signals(u, tx + 14, y + 108, t[i].downloads, t[i].likes, t[i].works, 1, 1);
                     char foot[220];
                     snprintf(foot, sizeof foot, "%s%s%s", when ? when : "", when && t[i].meta[0] ? "  \xc2\xb7  " : "", t[i].meta);
-                    ui_text(u, tx + 14, y + 152, FS_MIN, 0, C_MUTED, foot, 374, 0);
+                    ui_text(u, tx + 14, y + 142, FS_MIN, 0, C_MUTED, foot, 346, 0);
                     snprintf(key, sizeof key, "%.8s%d", fmt, i + 1);
                     nat_hit(n, tx, y, tw, th, key, "1", 1);
                     if (n->sel == sel0 + i + 1) nat_ring(u, tx, y, tw, th);
                 }
-                nat_clamp_hits(n, shit0, 12, NAT_HOMER, cy0, cy1);
+                nat_clamp_hits(n, shit0, 12, NAT_LISTR, cy0, cy1);
                 ui_clip(u, 0, ctop, u->W, vh);
             }
             if (n->max_sx[sec] > 0) {   /* where in the row: a thin bar under it */
@@ -586,7 +576,7 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         }
         ui_noclip(u);
         n->max_y = y + sy - (ctop + vh) > 0 ? y + sy - (ctop + vh) : 0;
-        if (n->max_y > 0) nat_bar(u, n, 1268, ctop, vh, sy);
+        nat_ends(u, n, ctop, vh, sy);
         n->item_h = NAT_RH;
     } else {
         /* what is chosen and the rows are one tall page that scrolls by sy under the top row and above the footer; the filters themselves are in

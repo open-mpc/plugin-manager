@@ -35,18 +35,14 @@ int main(void) {
     for (int i = 0; i < 2; i++) { strcpy(v.picks[i].meta, "polysynth  \xc2\xb7  analog modeling"); v.picks[i].downloads = 23000; v.picks[i].likes = 80; v.picks[i].works = 103; }
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_home.ppm");
-    {   /* home: the page buttons in the status bar, not beside the shelves, and a shelf runs to the right margin */
-        static const char *const key[4] = { "scroll_top", "scroll_pgup", "scroll_pgdn", "scroll_end" };
-        int k = 0, right = 0;
+    {   /* home: three whole tiles, clear of the scroll buttons at the right */
+        int right = 0;
         for (int i = 0; i < n.nhit; i++) {
             const nhit_t *t = &n.hit[i];
             if (!strncmp(t->key, "hn_t", 4) && t->x + t->w > right) right = t->x + t->w;
-            if (strncmp(t->key, "scroll_", 7)) continue;
-            CHECK(k < 4 && !strcmp(t->key, key[k]) && t->y >= 738 - NAT_FOOT && t->y + t->h <= 738 && t->w >= 64 && t->h >= 56, "home button %d: %s at %d,%d", k, t->key, t->x, t->y);
-            k++;
+            if (!strncmp(t->key, "scroll_", 7)) CHECK(t->x == 1184, "home: %s beside the shelves, at %d", t->key, t->x);
         }
-        CHECK(n.max_y == 0 || k == 4, "home: four page buttons (%d)", k);
-        CHECK(right == 1256, "the third tile is whole: ends at %d", right);
+        CHECK(right == 1168, "the third tile is whole: ends at %d", right);
     }
     CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hk_open6", "1") && has(&n, "hn_t3", "1") && has(&n, "hp_t2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1") && has(&n, "flt_open", "1"), "the home's hit areas");
     CHECK(!has(&n, "home_show", NULL) && !has(&n, "sort", NULL), "no SHELVES or sort on the home");
@@ -119,10 +115,10 @@ int main(void) {
         for (int i = 0; i < 8; i++) { snprintf(v.news[i].id, 40, "n%d", i); snprintf(v.news[i].title, 72, "New %d", i); strcpy(v.news[i].sub, "by x"); }
         for (int i = 0; i < 2; i++) { snprintf(v.picks[i].id, 40, "p%d", i); snprintf(v.picks[i].title, 72, "Pick %d", i); strcpy(v.picks[i].sub, "by y"); }
         n.sx[1] = 0; native_draw(&u, &n, &v, 738);
-        CHECK(n.max_sx[1] == 8 * 416 - 16 - NAT_SHELFW && n.max_sx[0] == 0 && n.shelf_y0[0] > 0 && n.shelf_y0[1] > n.shelf_y1[0], "the New shelf swipes (%d), Picks above it does not (%d)", n.max_sx[1], n.max_sx[0]);
+        CHECK(n.max_sx[1] == 8 * 386 - 14 - NAT_SHELFW && n.max_sx[0] == 0 && n.shelf_y0[0] > 0 && n.shelf_y0[1] > n.shelf_y1[0], "the New shelf swipes (%d), Picks above it does not (%d)", n.max_sx[1], n.max_sx[0]);
         int x1 = -1; for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "hn_t1")) x1 = n.hit[i].x;
         CHECK(x1 == 24 && has(&n, "hn_t3", "1") && !has(&n, "hn_t4", NULL), "three tiles show at rest: first at %d", x1);
-        n.sx[1] = 416 * 2; native_draw(&u, &n, &v, 738);
+        n.sx[1] = 386 * 2; native_draw(&u, &n, &v, 738);
         int moved1 = 1; for (int i = 0; i < n.nhit; i++) if (!strcmp(n.hit[i].key, "hn_t1") && n.hit[i].w > 0) moved1 = 0;
         CHECK(moved1 && has(&n, "hn_t3", "1") && has(&n, "hn_t5", "1"), "swiped two tiles: tile 1 gone, tile 3 in front, tile 5 coming in");
         for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].w == 0 || (n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1281), "swiped hit area %s inside the screen", n.hit[i].key);
