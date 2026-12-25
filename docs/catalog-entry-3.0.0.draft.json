@@ -1,5 +1,5 @@
 {
-  "_draft": "Add to mpc-vst-plugins catalog/device_apps.json \"systems\" once the release exists. Remove this key, fill every TODO, and run tools/device_apps_check.py. Assumes ONE zip for both architectures (not built yet). flags_reviewed is for a maintainer to set.",
+  "_draft": "Add to mpc-vst-plugins catalog/device_apps.json \"systems\" once the release exists. Remove this key, fill every TODO, and run tools/device_apps_check.py. flags_reviewed is for a maintainer to set.",
   "id": "plugin-manager",
   "kind": "tool",
   "device": "mpc",
@@ -13,7 +13,7 @@
   "release": "https://github.com/open-mpc/plugin-manager/releases/tag/plugin-manager-app-v3.0.0",
   "screenshot": "TODO: raw URL of docs/app/home.png at the release commit",
   "download": {
-    "url": "TODO",
+    "url": "https://github.com/open-mpc/plugin-manager/releases/download/plugin-manager-app-v3.0.0/Plugin-Manager-Launcher-3.0.0-mpc.zip",
     "sha256": "TODO"
   },
   "install": {

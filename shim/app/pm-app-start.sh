@@ -14,13 +14,15 @@
 #      unit on Gen2, a persistent one on Gen1 and Force: the app wins, one daemon only, as both use port 8790 and the
 #      same work folder) and start this one in its own unit
 D=$(cd "$(dirname "$0")" && pwd)
+# One folder for every MPC and Force: the 64-bit (Gen2) programs and add-in are at its top, the 32-bit (Gen1, Force) ones in armv7/.
+B=$D; [ "${PM_UNAME:-$(uname -m)}" = aarch64 ] || B=$D/armv7
 # "pm-app-start.sh skin": only lay the skin again (the daemon calls it when the theme is switched, and keeps running)
 ONLY_SKIN=''; [ "${1:-}" = skin ] && ONLY_SKIN=1
 ST=${PM_STATE:-/data/mpc-addins/pm-shim}
 R=/run/openmpc-pm-app
 U=openmpc-pm-app
 PLUGIN_UNIT=openmpc-pm-daemon
-BIN="$D/openmpc-pm-daemon"
+BIN="$B/openmpc-pm-daemon"
 log() { echo "pm-app: $*" >&2; }
 [ -x "$BIN" ] || { log "no $BIN"; exit 1; }
 

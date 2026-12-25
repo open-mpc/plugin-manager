@@ -651,8 +651,10 @@ sh /p/src/recover.sh /tmp/thumbs.journal /tmp/thumbs.res | grep -q "thumbnails (
   || { ls -la /tmp/own; echo "FAIL: recover.sh and a cut-off thumbnail step"; exit 1; }
 # the Plugin Manager app (DESIGN 6c phase 4): APPLY also keeps the pack in the app folder, and pm-app-start.sh lays it over the app skin
 A=/data/mpc-addins/pm-shim; AF=/tmp/pm-launcher/plugin-manager   # the shim add-in folder keeps the state; the launcher app folder has the program
+export PM_UNAME=aarch64   # the launcher scripts pick their programs by CPU: this fake app has the Gen2 ones, at its top
 rm -rf "$A" /tmp/pm-launcher /run/openmpc-pm-app; mkdir -p "$A" "$AF" /tmp/appskin; echo "$AF" > "$A/app.dir"
 printf "#!/bin/sh\nexit 0\n" > "$AF/openmpc-pm-daemon"; chmod +x "$AF/openmpc-pm-daemon"; cp /p/shim/app/pm-app-start.sh "$AF/"
+mkdir -p "$AF/armv7"; ln -sf ../openmpc-pm-daemon "$AF/armv7/openmpc-pm-daemon"   # the daemon runs scripts with a clean environment (no PM_UNAME): on this PC they look in armv7/
 rm -rf "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; tar -C /tmp/appskin -cf "$AF/pm-skin.tar" "Plugin Skins"
 thumbs_reset
 /tmp/drive_addins thumbs > /tmp/thumbs-app.out; sh /tmp/openmpc-pm/apply.sh
@@ -707,6 +709,7 @@ sh "$AF/pm-app-start.sh" 2> /tmp/app-l2.out
 # the stub of the shim starts the app from the folder app.dir names, and does nothing when it is gone
 ST=/tmp/stubtest; SA=/tmp/stubapp; rm -rf "$ST" "$SA"; mkdir -p "$ST" "$SA"; cp /p/shim/addin/pm-shim-start.sh "$ST/"
 printf "#!/bin/sh\necho started > /tmp/stub.out\n" > "$SA/pm-app-start.sh"; rm -f /tmp/stub.out
+unset PM_UNAME
 sh "$ST/pm-shim-start.sh"; [ ! -e /tmp/stub.out ] || { echo "FAIL: the stub started an app that was never run"; exit 1; }
 echo "$SA" > "$ST/app.dir"; sh "$ST/pm-shim-start.sh"; [ "$(cat /tmp/stub.out)" = started ] || { echo "FAIL: the stub did not start the app"; exit 1; }
 rm -f /tmp/stub.out; echo /tmp/no-such-app > "$ST/app.dir"; sh "$ST/pm-shim-start.sh" && [ ! -e /tmp/stub.out ] || { echo "FAIL: the stub with the app gone"; exit 1; }

@@ -6,11 +6,13 @@
 #                       unit openmpc-pm-swap only keeps <dir>/open fresh and the shim shows the page over MPC's screen
 #   pm-screen.sh swap   keep <dir>/open fresh, once a second, until the file is gone (EXIT on the page removes it); then remove it for good
 #   pm-screen.sh run    stop MPC and draw the Manager until EXIT. First run (the display add-in is not in MPC's preload, addin/install.sh is
-#                       here, and the user has not said NOT NOW since the boot): first a card asks to install it; on OK it runs
+#                       in this MPC's part of the folder, and the user has not said NOT NOW since the boot): first a card asks to install it; on OK it runs
 #                       addin/install.sh -y -n, on a Gen2 also the Addin Restore patch if not installed (else the add-in is lost at the next
 #                       reboot), and ends, so MPC starts again with the add-in. NOT NOW goes on to the page as before
 #   pm-screen.sh back   start MPC again. systemd runs it whenever "run" ends, also when it crashed or was killed
 D=$(cd "$(dirname "$0")" && pwd)
+# One folder for every MPC and Force: the 64-bit (Gen2) programs and add-in are at its top, the 32-bit (Gen1, Force) ones in armv7/.
+B=$D; [ "${PM_UNAME:-$(uname -m)}" = aarch64 ] || B=$D/armv7
 U=openmpc-pm-screen
 US=openmpc-pm-swap
 P=${PM_PAGE_DIR:-/run/openmpc-page}   # the daemon's page folder: frame.png, input.sock; and the shim's swap and open
@@ -29,7 +31,7 @@ shim_ready() {
 
 # First run: is the add-in (openmpc-pm-shim.so) in the preload of acvs? Its installer comes with the app folder (addin/install.sh).
 preloaded() { systemctl show -p Environment --value acvs 2>/dev/null | grep -q '/openmpc-pm-shim\.so'; }
-first_run() { [ -f "$D/addin/install.sh" ] && [ ! -e "$P/declined" ] && ! preloaded; }
+first_run() { [ -f "$B/addin/install.sh" ] && [ ! -e "$P/declined" ] && ! preloaded; }
 # The Addin Restore patch (Gen2): the script is in this folder, pinned by addin-restore.sha256 (written when the app was packaged from the
 # entry in patches.json). Installed only if its status says it is not, and only if the file is the pinned one.
 restore_gen2() {
@@ -48,7 +50,7 @@ restore_gen2() {
 first_run_install() {
     ST=${PM_STATE:-/data/mpc-addins/pm-shim}   # the add-in folder keeps app.dir, where the shim's stub finds this app after the restart
     mkdir -p "$ST" && echo "$D" > "$ST/app.dir" || return 1
-    sh "$D/addin/install.sh" -y -n >/dev/null 2>&1 || { log "the display add-in did not install"; return 1; }
+    sh "$B/addin/install.sh" -y -n >/dev/null 2>&1 || { log "the display add-in did not install"; return 1; }
     restore_gen2 || log "the add-in is installed, but will not survive a reboot: Install Addin Restore in the Plugin Manager (PATCHES)"
     return 0
 }
@@ -63,13 +65,13 @@ run)
     sync
     systemctl stop acvs
     if first_run; then
-        "$D/openmpc-pm-splash" --ask "Install the display add-in?" "- With the add-in|Manager opens over MPC without stopping it. An OS mod.|- Without it|MPC stops and restarts to open the Manager. No mods.|~ OK installs it and restarts MPC once."
+        "$B/openmpc-pm-splash" --ask "Install the display add-in?" "- With the add-in|Manager opens over MPC without stopping it. An OS mod.|- Without it|MPC stops and restarts to open the Manager. No mods.|~ OK installs it and restarts MPC once."
         case $? in
         0) first_run_install && exit 0 ;;   # ends: MPC starts again (ExecStopPost) with the add-in loaded
         1) : > "$P/declined" ;;
         esac
     fi
-    exec "$D/openmpc-pm-splash" --page
+    exec "$B/openmpc-pm-splash" --page
     ;;
 back)
     if applying; then log "an APPLY is at work: it starts MPC when it is done"; exit 0; fi

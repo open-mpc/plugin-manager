@@ -1,5 +1,5 @@
 # The Plugin Manager app (a launcher app for MPC OS 3.11 and later: one folder for <drive>/Launchers/, with the display shim add-in inside; shim/package_launcher.sh) as a DRAFT release
-# (plugin-manager-app-v<version>) for a person to check on a device and publish. Gen2 (aarch64) and Gen1 (armv7: MPC and Force) zips; the Gen1 build
+# (plugin-manager-app-v<version>) for a person to check on a device and publish. One zip for Gen2 (aarch64) and Gen1 (armv7: MPC and Force); the Gen1 part
 # is tested offline and on the real binaries under emulation, not on hardware (shim/README.md).
 # Start with dry_run: the zip comes as a run artifact. The tools come from open-mpc/mpc-vst-plugins at TOOLS_REF.
 name: Plugin Manager app
@@ -61,23 +61,26 @@ jobs:
         run: |
           vst/build_daemon.sh armv7
           vst/build_splash.sh armv7
-      - name: Package the launcher app (shim tests under qemu, then release_addin.py for its add-in part), Gen2 then Gen1
-        run: |
-          shim/package_launcher.sh "$PWD/dist" aarch64
-          shim/package_launcher.sh "$PWD/dist" armv7
+      - name: Package the launcher app (shim tests under qemu, then release_addin.py for each add-in part)
+        run: shim/package_launcher.sh "$PWD/dist"
       - name: Check the launcher folder (launcher.json names a file that is there; the add-in part is complete)
         run: |
           set -e
-          for z in dist/*.zip; do
-            rm -rf chk; mkdir chk; unzip -q "$z" -d chk
-            test "$(ls chk)" = plugin-manager
-            python3 -I - <<'PY'
+          z=$(ls dist/*.zip)   # one zip, for every MPC and Force
+          rm -rf chk; mkdir chk; unzip -q "$z" -d chk
+          test "$(ls chk)" = plugin-manager
+          python3 -I - <<'PY'
           import json
           j = json.load(open("chk/plugin-manager/launcher.json"))
           assert j["name"] and j["file32"] == j["file64"] == "pm-screen.sh"
+          # what is built per CPU is what it says: ELF e_machine 183 is aarch64, 40 is 32-bit ARM
+          for part, machine in (("", 183), ("armv7/", 40)):
+              for f in ("openmpc-pm-daemon", "openmpc-pm-splash", "addin/openmpc-pm-shim.so"):
+                  with open("chk/plugin-manager/" + part + f, "rb") as e:
+                      h = e.read(20)
+                  assert h[:4] == b"\x7fELF" and int.from_bytes(h[18:20], "little") == machine, part + f
           PY
-            for f in pm-screen.sh pm-app-start.sh openmpc-pm-daemon openmpc-pm-splash pm-skin.tar button.png addin/install.sh addin/addin-lib.sh addin/openmpc-pm-shim.so addin/pm-shim-start.sh; do test -f "chk/plugin-manager/$f" || { echo "missing $f in $z"; exit 1; }; done
-          done
+          for f in pm-screen.sh pm-app-start.sh pm-self-update.sh pm-skin.tar button.png addin-restore-patch.sh addin/install.sh addin/addin-lib.sh addin/pm-shim-start.sh armv7/addin/install.sh armv7/addin/addin-lib.sh armv7/addin/pm-shim-start.sh; do test -f "chk/plugin-manager/$f" || { echo "missing $f in $z"; exit 1; }; done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.TAG }}
@@ -91,7 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<NOTES
-          The Open MPC Plugin Manager as a launcher app, for MPC OS 3.11 and later: one folder, \`plugin-manager/\`, for \`Launchers/\` on the internal drive (or any drive). The Plugin Manager's Apps shelf puts it there; by hand, copy the folder in. Two zips: aarch64 for Gen2 (MPC Live III, X, Key 61 and 37 Gen 2) and armv7 for Gen1 MPC and the Force.
+          The Open MPC Plugin Manager as a launcher app, for MPC OS 3.11 and later: one folder, \`plugin-manager/\`, for \`Launchers/\` on the internal drive (or any drive). The Plugin Manager's Apps shelf puts it there; by hand, copy the folder in. One zip for every MPC on 3.11 and the Force.
 
           The first time its tile is run it asks to install a small display add-in (one MPC restart); from then on it opens over MPC's own screen and EXIT brings MPC back. Without it, or if it cannot be used on your MPC build, it stops MPC while it is open, so save your project first. Not supported by Akai: the display add-in is outside the SDK and may stop working with an MPC update; the full-screen mode always works. If the 2.x Plugin Manager app is installed, uninstall it first.
 

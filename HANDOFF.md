@@ -20,10 +20,11 @@ CLOSED tag no longer repeat "Closed source"; README screens redrawn from the cur
 **Gen1 emulator since:** three passes in a row on the fixed code, with a longer ssh connect timeout and logged retries in mpc-compat-tests
 (branch `app3-scenarios`). Gen2 emulator not rerun on the fixed code.
 
-**Before 3.0.0:** a catalog entry (`device_apps.json`, `kind: "tool"`) allows one download, and the app is two zips. Either one zip that holds both
-architectures (works with today's catalog and installed betas), or a per-architecture download in the schema (an installed beta would ignore it and take
-the wrong zip on one architecture). It also needs a device report for the final zip: first run, normal use, uninstall. Release notes are drafted in
-`docs/RELEASE_NOTES_3.0.0.md`.
+**One zip (after beta.2):** the catalog pins one download per app, so the app is now one zip: Gen2 files at the top of `plugin-manager/`, Gen1 and Force
+ones in `armv7/`, picked by `uname -m` in the launcher scripts.
+
+**Before 3.0.0:** the catalog entry (`docs/catalog-entry-3.0.0.draft.json`; it needs the zip's sha256 and a device report for that zip: first run,
+normal use, uninstall), the site pages (mpc-vst-plugins branch `site/pm-3-release`, local), release notes (`docs/RELEASE_NOTES_3.0.0.md`).
 
 ## 2026-12-24: 3.0.0-beta.1 is out for testers; what remains (this section replaces the older "Next" and "Open" lists)
 **State:** `feature/manage-tab` pushed (`7c885f9`), PR #112 still a draft, CI passing. Pre-release `plugin-manager-app-v3.0.0-beta.1` (both zips; install steps in its

@@ -6,10 +6,12 @@
 #   2. the daemon still running is the old one, its file gone: the new one is started, from a unit of its own so that stopping the old
 #      daemon's unit does not stop this.
 D=$(cd "$(dirname "$0")" && pwd)
+# One folder for every MPC and Force: the 64-bit (Gen2) programs and add-in are at its top, the 32-bit (Gen1, Force) ones in armv7/.
+B=$D; [ "${PM_UNAME:-$(uname -m)}" = aarch64 ] || B=$D/armv7
 ST=${PM_STATE:-/data/mpc-addins/pm-shim}
 if [ -f "$ST/openmpc-pm-shim.so" ]; then   # installed: else there is nothing to keep up to date
     for f in openmpc-pm-shim.so pm-shim-start.sh pm-app-remove.sh addin.manifest icon.png; do
-        A="$ST/$f"; N="$D/addin/$f"
+        A="$ST/$f"; N="$B/addin/$f"
         [ -f "$N" ] && ! cmp -s "$N" "$A" || continue
         case "$f" in *.so|*.sh) m=755 ;; *) m=644 ;; esac
         cp "$N" "$A.new" && chmod $m "$A.new" && mv "$A.new" "$A" && [ "$f" = openmpc-pm-shim.so ] && echo addin

@@ -4,7 +4,7 @@
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-mkdir -p "$W/app/addin" "$W/bin" "$W/page" "$W/shimstate"; export PM_STATE="$W/shimstate"
+mkdir -p "$W/app/addin" "$W/app/armv7/addin" "$W/bin" "$W/page" "$W/shimstate"; export PM_STATE="$W/shimstate"
 cp "$here/shim/app/pm-screen.sh" "$W/app/"
 printf '#!/bin/sh\nexit 0\n' > "$W/app/pm-app-start.sh"
 cat > "$W/app/openmpc-pm-splash" <<'EOF'
@@ -19,6 +19,9 @@ echo "install.sh $*" >> "$W/calls"
 [ -f "$W/installfails" ] && exit 1
 exit 0
 EOF
+sed 's/"splash \$1"/"splash32 $1"/' "$W/app/openmpc-pm-splash" > "$W/app/armv7/openmpc-pm-splash"   # the 32-bit part says so in the log
+sed 's/install.sh \$\*/install32.sh $*/' "$W/app/addin/install.sh" > "$W/app/armv7/addin/install.sh"
+chmod +x "$W/app/armv7/openmpc-pm-splash"
 cat > "$W/app/addin-restore-patch.sh" <<'EOF'
 #!/bin/sh
 echo "restore $*" >> "$W/calls"
@@ -56,7 +59,7 @@ check "unpinned patch script: not run" '! grep -q "^restore" "$W/calls" && grep 
 sha256sum "$W/app/addin-restore-patch.sh" | cut -d' ' -f1 > "$W/app/addin-restore.sha256"
 # 5. a Gen1 / Force (armv7): no patch step
 PM_UNAME=armv7l run
-check "armv7: no addin restore" '! grep -q "^restore" "$W/calls" && grep -q "^install.sh -y -n" "$W/calls"'
+check "armv7: no addin restore, the 32-bit add-in and splash" '! grep -q "^restore" "$W/calls" && grep -q "^install32.sh -y -n" "$W/calls" && ! grep -q "^install.sh" "$W/calls" && grep -q "splash32 --ask" "$W/calls"'
 # 6. the installer fails: no restart-by-exit, the page is shown instead
 touch "$W/installfails"; run
 check "install failed: the page" 'grep -q "splash --page" "$W/calls" && ! grep -q "^restore" "$W/calls"'

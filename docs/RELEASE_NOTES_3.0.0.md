@@ -13,9 +13,7 @@ plugin on a track. On MPC OS 3.10.1, stay on 2.6.1.
 - **A much smaller download**, with thumbnails fetched as you browse.
 - **A web page** on your network to manage plugins from a phone or computer.
 
-## Which zip
-- **aarch64**: MPC Live III, XL, One G2 and Key 37 G2 (Gen 2)
-- **armv7**: first-generation MPC (Live, Live II, X, Key 61, and the first One and Key 37) and Force
+**One zip** for every MPC on MPC OS 3.11 and the Force: `Plugin-Manager-Launcher-3.0.0-mpc.zip`.
 
 ## Install
 1. If you have the 2.x Plugin Manager **app** add-in, remove it first (in the 2.x Manager, under Addins).

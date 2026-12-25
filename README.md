@@ -17,7 +17,8 @@ You need a computer once, to copy the Manager onto a drive.
 ## Install 3.0
 
 1. If you have the 2.x Plugin Manager app add-in, remove it first (in 2.x, under Addins).
-2. Download the zip for your MPC from the release. Unzip it and you get one folder, `plugin-manager`.
+2. Download the zip from the release. Unzip it and you get one folder, `plugin-manager`. 3.0.0-beta.2 comes as two zips, by CPU; builds after it
+   are one zip for every MPC and the Force.
 
    | Zip | For |
    |---|---|
