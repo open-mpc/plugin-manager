@@ -29,6 +29,10 @@ Its start script (`shim/addin/pm-shim-start.sh`) unpacks the app into `Launchers
 Addin Restore on a Gen2; its `install.sh` refuses MPC OS older than 3.11. 3.0 leaves the `pm-shim` catalog entry out of its own lists.
 Catalog draft: `docs/catalog-entry-pm-shim.draft.json`.
 
+**Device test, 2026-12-26 (Live III, 3.11.0.12), local builds of this code:** the add-in route (install as 2.x calls it, the app unpacked, Addin
+Restore, a plugin installed and removed, still there after a reboot), uninstall, then the single zip copied into Launchers with the first run. Gen1
+and Force: emulator only (the Force is on 3.10.1; its add-in refusal was checked on a PC). A CI release zip is a new build: check it opens on a device.
+
 **Before 3.0.0:** the catalog entry (`docs/catalog-entry-3.0.0.draft.json`; it needs the zip's sha256 and a device report for that zip: first run,
 normal use, uninstall), the site pages (mpc-vst-plugins branch `site/pm-3-release`, local), release notes (`docs/RELEASE_NOTES_3.0.0.md`).
 
