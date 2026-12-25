@@ -31,4 +31,7 @@ new; mkdir -p "$F"; echo mine > "$F/notes.txt"; run   # a folder of that name th
 
 new; rmdir "$W/nvme/MPC Documents"; run
 [ -f "$W/addin/pm-app-folder.tar.gz" ] && [ ! -e "$F" ] || fail "no content drive: kept for the next start"
+
+new; mkdir -p "$F"; printf '# ST=/data/mpc-addins/pm-shim\n' > "$F/pm-app-start.sh"; echo "$F" > "$W/addin/app.dir"; run   # the 3.0 beta's app is replaced
+[ -f "$F/launcher.json" ] && ! grep -q pm-shim "$F/pm-app-start.sh" && [ ! -e "$W/addin/pm-app-folder.tar.gz" ] && grep -q "screen restore" "$W/calls" || fail "the beta's app is replaced"
 echo "bundle_start_test OK"

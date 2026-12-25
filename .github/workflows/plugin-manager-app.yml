@@ -68,7 +68,7 @@ jobs:
           set -e
           z=$(ls dist/Plugin-Manager-Launcher-*.zip)   # one app zip, for every MPC and Force; the add-in zips for the 2.x Manager beside it
           for a in armv7 aarch64; do
-            b=$(ls dist/Plugin-Manager-3-*-mpc-$a.zip)
+            b=$(ls dist/Plugin-Manager-App-*-mpc-$a.zip)
             unzip -l "$b" | grep -q "/pm-app-folder.tar.gz" || { echo "missing the app in $b"; exit 1; }
             python3 "$MPC_VST/tools/catalog_check.py" "$b" --catalog || exit 1
           done

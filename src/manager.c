@@ -106,6 +106,7 @@ typedef struct {
 #define ROWS_MAX 9
 #ifndef ADDINS_DIR
 #define ADDINS_DIR "/data/mpc-addins"   /* one folder per addin id, as mpc-vst-plugins' addin installer lays them out */
+#define APP_DIR "/data/mpc-addins/pm-app"   /* the shim add-in's folder: what the app keeps (theme, thumbs) and app.dir, the app's own folder in Launchers/ */
 #endif
 #ifndef FS_ANY
 #define FS_ANY 0   /* tests: accept the container's overlay filesystem as internal storage */
@@ -849,7 +850,8 @@ static const char *top_member(const char *k, const char *v, void *ud) {
         if (!p) { FREE_NOTES(); return NULL; }
         whats_new(&x);
         x.notes = x.about = x.vnotes = x.vabout = NULL;
-        if (!strcmp(x.id, "pm-shim")) {}   /* "Plugin Manager 3", the add-in that brings this app to the 2.x Manager: part of this app, never a row (removing it would break the app) */
+        if (!strcmp(x.id, "pm-app") && access(APP_DIR "/modeslot.so", F_OK)) {}   /* "Plugin Manager 3", this app's own add-in: never a row (removing it would break the app). The 2.x
+                                                             * add-in of that id is listed while installed, so that it can be updated to this one or removed */
         else if (x.id[0] && l->n < MAXPKG) l->pkg[l->n++] = x;
         else if (x.id[0]) logf_("catalog: more than %d plugins, %s left out", MAXPKG, x.id);
         p = ws(p);
@@ -2178,7 +2180,6 @@ static int bg_stale(const mgr_t *m) {
 
 /* The Plugin Manager app (an addin: the mode slot plus this daemon, shim/app) runs the background server itself, in the
  * same unit; while it is installed this plugin leaves the server alone: one daemon only (port 8790, one work folder). */
-#define APP_DIR "/data/mpc-addins/pm-shim"   /* the shim add-in's folder: what the app keeps (theme, thumbs) and app.dir, the app's own folder in Launchers/ */
 static int app_installed(void) {   /* the launcher app has run (its start script wrote app.dir) and its daemon is still there */
     char d[320], p[400];
     FILE *f = fopen(APP_DIR "/app.dir", "r");
@@ -4092,10 +4093,36 @@ static void tool_root(const mgr_t *m, int ctl, char *out, size_t n) {
     snprintf(out, n, "%s/%s/Devices", r, is_dir(d) ? "Force Documents" : "MPC Documents");
 }
 static const char *dirname_of(char *f) { char *sl = strrchr(f, '/'); if (sl) *sl = 0; return f; }
+/* The folder this app runs from (app.dir, written by pm-app-start.sh): it can be on any drive, not only where apps are installed to. */
+static int own_dir(char *out, size_t n) {
+    FILE *f = fopen(APP_DIR "/app.dir", "r");
+    out[0] = 0;
+    if (f) { if (!fgets(out, (int)n, f)) out[0] = 0; fclose(f); }
+    out[strcspn(out, "\r\n")] = 0;
+    return out[0] != 0;
+}
+static int is_own_folder(const char *folder) {   /* is that launcher folder the one this app runs from? */
+    char own[600];
+    if (!own_dir(own, sizeof own)) return 0;
+    const char *sl = strrchr(own, '/');
+    return sl && !strcmp(sl + 1, folder);
+}
+/* Where that folder is, or is to be: this app's own where it runs from, everything else where apps (or controller scripts) are installed. */
+static void folder_root(const mgr_t *m, int ctl, const char *folder, char *out, size_t n) {
+    char own[600], f[700];
+    if (!ctl && getenv("PM_APP_SERVER") && is_own_folder(folder) && own_dir(own, sizeof own)) {
+        snprintf(f, sizeof f, "%s/launcher.json", own);
+        if (!access(f, R_OK)) { *strrchr(own, '/') = 0; snprintf(out, n, "%s", own); return; }
+    }
+    tool_root(m, ctl, out, n);
+}
 static int tool_ver(const mgr_t *m, int ctl, int a, char *out, size_t n) {   /* the installed version ("?" for a folder put there by hand), or 0 */
     char root[300], f[420];
     const app_t *p = ctl ? &m->ctl[a] : &m->app[a];
-    tool_root(m, ctl, root, sizeof root);
+    folder_root(m, ctl, p->folder, root, sizeof root);
+    snprintf(f, sizeof f, "%s/%s/launcher.json", root, p->folder);
+    /* this app's own folder: what runs is the version, however it got there (a copy by hand has no marker, and was never offered an update) */
+    if (!ctl && getenv("PM_APP_SERVER") && is_own_folder(p->folder) && !access(f, R_OK)) { snprintf(out, n, "%s", PM_VERSION); return 1; }
     snprintf(f, sizeof f, "%s/%s/.pm-installed", root, p->folder);
     FILE *fp = fopen(f, "r");
     if (fp) {
@@ -4216,15 +4243,6 @@ static int tools_installed(const mgr_t *m, int ctl, int updates_only) {
     return n;
 }
 
-static int is_own_folder(mgr_t *m, const char *folder) {   /* is that launcher folder the one this app runs from? */
-    char own[300] = "", root[300], now[700];
-    FILE *f = fopen(APP_DIR "/app.dir", "r");
-    if (f) { if (!fgets(own, sizeof own, f)) own[0] = 0; fclose(f); }
-    own[strcspn(own, "\r\n")] = 0;
-    tool_root(m, 0, root, sizeof root);
-    snprintf(now, sizeof now, "%s/%s", root, folder);
-    return !strcmp(own, now);
-}
 /* A tap on an app's or a controller's button (its row, or its page): "act" installs or updates (and on an installed one removes), "remove"
  * removes it, update waiting or not. A removal asks for a second tap. mu held. */
 static void tool_tap(mgr_t *m, int ref, const char *f) {
@@ -4248,10 +4266,10 @@ static void do_tool(mgr_t *m) {
     pthread_mutex_unlock(&m->mu);
     if (!t.tool || !t.folder[0]) return;
     char root[300], cmd[2000];
-    tool_root(m, ctl, root, sizeof root);
+    folder_root(m, ctl, t.folder, root, sizeof root);
     snprintf(cmd, sizeof cmd, "mkdir -p '%s'", root);
     if (!safe(root) || sh(cmd) || !is_dir(root)) { say(m, ERR, "%s: there is no drive to put it on (%s)", t.title, root); return; }
-    if (op == 2 && !ctl && getenv("PM_APP_SERVER") && is_own_folder(m, t.folder)) {
+    if (op == 2 && !ctl && getenv("PM_APP_SERVER") && is_own_folder(t.folder)) {
         /* the Manager removing itself: its uninstall.sh stops this daemon's unit, which would kill the removal half way. Both run in a unit of
          * their own instead, a moment from now, so that this message is seen */
         char now[700];
@@ -4318,7 +4336,7 @@ static void do_tool(mgr_t *m) {
              root, t.folder, t.folder, t.folder, t.folder, nd, t.folder, t.folder, t.folder, t.folder, t.folder, t.folder, nd);
     if (sh(cmd)) { say(m, ERR, "%s: could not be put in place; the old one is as it was", t.title); return; }
     if (!stage_cached) unlink(zip);
-    if (!ctl && getenv("PM_APP_SERVER") && is_own_folder(m, t.folder)) {   /* the Manager put a new version of itself in place: the new folder's script finishes it */
+    if (!ctl && getenv("PM_APP_SERVER") && is_own_folder(t.folder)) {   /* the Manager put a new version of itself in place: the new folder's script finishes it */
         char now[700];
         snprintf(now, sizeof now, "%s/%s", root, t.folder);
         if (safe(now)) {
@@ -4336,7 +4354,7 @@ static void update_tools(mgr_t *m) {
     for (int ctl = 1; ctl >= 0; ctl--)
         for (int a = 0; a < APP_MAX; a++) {
             pthread_mutex_lock(&m->mu);
-            int go = a < (ctl ? m->nctl : m->napp) && tool_state(m, a | ctl << 8) == S_UPDATE && !(!ctl && is_own_folder(m, m->app[a].folder));
+            int go = a < (ctl ? m->nctl : m->napp) && tool_state(m, a | ctl << 8) == S_UPDATE && !(!ctl && is_own_folder(m->app[a].folder));
             if (go) { m->tool_a = a; m->tool_ctl = ctl; m->tool_op = 1; }
             pthread_mutex_unlock(&m->mu);
             if (go) do_tool(m);

@@ -2,7 +2,7 @@
 # Plugin Manager app (a launcher app, MPC OS 3.11 and later): start the Manager's daemon, which draws the page (shown by the display
 # swap shim or by the full-screen mode) and serves the web page on port 8790. It lives in the app's folder, <drive>/Launchers/<id>/, and
 # is run from there by the shim's stub (pm-shim-start.sh in the add-in folder, each time MPC starts) and by the tile (pm-screen.sh).
-# What the app keeps (theme, thumbnails, app.dir) is in the add-in folder, $PM_STATE (default /data/mpc-addins/pm-shim), not in the app's
+# What the app keeps (theme, thumbnails, app.dir) is in the add-in folder, $PM_STATE (default /data/mpc-addins/pm-app), not in the app's
 # folder, so an update that replaces the folder loses nothing. Steps:
 #   0. write the app's folder to $PM_STATE/app.dir: the stub and the Manager's engine find the app by it
 #   1. unpack the skin (pm-skin.tar) into /run/openmpc-pm-app, once per boot or when the app was updated, and lay the
@@ -18,7 +18,7 @@ D=$(cd "$(dirname "$0")" && pwd)
 B=$D; [ "${PM_UNAME:-$(uname -m)}" = aarch64 ] || B=$D/armv7
 # "pm-app-start.sh skin": only lay the skin again (the daemon calls it when the theme is switched, and keeps running)
 ONLY_SKIN=''; [ "${1:-}" = skin ] && ONLY_SKIN=1
-ST=${PM_STATE:-/data/mpc-addins/pm-shim}
+ST=${PM_STATE:-/data/mpc-addins/pm-app}
 R=/run/openmpc-pm-app
 U=openmpc-pm-app
 PLUGIN_UNIT=openmpc-pm-daemon

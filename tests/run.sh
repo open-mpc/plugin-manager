@@ -31,6 +31,7 @@ gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/dispswap_test.c -lpthread -ldl -
 sh tests/self_update_test.sh   # pm-self-update.sh: after the app updates itself, the add-in and the new daemon
 sh tests/swap_script_test.sh   # pm-screen.sh: the swap or the full-screen mode, and the heartbeat
 sh tests/bundle_start_test.sh   # pm-shim-start.sh: the app packed in the "Plugin Manager 3" add-in (for the 2.x Manager)
+sh tests/replace_old_test.sh   # the new add-in installer takes out the 2.x add-in of the same id, and the add-in of the 3.0 beta
 sh tests/first_run_script_test.sh   # pm-screen.sh: the first-run card, the add-in installer, Addin Restore on a Gen2, NOT NOW
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/tiles_test.c -o /tmp/tiles_test; /tmp/tiles_test   # the thumbnail tiles: index reader, tile check, cache (src/tiles.h)
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/wheel_test.c -o /tmp/wheel_test; /tmp/wheel_test   # the data wheel taken out of the control surface MIDI (src/pmwheel.h)
@@ -651,7 +652,7 @@ printf "pid\t99999\nbegin\tthumbs\t/tmp/own\tPlugin Skins.dark\n" > /tmp/thumbs.
 sh /p/src/recover.sh /tmp/thumbs.journal /tmp/thumbs.res | grep -q "thumbnails (Plugin Skins.dark): the skin was put back" && [ -f "/tmp/own/Plugin Skins.dark/.theme" ] && [ ! -e /tmp/own/.thumbs.old ] && [ ! -e /tmp/own/.thumbs.new ] \
   || { ls -la /tmp/own; echo "FAIL: recover.sh and a cut-off thumbnail step"; exit 1; }
 # the Plugin Manager app (DESIGN 6c phase 4): APPLY also keeps the pack in the app folder, and pm-app-start.sh lays it over the app skin
-A=/data/mpc-addins/pm-shim; AF=/tmp/pm-launcher/plugin-manager   # the shim add-in folder keeps the state; the launcher app folder has the program
+A=/data/mpc-addins/pm-app; AF=/tmp/pm-launcher/plugin-manager   # the shim add-in folder keeps the state; the launcher app folder has the program
 export PM_UNAME=aarch64   # the launcher scripts pick their programs by CPU: this fake app has the Gen2 ones, at its top
 rm -rf "$A" /tmp/pm-launcher /run/openmpc-pm-app; mkdir -p "$A" "$AF" /tmp/appskin; echo "$AF" > "$A/app.dir"
 printf "#!/bin/sh\nexit 0\n" > "$AF/openmpc-pm-daemon"; chmod +x "$AF/openmpc-pm-daemon"; cp /p/shim/app/pm-app-start.sh "$AF/"

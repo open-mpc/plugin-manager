@@ -49,7 +49,7 @@ restore_gen2() {
     esac
 }
 first_run_install() {
-    ST=${PM_STATE:-/data/mpc-addins/pm-shim}   # the add-in folder keeps app.dir, where the shim's stub finds this app after the restart
+    ST=${PM_STATE:-/data/mpc-addins/pm-app}   # the add-in folder keeps app.dir, where the shim's stub finds this app after the restart
     mkdir -p "$ST" && echo "$D" > "$ST/app.dir" || return 1
     sh "$B/addin/install.sh" -y -n >/dev/null 2>&1 || { log "the display add-in did not install"; return 1; }
     restore_gen2 || log "the add-in is installed, but will not survive a reboot: Install Addin Restore in the Plugin Manager (PATCHES)"

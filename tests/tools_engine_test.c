@@ -165,15 +165,23 @@ int main(void) {
     if (!exists("/usr/bin/systemd-run")) {
         tap(1);
         CHECK(exists(L "/tool-good/launcher.json"), "installed again");
-        system("mkdir -p /data/mpc-addins/pm-shim && echo " L "/tool-good > /data/mpc-addins/pm-shim/app.dir && rm -f /tmp/pm-tool-uninstall-ran && "
+        system("mkdir -p /data/mpc-addins/pm-app && echo " L "/tool-good > /data/mpc-addins/pm-app/app.dir && rm -f /tmp/pm-tool-uninstall-ran && "
                "printf '#!/bin/sh\\nshift 2\\necho \"$@\" > /tmp/pm-handed-off\\nexec \"$@\"\\n' > /usr/bin/systemd-run && chmod +x /usr/bin/systemd-run");
         setenv("PM_APP_SERVER", "1", 1);
+        /* its own folder is the version that runs, with or without a marker (a copy by hand was never offered an update), and on any drive */
+        int me = -1; char v[48];
+        for (int a = 0; a < M->napp; a++) if (!strcmp(M->app[a].folder, "tool-good")) me = a;
+        system("rm -f " L "/tool-good/.pm-installed");
+        CHECK(me >= 0 && tool_ver(M, 0, me, v, sizeof v) && !strcmp(v, PM_VERSION), "its own version without a marker (%d %s)", me, me >= 0 ? v : "");
+        system("mkdir -p /tmp/pm-card && cp -a " L "/tool-good /tmp/pm-card/ && echo /tmp/pm-card/tool-good > /data/mpc-addins/pm-app/app.dir");
+        CHECK(me >= 0 && tool_ver(M, 0, me, v, sizeof v) && !strcmp(v, PM_VERSION), "its own folder on another drive (%s)", me >= 0 ? v : "");
+        system("rm -rf /tmp/pm-card && echo " L "/tool-good > /data/mpc-addins/pm-app/app.dir");
         tap(1);
         tap(1);
         for (int i = 0; i < 80 && exists(L "/tool-good"); i++) usleep(100000);
         CHECK(exists("/tmp/pm-handed-off"), "handed to systemd-run");
         CHECK(!exists(L "/tool-good") && exists("/tmp/pm-tool-uninstall-ran"), "its uninstall.sh ran and the folder is gone");
-        system("rm -f /usr/bin/systemd-run /tmp/pm-handed-off /data/mpc-addins/pm-shim/app.dir");
+        system("rm -f /usr/bin/systemd-run /tmp/pm-handed-off /data/mpc-addins/pm-app/app.dir");
     }
     mgr_destroy(M);
     system("rm -rf " L " " C " /tmp/pm-addins-test /tmp/pm-tool-uninstall-ran");

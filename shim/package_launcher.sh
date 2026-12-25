@@ -38,6 +38,7 @@ part() {
         --requires "The Plugin Manager launcher app (it installs this itself on its first run)." -o "$AD.zip.d" >/dev/null
     python3 -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$AD".zip.d/*.zip "$AD.unz"
     cp -a "$AD".unz/*/. "$1/addin/"
+    python3 -I patch_installer.py "$1/addin"
     cp "$2" "$1/openmpc-pm-daemon"
     cp "$3" "$1/openmpc-pm-splash"
 }
@@ -65,38 +66,30 @@ echo "$RSHA" > "$APP/addin-restore.sha256"
 mkdir -p "$OUT"
 # "Plugin Manager 3", the add-in that brings the app to the 2.x Manager (which lists add-ins but cannot install a launcher app): the same display
 # add-in, with the whole app folder packed beside it (addin/pm-shim-start.sh unpacks it at MPC's next start). One zip per CPU, as add-ins are.
-# Its install.sh refuses MPC OS older than 3.11 (launcher apps do not exist there, and the 2.x Manager cannot tell from the catalog).
+# Its install.sh refuses MPC OS older than 3.11 (launcher apps do not exist there, and the 2.x Manager cannot tell from the catalog) and replaces
+# the 2.x Plugin Manager App add-in, whose catalog id it takes (so that the 2.x Manager offers it there as an update): the zips keep that
+# add-in's names, which its catalog entry asks for.
 tar -C "$STAGE/app" -czf "$STAGE/pm-app-folder.tar.gz" plugin-manager
-rm -f "$OUT"/Plugin-Manager-3-*-mpc-*.zip
+rm -f "$OUT"/Plugin-Manager-App-*-mpc-*.zip
 for lib in src/openmpc-pm-shim.so src/openmpc-pm-shim-armv7.so; do
     AD="$STAGE/addin-$lib"; BD="$STAGE/bundle-$(basename "$lib")"
     cp -a "$AD" "$BD"
     cp "$STAGE/pm-app-folder.tar.gz" "$BD/"
-    sed -i -e 's/^ADDIN_NAME=.*/ADDIN_NAME="Plugin Manager 3"/' -e 's/^ADDIN_FILES=.*/ADDIN_FILES="pm-shim-start.sh pm-app-remove.sh icon.png pm-app-folder.tar.gz"/' \
+    sed -i -e 's/^ADDIN_FILES=.*/ADDIN_FILES="pm-shim-start.sh pm-app-remove.sh icon.png pm-app-folder.tar.gz"/' \
         -e 's/^ADDIN_DONE=.*/ADDIN_DONE="Plugin Manager 3 is in the mode menu after MPC starts: the page after the last page of modes. Enhancements (with Launchers ticked) must be on. MPC OS 3.11 and later."/' "$BD/addin.manifest"
-    python3 "$MPC_VST/tools/release_addin.py" --dir "$BD" --version "$VERSION" --license MIT --repo open-mpc/plugin-manager --conflicts pm-app \
-        --about "Plugin Manager 3: the new Manager as an app in the mode menu, for MPC OS 3.11 and later. Replaces the 2.x Plugin Manager." \
+    python3 "$MPC_VST/tools/release_addin.py" --dir "$BD" --version "$VERSION" --license MIT --repo open-mpc/plugin-manager --conflicts modeslot \
+        --about "Plugin Manager 3: the new Manager as an app in the mode menu, for MPC OS 3.11 and later. Replaces the 2.x Plugin Manager App." \
         --requires "MPC OS 3.11 or later, Enhancements on with Launchers ticked." -o "$BD.zip.d" >/dev/null
-    python3 -I - "$BD".zip.d/*.zip "$OUT" <<'PY'
+    python3 -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$BD".zip.d/*.zip "$BD.unz"
+    python3 -I patch_installer.py "$BD".unz/* --os-check
+    python3 -I - "$BD".zip.d/*.zip "$BD.unz" "$OUT" <<'PY'
 import hashlib, os, sys, zipfile
-src, out = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(src) as z:
-    infos = z.infolist()
-    data = {i.filename: z.read(i) for i in infos}
-top = infos[0].filename.split("/")[0]
-check = b"""v=$(head -n 1 "${PM_OS_FILE:-/usr/share/Akai/SME0/VERSION}" 2>/dev/null)
-case "$v" in [12].*|3.[0-9].*|3.10.*) echo "error: Plugin Manager 3 needs MPC OS 3.11 or later; this one has $v. Nothing was changed." >&2; exit 1 ;; esac
-"""
-mark = b'cd "$(dirname "$0")"\n'
-s = data[top + "/install.sh"]
-assert s.count(mark) == 1, "the shared installer changed: no place for the MPC OS check"
-data[top + "/install.sh"] = s.replace(mark, mark + check)
-sums = data[top + "/SHA256SUMS"].decode().splitlines()
-data[top + "/SHA256SUMS"] = "".join("%s  %s\n" % (hashlib.sha256(data[top + "/install.sh"]).hexdigest(), "install.sh") if l.endswith("  install.sh") else l + "\n" for l in sums).encode()
-dest = os.path.join(out, os.path.basename(src))
-with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-    for i in infos:
-        z.writestr(i, data[i.filename])
+src, tree, out = sys.argv[1:4]
+dest = os.path.join(out, os.path.basename(src).replace("Plugin-Manager-3-", "Plugin-Manager-App-"))
+assert os.path.basename(dest).startswith("Plugin-Manager-App-"), dest
+with zipfile.ZipFile(src) as z, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as o:
+    for i in z.infolist():
+        o.writestr(i, open(os.path.join(tree, i.filename), "rb").read() if not i.is_dir() else b"")
 with open(dest + ".sha256", "w") as f:
     f.write("%s  %s\n" % (hashlib.sha256(open(dest, "rb").read()).hexdigest(), os.path.basename(dest)))
 print(dest)

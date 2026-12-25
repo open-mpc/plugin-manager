@@ -23,11 +23,11 @@ CLOSED tag no longer repeat "Closed source"; README screens redrawn from the cur
 **One zip (after beta.2):** the catalog pins one download per app, so the app is now one zip: Gen2 files at the top of `plugin-manager/`, Gen1 and Force
 ones in `armv7/`, picked by `uname -m` in the launcher scripts.
 
-**From the 2.x Manager:** it reads add-ins but not apps, so 3.0 is also offered there as the add-in `pm-shim`, "Plugin Manager 3"
-(`Plugin-Manager-3-<version>-mpc-<cpu>.zip`, made by `shim/package_launcher.sh`): the display add-in with the app folder packed beside it.
-Its start script (`shim/addin/pm-shim-start.sh`) unpacks the app into `Launchers` on the internal drive at MPC's next start and installs
-Addin Restore on a Gen2; its `install.sh` refuses MPC OS older than 3.11. 3.0 leaves the `pm-shim` catalog entry out of its own lists.
-Catalog draft: `docs/catalog-entry-pm-shim.draft.json`.
+**From the 2.x Manager:** it reads add-ins but not apps, so 3.0 is offered there as the add-in **`pm-app`**, "Plugin Manager 3" (the id of the 2.x
+"Plugin Manager App" add-in: who has that sees UPDATE, everyone else INSTALL). It is the display add-in with the whole app folder packed in it;
+the shim's stub unpacks it into `<content drive>/Launchers/` at MPC's next start and installs Addin Restore on a Gen2. Its `install.sh` refuses
+MPC OS older than 3.11 and takes out the 2.x add-in (and the 3.0 beta's `pm-shim`) first (`shim/addin/replace-old.sh`, `shim/patch_installer.py`).
+The zips keep the old names, `Plugin-Manager-App-<ver>-mpc-<arch>.zip`. The catalog entry is `catalog/plugins/pm-app.json`, renamed.
 
 **Device test, 2026-12-26 (Live III, 3.11.0.12), local builds of this code:** the add-in route (install as 2.x calls it, the app unpacked, Addin
 Restore, a plugin installed and removed, still there after a reboot), uninstall, then the single zip copied into Launchers with the first run. Gen1

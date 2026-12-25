@@ -8,7 +8,12 @@
 D=$(cd "$(dirname "$0")" && pwd)
 # One folder for every MPC and Force: the 64-bit (Gen2) programs and add-in are at its top, the 32-bit (Gen1, Force) ones in armv7/.
 B=$D; [ "${PM_UNAME:-$(uname -m)}" = aarch64 ] || B=$D/armv7
-ST=${PM_STATE:-/data/mpc-addins/pm-shim}
+ST=${PM_STATE:-/data/mpc-addins/pm-app}
+# The 3.0 beta's add-in had another folder (pm-shim): this version's installer takes it out and puts the add-in where it belongs.
+BETA=${PM_BETA_STATE:-/data/mpc-addins/pm-shim}
+if [ -f "$BETA/openmpc-pm-shim.so" ] && [ -f "$B/addin/install.sh" ]; then
+    sh "$B/addin/install.sh" -y -n >/dev/null 2>&1 && echo addin
+fi
 if [ -f "$ST/openmpc-pm-shim.so" ]; then   # installed: else there is nothing to keep up to date
     for f in openmpc-pm-shim.so pm-shim-start.sh pm-app-remove.sh addin.manifest icon.png; do
         A="$ST/$f"; N="$B/addin/$f"

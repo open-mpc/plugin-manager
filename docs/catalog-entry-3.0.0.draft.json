@@ -3,7 +3,7 @@
   "id": "plugin-manager",
   "kind": "tool",
   "device": "mpc",
-  "models": ["MPC Live", "MPC Live II", "MPC One", "MPC One+", "MPC X", "MPC X SE", "MPC Key 61", "MPC Key 37", "Akai Force", "MPC Live III", "MPC One G2", "MPC Key G2", "MPC XL"],
+  "models": ["MPC Live", "MPC Live II", "MPC One", "MPC One+", "MPC X", "MPC X SE", "MPC Key 61", "MPC Key 37", "Force", "MPC Live III", "MPC One G2", "MPC Key G2", "MPC XL"],
   "title": "Plugin Manager",
   "summary": "Browse the Open MPC catalog on your MPC and install, update and remove plugins, add-ins, launcher apps and controller scripts.",
   "author": "sd88me",
@@ -20,14 +20,14 @@
     "type": "launcher",
     "folder": "plugin-manager",
     "min_os": "3.11",
-    "conflicts": ["pm-app"]
+    "conflicts": ["modeslot"]
   },
   "uninstall": "Run sh Launchers/plugin-manager/uninstall.sh over SSH, then delete the folder.",
   "tested": [{"by": "sd88me", "date": "2026-12-26", "version": "3.0.0", "device": "MPC Live III", "firmware": "3.11.0.12", "covered": ["first-run", "normal-use", "uninstall"]}],
   "user_data": {
     "changes_stock_data": false,
     "writes_outside": [
-      "/data/mpc-addins/pm-shim: the display add-in and its settings",
+      "/data/mpc-addins/pm-app: the display add-in and its settings",
       "a systemd drop-in that preloads the add-in into MPC, and the Addin Restore patch on Gen2",
       "TODO: check this list against uninstall.sh"
     ]

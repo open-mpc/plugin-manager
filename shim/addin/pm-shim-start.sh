@@ -1,5 +1,5 @@
 #!/bin/sh
-# The shim runs this each time MPC starts (it sits next to openmpc-pm-shim.so in /data/mpc-addins/pm-shim). The Plugin Manager app is a
+# The shim runs this each time MPC starts (it sits next to openmpc-pm-shim.so in /data/mpc-addins/pm-app). The Plugin Manager app is a
 # launcher app, a folder in <drive>/Launchers/ that can be anywhere MPC looks for launchers; its start script records the folder in app.dir.
 # Nothing to start (the app was removed, or never run yet): nothing happens.
 D=$(cd "$(dirname "$0")" && pwd)
@@ -12,11 +12,14 @@ if [ -f "$T" ]; then
     for r in ${PM_CONTENT_ROOTS:-/nvme /sdcard /storage /data/UserData}; do   # the content drive, found as the Manager finds it
         for s in "MPC Documents" "Force Documents" Launchers; do [ -z "$R" ] && [ -d "$r/$s" ] && R=$r; done
     done
-    A=$(cat "$D/app.dir" 2>/dev/null)
-    if [ -n "$A" ] && [ -f "$A/pm-app-start.sh" ]; then rm -f "$T"   # the app is here already (copied by hand, maybe to a card): left as it is
+    A=$(cat "$D/app.dir" 2>/dev/null); OLD=''
+    # an app of the 3.0 beta keeps its state in the beta's folder: it cannot run with this add-in, so it is replaced where it is
+    if [ -n "$A" ] && grep -q 'mpc-addins/pm-shim' "$A/pm-app-start.sh" 2>/dev/null; then OLD=$A; R=${A%/Launchers/*}; fi
+    if [ -z "$OLD" ] && [ -n "$A" ] && [ -f "$A/pm-app-start.sh" ]; then rm -f "$T"   # the app is here already (copied by hand, maybe to a card): left as it is
     elif [ -z "$R" ]; then echo "pm-shim: no content drive found: the app is not unpacked yet" >&2
     else
         F="$R/Launchers/plugin-manager"; W="$R/.pm-app.new"   # unpacked outside Launchers, then moved in whole
+        [ -z "$OLD" ] || rm -rf "$OLD"
         if [ ! -f "$F/pm-app-start.sh" ]; then
             rm -rf "$W"; rmdir "$F" 2>/dev/null
             mkdir -p "$W" "$R/Launchers" && tar xzf "$T" -C "$W" && [ ! -e "$F" ] && mv "$W/plugin-manager" "$F"
