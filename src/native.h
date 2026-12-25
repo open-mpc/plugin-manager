@@ -38,7 +38,7 @@ static int nat_light;   /* the theme of the screen being drawn (the snapshot's) 
 #define NAT_FOOT 72   /* the footer */
 #define NAT_LISTR 1168   /* where rows and text end, so that the scroll buttons never cover a button */
 #define NAT_SHELFW (NAT_LISTR - 24)   /* a home shelf: the tile cut off at its end says that it swipes */
-#define NAT_TILE_H 198   /* a home tile */
+#define NAT_TILE_H 184   /* a home tile */
 #define NAT_SHELVES 7   /* the home's rows of tiles */
 typedef struct { int x, y, w, h; char key[24], val[8]; int momentary, r; } nhit_t;   /* r: how round its corners are, for the look of a press */
 typedef struct {
@@ -543,13 +543,20 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                     ui_rrect(u, tx, y, tw, th, 10, C_PANEL, 0);
                     ui_rrect(u, tx, y, tw, th, 10, C_EDGE, 2);
                     nat_thumb(u, n, t[i].id, t[i].title, tx + 12, y + 12, 192, 96, 1);
-                    nat_para(u, tx + 216, y + 8, 176, 30, 1, C_INK, t[i].title, 2, 32);
+                    /* beside the picture: the title, whose it is under it, then the counts, downloads over likes and works. When it was added or
+                     * updated goes with the tags, on the line across the bottom. */
+                    char who[100];
+                    snprintf(who, sizeof who, "%s", t[i].sub);
+                    char *when = strstr(who, "  \xc2\xb7  ");
+                    if (when) { *when = 0; when += 6; }
+                    int ty = nat_para(u, tx + 216, y + 8, 176, 30, 1, C_INK, t[i].title, 2, 31);
+                    ui_text(u, tx + 216, ty, FS_MIN, 0, C_INK, who, 176, 0);
                     if (t[i].badge[0]) { int bw = (int)ui_text_w(u, 1, FS_MIN, t[i].badge, NULL) + 24; ui_rrect(u, tx + 18, y + 70, bw, 32, 16, C_ACCENT, 0); ui_text(u, tx + 18, y + 73, FS_MIN, 1, 0xffffff, t[i].badge, (float)bw, 1); }
-                    /* beside the picture, stacked: downloads over likes and works */
-                    nat_signals(u, tx + 216, y + 72, t[i].downloads, 0, 0, 1, 1);
-                    nat_signals(u, tx + 216, y + (t[i].downloads > 0 ? 102 : 72), 0, t[i].likes, t[i].works, 1, 1);
-                    ui_text(u, tx + 14, y + 132, FS_SMALL, 0, C_INK, t[i].sub, 374, 0);
-                    ui_text(u, tx + 14, y + 162, FS_MIN, 0, C_MUTED, t[i].meta, 374, 0);
+                    nat_signals(u, tx + 216, y + 96, t[i].downloads, 0, 0, 1, 1);
+                    nat_signals(u, tx + 216, y + (t[i].downloads > 0 ? 122 : 96), 0, t[i].likes, t[i].works, 1, 1);
+                    char foot[220];
+                    snprintf(foot, sizeof foot, "%s%s%s", when ? when : "", when && t[i].meta[0] ? "  \xc2\xb7  " : "", t[i].meta);
+                    ui_text(u, tx + 14, y + 152, FS_MIN, 0, C_MUTED, foot, 374, 0);
                     snprintf(key, sizeof key, "%.8s%d", fmt, i + 1);
                     nat_hit(n, tx, y, tw, th, key, "1", 1);
                     if (n->sel == sel0 + i + 1) nat_ring(u, tx, y, tw, th);
