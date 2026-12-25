@@ -17,6 +17,9 @@ catalog reload takes over 60 s. The guest journal shows no crash or memory short
 **Fixed after beta.2, not released:** DISCOVER and MANAGE keep their own filters and search (a DISCOVER filter used to narrow MANAGE); cards with the
 CLOSED tag no longer repeat "Closed source"; README screens redrawn from the current pages (public catalog, a fake MPC in a container).
 
+**Gen1 emulator since:** three passes in a row on the fixed code, with a longer ssh connect timeout and logged retries in mpc-compat-tests
+(branch `app3-scenarios`). Gen2 emulator not rerun on the fixed code.
+
 **Before 3.0.0:** a catalog entry (`device_apps.json`, `kind: "tool"`) allows one download, and the app is two zips. Either one zip that holds both
 architectures (works with today's catalog and installed betas), or a per-architecture download in the schema (an installed beta would ignore it and take
 the wrong zip on one architecture). It also needs a device report for the final zip: first run, normal use, uninstall. Release notes are drafted in
