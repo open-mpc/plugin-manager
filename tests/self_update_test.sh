@@ -15,4 +15,6 @@ rm "$W/state/openmpc-pm-shim.so"; [ -z "$(run)" ] && [ ! -e "$W/state/openmpc-pm
 [ "$(grep -c "$W/app/pm-app-start.sh" "$W/calls")" = 3 ] || { echo "FAIL: the start script"; cat "$W/calls"; exit 1; }
 echo old > "$W/state/openmpc-pm-shim.so"; cp "$W/app/addin/openmpc-pm-shim.so" "$W/state/openmpc-pm-shim.so"; echo old > "$W/state/pm-app-remove.sh"; echo new > "$W/app/addin/pm-app-remove.sh"
 [ -z "$(run)" ] && [ "$(cat "$W/state/pm-app-remove.sh")" = new ] || { echo "FAIL: a changed add-in script alone is copied, with no word of the library"; exit 1; }
+echo old > "$W/state/openmpc-pm-shim.so"; n=$(grep -c . "$W/calls")
+[ "$(PM_STATE="$W/state" sh "$W/app/pm-self-update.sh" addin)" = addin ] && cmp -s "$W/app/addin/openmpc-pm-shim.so" "$W/state/openmpc-pm-shim.so" && [ "$(grep -c . "$W/calls")" = "$n" ] || { echo "FAIL: the add-in alone, nothing started"; exit 1; }
 echo "self_update_test OK"

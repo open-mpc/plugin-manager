@@ -2,6 +2,7 @@
 # Run by the Manager after it has put a new version of its own launcher folder in place (manager.c do_tool). The new folder's script:
 #   1. the display add-in: each of its files that differs from the installed one is copied over it (written beside, then renamed, as MPC
 #      has the old library mapped). A new library is loaded at MPC's next start: prints "addin" then.
+#      "pm-self-update.sh addin" does only this: pm-app-start.sh asks for it, so that a folder copied over by hand brings its add-in too.
 #   2. the daemon still running is the old one, its file gone: the new one is started, from a unit of its own so that stopping the old
 #      daemon's unit does not stop this.
 D=$(cd "$(dirname "$0")" && pwd)
@@ -15,6 +16,7 @@ if [ -f "$ST/openmpc-pm-shim.so" ]; then   # installed: else there is nothing to
         rm -f "$A.new"
     done
 fi
+[ "${1:-}" != addin ] || exit 0
 if command -v systemd-run >/dev/null 2>&1; then
     systemd-run --collect --quiet /bin/sh -c 'sleep 2; exec /bin/sh "$1"' _ "$D/pm-app-start.sh"
 else

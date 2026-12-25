@@ -663,6 +663,11 @@ grep -q "thumbnail pack 202611300001 laid over the skin" /tmp/app-start.out && [
   && [ "$(cat "/run/openmpc-pm-app/Plugin Skins/.thumbs-rev")" = 202611300001 ] || { cat /tmp/app-start.out; echo "FAIL: pm-app-start.sh and the pack"; exit 1; }
 sh "$AF/pm-app-start.sh" 2> /tmp/app-start2.out
 ! grep -q "thumbnail pack" /tmp/app-start2.out || { cat /tmp/app-start2.out; echo "FAIL: the pack is laid again with nothing changed"; exit 1; }
+# a folder copied over by hand: its newer display add-in replaces the installed one at the next start
+cp /p/shim/app/pm-self-update.sh "$AF/"; mkdir -p "$AF/addin"; echo new > "$AF/addin/openmpc-pm-shim.so"; echo old > "$A/openmpc-pm-shim.so"
+sh "$AF/pm-app-start.sh" 2> /tmp/app-start-addin.out
+cmp -s "$AF/addin/openmpc-pm-shim.so" "$A/openmpc-pm-shim.so" && grep -q "the display add-in was updated" /tmp/app-start-addin.out || { cat /tmp/app-start-addin.out; echo "FAIL: the add-in of a copied folder"; exit 1; }
+rm -rf "$AF/addin" "$AF/pm-self-update.sh" "$A/openmpc-pm-shim.so"
 # a pack that does not fit the app skin (made for another build): the packaged skin, logged once, not tried at every start
 echo 202611300009 > "$A/thumbs/rev"; echo other > "$A/thumbs/light/sh_new_beta.png"
 sh "$AF/pm-app-start.sh" 2> /tmp/app-start3.out; sh "$AF/pm-app-start.sh" 2> /tmp/app-start4.out
