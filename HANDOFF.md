@@ -14,8 +14,13 @@ bar, and a fix so that a folder copied over by hand also brings its display add-
 **Gen1 emulator:** passed on `51382e9`, then failed four times (three on `5c2eb5a`, one with `51382e9`'s start scripts): SSH to the guest drops for a moment, or the
 catalog reload takes over 60 s. The guest journal shows no crash or memory shortage. Gen1 has no emulator result for `5c2eb5a`.
 
-**Before 3.0.0:** a filter set on Discover also applies on MANAGE while UPDATE ALL still updates hidden ones; README screenshots show the older home page; the
-website's beta links (mpc-vst-plugins, branch `site/pm-3-beta2`) need merging.
+**Fixed after beta.2, not released:** DISCOVER and MANAGE keep their own filters and search (a DISCOVER filter used to narrow MANAGE); cards with the
+CLOSED tag no longer repeat "Closed source"; README screens redrawn from the current pages (public catalog, a fake MPC in a container).
+
+**Before 3.0.0:** a catalog entry (`device_apps.json`, `kind: "tool"`) allows one download, and the app is two zips. Either one zip that holds both
+architectures (works with today's catalog and installed betas), or a per-architecture download in the schema (an installed beta would ignore it and take
+the wrong zip on one architecture). It also needs a device report for the final zip: first run, normal use, uninstall. Release notes are drafted in
+`docs/RELEASE_NOTES_3.0.0.md`.
 
 ## 2026-12-24: 3.0.0-beta.1 is out for testers; what remains (this section replaces the older "Next" and "Open" lists)
 **State:** `feature/manage-tab` pushed (`7c885f9`), PR #112 still a draft, CI passing. Pre-release `plugin-manager-app-v3.0.0-beta.1` (both zips; install steps in its
