@@ -691,6 +691,17 @@ int main(int argc, char **argv) {
   for (int c = 0; c < 3; c++) { get("wsel_name"); get("mwsel_name"); get("mqpage_name"); get("qpage_name"); usleep(80000); tab_is("2", "a listing cycle while MANAGE is up changes nothing"); }
   usleep(250000); get("wsel_name"); usleep(100000); tab_is("0", "back to DISCOVER");
   get("mqpage_name"); tab_is("0", "a listing of every name (wsel, then mwsel at once) is no tab");
+  /* each tab keeps its own filters: one set on DISCOVER does not hide what MANAGE lists */
+  {
+    #define KIND(want, what) do { if (strcmp(get("kind"), want)) { printf("FAIL: kind %s, want %s: %s\n", get("kind"), want, what); exit(1); } } while (0)
+    set("kind", "2");
+    usleep(300000); get("mwsel_name"); KIND("0", "DISCOVER's filter followed to MANAGE"); set("kind", "1");
+    usleep(300000); get("wsel_name"); usleep(100000); KIND("2", "DISCOVER lost its own filter");
+    usleep(300000); get("mwsel_name"); KIND("1", "MANAGE lost its own filter"); set("kind", "0");
+    usleep(300000); get("wsel_name"); usleep(100000); set("kind", "0"); tab_is("0", "DISCOVER after the filter check");
+    printf("filters: DISCOVER and MANAGE keep their own\n");
+    #undef KIND
+  }
   /* DISCOVER's shelf home: kind pads, New this week (a developer's plugins of the week as one tile), Picks; only what is not installed */
   {
     #define HFAIL(...) do { printf("FAIL: shelf home: " __VA_ARGS__); printf("\n"); exit(1); } while (0)

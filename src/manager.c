@@ -202,6 +202,9 @@ typedef struct {
     char stylef[32];              /* the STYLE menu's choice within the kind ("" all) */
     char devf[32];                /* the developer filter: one author's plugins ("" everyone's; not saved) */
     int flt;                      /* the native screen's filter sheet: 0 closed, else the section it shows (FLT_* in nview.h) */
+    /* DISCOVER and MANAGE each keep their own filters and search: the other one's wait here (tab_apply). One set on DISCOVER must not hide
+     * what MANAGE lists. The order (sort) is shared. */
+    struct { int kindf, srcf; char azf, stylef[32], tag[32], devf[32], q[28]; } away;
     struct { int kindf, srcf, sort, home; char azf, stylef[32], tag[32], devf[32]; } flt_was;   /* what was chosen when it opened: CANCEL puts it back */
     int online, loaded, failed;   /* catalog reachable; ever loaded; the last APPLY failed (offer RETRY) */
     char tpick[260];              /* a drive pick that could not be saved (a full settings drive): it holds in memory until it can be */
@@ -5293,11 +5296,17 @@ static int wheel_ok(const mgr_t *m, int busy) {
  * a DISCOVER name waits 60 ms for a MANAGE name to follow (tab_settle). Coming to MANAGE shows Updates if any wait, else Installed. */
 #define TAB_NEAR_MS 150
 #define TAB_WAIT_MS 60
+static void narrow_swap(mgr_t *m) {
+#define SWAP(f) do { char t_[sizeof m->f]; memcpy(t_, &m->f, sizeof t_); memcpy(&m->f, &m->away.f, sizeof t_); memcpy(&m->away.f, t_, sizeof t_); } while (0)
+    SWAP(kindf); SWAP(srcf); SWAP(azf); SWAP(stylef); SWAP(tag); SWAP(devf); SWAP(q);
+#undef SWAP
+}
 static void tab_apply(mgr_t *m, int manage) {   /* m->mu held */
     int tab = m->tab;
     if (!manage) tab = 0;   /* DISCOVER has no switch */
     else if (!m->view || !tab) tab = count_updates(m) ? 2 : 1;
     if (!manage && m->view) m->home = 1;   /* coming back to DISCOVER: its shelf home */
+    if (manage != m->view) { narrow_swap(m); m->appd = 0; m->flt = m->kb = 0; m->page = 0; m->rev++; }
     m->view = manage;
     if (tab != m->tab) {
         m->tab = tab;

@@ -658,6 +658,8 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
             snprintf(ver, sizeof ver, "%s%s%s", r->from[0] && r->from[0] != ' ' ? r->from : "", r->from[0] && r->from[0] != ' ' ? "  \xe2\x86\x92  " : "", r->ver);
             const char *flag = r->closed ? "CLOSED" : r->chan == 2 ? "BETA" : r->cpu ? "CPU" : NULL;
             uint32_t flagc = r->closed ? C_PURPLE : r->chan == 2 ? C_WARN : C_RED;
+            const char *meta = r->meta;   /* the CLOSED tag says it once: the line under the name need not say it again */
+            if (r->closed && !strncmp(meta, "Closed source  \xc2\xb7  ", 19)) meta += 19;
             int ch = ih - 10, cw = (NAT_LISTR - 24 - 2 * 12) / 3, gx = cols == 1 ? 24 : 24 + (at % 3) * (cw + 12);
             if (cols == 1) cw = NAT_LISTR - 24;
             ui_rrect(u, gx, ry, cw, ch, 10, C_PANEL, 0);
@@ -675,14 +677,14 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
                 if (flag) { int fw = (int)ui_text_w(u, 1, FS_MIN, flag, NULL); low += fw + (sw2 ? 16 : 0); ui_text(u, rx2 - low, ry + 61, FS_MIN, 1, flagc, flag, 0, 0); }
                 int tx = gx + 12 + 160 + 16;   /* each line runs up to what is at its own right */
                 ui_text(u, tx, ry + 11, FS_NAME, 1, C_INK, r->name, (float)(rx2 - (int)vw - 20 - tx), 0);
-                ui_text(u, tx, ry + 59, FS_BODY, 0, C_MUTED, r->meta, (float)(rx2 - low - 20 - tx), 0);
+                ui_text(u, tx, ry + 59, FS_BODY, 0, C_MUTED, meta, (float)(rx2 - low - 20 - tx), 0);
             } else {
                 nat_thumb(u, n, r->id, r->name, gx + 12, ry + 10, 136, 68, 0);
                 nat_para(u, gx + 160, ry + 6, cw - 160 - 10, FS_BODY, 1, C_INK, r->name, 2, 35);
                 int tx = gx + 14, ty = ry + 81;   /* the flag, or the versions of an update, then whose it is */
                 if (flag) tx += (int)ui_text(u, tx, ty, FS_MIN, 1, flagc, flag, 0, 0) + 10;
                 if (r->from[0] && r->from[0] != ' ') tx += (int)ui_text(u, tx, ty, FS_MIN, 1, C_INK, ver, (float)(gx + cw - 12 - tx), 0) + 10;
-                if (gx + cw - 12 - tx > 40) ui_text(u, tx, ty, FS_MIN, 0, C_MUTED, r->meta, (float)(gx + cw - 12 - tx), 0);
+                if (gx + cw - 12 - tx > 40) ui_text(u, tx, ty, FS_MIN, 0, C_MUTED, meta, (float)(gx + cw - 12 - tx), 0);
                 int by = ry + ch - 10 - 56;
                 if (also_rm) nat_button(u, n, gx + 12, by, 144, 56, "REMOVE", C_MUTED, C_INK, 1, rm, "1", 1);
                 else nat_signals(u, gx + 14, by + 15, r->downloads, r->likes, r->works, 0, 1);
