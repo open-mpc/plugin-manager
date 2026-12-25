@@ -3,6 +3,20 @@
 **State:** release `plugin-manager-g2-v0.2.1` is published with a 32-bit (Gen1) and a 64-bit (Gen2) zip. The catalog lists it as **Open MPC Plugin Manager G2**,
 Verified on Gen1 and Gen2 (device tests on an MPC Live III, MPC OS 3.10.0.49, and a Force, MPC OS 3.9.1.2).
 
+## 2026-12-25: 3.0.0-beta.2 is out (read this first; the 2026-12-24 list below still holds where not changed here)
+**State:** `feature/manage-tab` at `5c2eb5a` and pushed, PR #112 still a draft. Pre-release `plugin-manager-app-v3.0.0-beta.2`: zips from a dry run of the release
+workflow (run 51705215521), renamed. It still calls itself 3.0.0. New since beta.1: jacob-sabella's screen work (PR #118), three-across home tiles, grey status
+bar, and a fix so that a folder copied over by hand also brings its display add-in.
+
+**Tested:** all 15 host test sections; Gen2 emulator on `5c2eb5a`; installed on the Live III, home page opened and looked right, the add-in refresh seen to work.
+**Not tested:** Gen1 and Force on hardware; data wheel, plugin update, phone web page and reboot with this build.
+
+**Gen1 emulator:** passed on `51382e9`, then failed four times (three on `5c2eb5a`, one with `51382e9`'s start scripts): SSH to the guest drops for a moment, or the
+catalog reload takes over 60 s. The guest journal shows no crash or memory shortage. Gen1 has no emulator result for `5c2eb5a`.
+
+**Before 3.0.0:** a filter set on Discover also applies on MANAGE while UPDATE ALL still updates hidden ones; README screenshots show the older home page; the
+website's beta links (mpc-vst-plugins, branch `site/pm-3-beta2`) need merging.
+
 ## 2026-12-24: 3.0.0-beta.1 is out for testers; what remains (this section replaces the older "Next" and "Open" lists)
 **State:** `feature/manage-tab` pushed (`7c885f9`), PR #112 still a draft, CI passing. Pre-release `plugin-manager-app-v3.0.0-beta.1` (both zips; install steps in its
 notes). 2.6.1 is still "Latest". New since 2026-12-23: the data wheel moves a highlight and a press opens the card; MANAGE has Apps and Controllers; they can be

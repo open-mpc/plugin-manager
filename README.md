@@ -9,7 +9,7 @@ You need a computer once, to copy the Manager onto a drive.
 
 | MPC OS | Use |
 |---|---|
-| 3.11 or later | 3.0, a launcher app with a tile in the mode menu. It is in beta: [3.0.0-beta.1](https://github.com/open-mpc/plugin-manager/releases/tag/plugin-manager-app-v3.0.0-beta.1). |
+| 3.11 or later | 3.0, a launcher app with a tile in the mode menu. It is in beta: [3.0.0-beta.2](https://github.com/open-mpc/plugin-manager/releases/tag/plugin-manager-app-v3.0.0-beta.2). |
 | 3.10.1 | 2.6.1, the plugin that runs on a track ([releases](https://github.com/open-mpc/plugin-manager/releases)). |
 
 2.6.1 is the last version that runs as a plugin. Its documentation is the [README at that tag](https://github.com/open-mpc/plugin-manager/tree/plugin-manager-g2-v2.6.1#readme).
@@ -94,7 +94,8 @@ your network can use it while it is on.
 ## Requirements and limits
 
 - MPC OS 3.11 or later, Gen1 (armv7) or Gen2 (aarch64), and a network connection for the catalog.
-- 3.0.0-beta.1 has been tested by hand on a Live III, and a later build has run on a Key 37 (Gen1). The Force build has only run in emulation.
+- 3.0.0-beta.2 has been run on a Live III and passed the Gen2 emulator test. An earlier build has run on a Key 37 (Gen1). The Force build has only
+  run in emulation.
 - Removing the display add-in needs SSH.
 
 ## Building and testing
