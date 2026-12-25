@@ -1,0 +1,46 @@
+{
+  "_draft": "Add to mpc-vst-plugins catalog/device_apps.json \"systems\" once the release exists. Remove this key, fill every TODO, and run tools/device_apps_check.py. Assumes ONE zip for both architectures (not built yet). flags_reviewed is for a maintainer to set.",
+  "id": "plugin-manager",
+  "kind": "tool",
+  "device": "mpc",
+  "models": ["MPC Live", "MPC Live II", "MPC One", "MPC One+", "MPC X", "MPC X SE", "MPC Key 61", "MPC Key 37", "Akai Force", "MPC Live III", "MPC One G2", "MPC Key G2", "MPC XL"],
+  "title": "Plugin Manager",
+  "summary": "Browse the Open MPC catalog on your MPC and install, update and remove plugins, add-ins, launcher apps and controller scripts.",
+  "author": "sd88me",
+  "license": "MIT",
+  "repo": "open-mpc/plugin-manager",
+  "version": "3.0.0",
+  "release": "https://github.com/open-mpc/plugin-manager/releases/tag/plugin-manager-app-v3.0.0",
+  "screenshot": "TODO: raw URL of docs/app/home.png at the release commit",
+  "download": {
+    "url": "TODO",
+    "sha256": "TODO"
+  },
+  "install": {
+    "type": "launcher",
+    "folder": "plugin-manager",
+    "min_os": "3.11",
+    "conflicts": ["pm-app"]
+  },
+  "uninstall": "Run sh Launchers/plugin-manager/uninstall.sh over SSH, then delete the folder.",
+  "tested": "TODO: a report from a device for the final zip, covering first-run, normal-use and uninstall",
+  "user_data": {
+    "changes_stock_data": false,
+    "writes_outside": [
+      "/data/mpc-addins/pm-shim: the display add-in and its settings",
+      "a systemd drop-in that preloads the add-in into MPC, and the Addin Restore patch on Gen2",
+      "TODO: check this list against uninstall.sh"
+    ]
+  },
+  "content": {
+    "source_complete": true,
+    "third_party_cleared": true,
+    "no_manufacturer_branding": true
+  },
+  "flags": {
+    "root": true,
+    "kernel_modules": false,
+    "usb_gadget": false,
+    "network": [{"port": 8790, "auth": false, "purpose": "the web page for managing plugins from a phone or computer"}]
+  }
+}
