@@ -35,6 +35,19 @@ int main(void) {
     for (int i = 0; i < 2; i++) { strcpy(v.picks[i].meta, "polysynth  \xc2\xb7  analog modeling"); v.picks[i].downloads = 23000; v.picks[i].likes = 80; v.picks[i].works = 103; }
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_home.ppm");
+    {   /* home: the page buttons in the status bar, not beside the shelves, and a shelf runs to the right margin */
+        static const char *const key[4] = { "scroll_top", "scroll_pgup", "scroll_pgdn", "scroll_end" };
+        int k = 0, right = 0;
+        for (int i = 0; i < n.nhit; i++) {
+            const nhit_t *t = &n.hit[i];
+            if (!strncmp(t->key, "hn_t", 4) && t->x + t->w > right) right = t->x + t->w;
+            if (strncmp(t->key, "scroll_", 7)) continue;
+            CHECK(k < 4 && !strcmp(t->key, key[k]) && t->y >= 738 - NAT_FOOT && t->y + t->h <= 738 && t->w >= 64 && t->h >= 56, "home button %d: %s at %d,%d", k, t->key, t->x, t->y);
+            k++;
+        }
+        CHECK(n.max_y == 0 || k == 4, "home: four page buttons (%d)", k);
+        CHECK(right == 1256, "the third tile is whole: ends at %d", right);
+    }
     CHECK(has(&n, "hk_open1", "1") && has(&n, "hk_open5", "1") && has(&n, "hk_open6", "1") && has(&n, "hn_t3", "1") && has(&n, "hp_t2", "1") && has(&n, "hn_all", "1") && has(&n, "search_btn", "1") && has(&n, "flt_open", "1"), "the home's hit areas");
     CHECK(!has(&n, "home_show", NULL) && !has(&n, "sort", NULL), "no SHELVES or sort on the home");
     const nhit_t *h = nat_at(&n, 24 + 3 * 207 + 100, 140);   /* six pads, 195 wide, 12 apart */

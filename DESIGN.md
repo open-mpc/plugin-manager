@@ -728,4 +728,5 @@ and is not explained yet.
 ## Home tiles and grid/list (2026-12-25, beta feedback)
 
 A home tile has, beside the picture, its title, whose it is, and its counts stacked (downloads over likes and works); the date and tags
-share the line across the bottom. A tile is 184 high instead of 222, and the NEW badge sits on the picture. GRID and LIST are one pill with the chosen half filled.
+share the line across the bottom. A tile is 184 high instead of 222, and the NEW badge sits on the picture. A shelf runs the full width (three whole tiles), so the home page's four page buttons (top, page up, page down, end) sit in the
+status bar, which is the grey of the website's sidebar on every page. GRID and LIST are one pill with the chosen half filled.
