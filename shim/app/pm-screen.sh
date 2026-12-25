@@ -9,6 +9,7 @@
 #                       in this MPC's part of the folder, and the user has not said NOT NOW since the boot): first a card asks to install it; on OK it runs
 #                       addin/install.sh -y -n, on a Gen2 also the Addin Restore patch if not installed (else the add-in is lost at the next
 #                       reboot), and ends, so MPC starts again with the add-in. NOT NOW goes on to the page as before
+#   pm-screen.sh restore  only the Addin Restore patch (Gen2), for the add-in that brings this app with it (pm-shim-start.sh)
 #   pm-screen.sh back   start MPC again. systemd runs it whenever "run" ends, also when it crashed or was killed
 D=$(cd "$(dirname "$0")" && pwd)
 # One folder for every MPC and Force: the 64-bit (Gen2) programs and add-in are at its top, the 32-bit (Gen1, Force) ones in armv7/.
@@ -56,6 +57,9 @@ first_run_install() {
 }
 
 case "${1:-}" in
+restore)   # the add-in's start script, after it put this app in place (addin/pm-shim-start.sh)
+    restore_gen2
+    ;;
 swap)
     : > "$P/open" || exit 1
     while [ -e "$P/open" ]; do sleep 1; touch -c "$P/open" 2>/dev/null; done   # -c: never made again once EXIT took it away

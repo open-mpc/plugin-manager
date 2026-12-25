@@ -849,7 +849,8 @@ static const char *top_member(const char *k, const char *v, void *ud) {
         if (!p) { FREE_NOTES(); return NULL; }
         whats_new(&x);
         x.notes = x.about = x.vnotes = x.vabout = NULL;
-        if (x.id[0] && l->n < MAXPKG) l->pkg[l->n++] = x;
+        if (!strcmp(x.id, "pm-shim")) {}   /* "Plugin Manager 3", the add-in that brings this app to the 2.x Manager: part of this app, never a row (removing it would break the app) */
+        else if (x.id[0] && l->n < MAXPKG) l->pkg[l->n++] = x;
         else if (x.id[0]) logf_("catalog: more than %d plugins, %s left out", MAXPKG, x.id);
         p = ws(p);
         if (*p == ',') { p = ws(p + 1); continue; }

@@ -30,6 +30,7 @@ gcc $SAN $LIVE -std=gnu11 -w -Ivst/build src/manager.c /mv/tools/host_test.c /mv
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/dispswap_test.c -lpthread -ldl -o /tmp/dispswap_test; /tmp/dispswap_test   # the display swap shim: request rewrite, rotation, touch, EXIT
 sh tests/self_update_test.sh   # pm-self-update.sh: after the app updates itself, the add-in and the new daemon
 sh tests/swap_script_test.sh   # pm-screen.sh: the swap or the full-screen mode, and the heartbeat
+sh tests/bundle_start_test.sh   # pm-shim-start.sh: the app packed in the "Plugin Manager 3" add-in (for the 2.x Manager)
 sh tests/first_run_script_test.sh   # pm-screen.sh: the first-run card, the add-in installer, Addin Restore on a Gen2, NOT NOW
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/tiles_test.c -o /tmp/tiles_test; /tmp/tiles_test   # the thumbnail tiles: index reader, tile check, cache (src/tiles.h)
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/wheel_test.c -o /tmp/wheel_test; /tmp/wheel_test   # the data wheel taken out of the control surface MIDI (src/pmwheel.h)

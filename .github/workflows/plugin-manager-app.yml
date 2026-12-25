@@ -66,7 +66,12 @@ jobs:
       - name: Check the launcher folder (launcher.json names a file that is there; the add-in part is complete)
         run: |
           set -e
-          z=$(ls dist/*.zip)   # one zip, for every MPC and Force
+          z=$(ls dist/Plugin-Manager-Launcher-*.zip)   # one app zip, for every MPC and Force; the add-in zips for the 2.x Manager beside it
+          for a in armv7 aarch64; do
+            b=$(ls dist/Plugin-Manager-3-*-mpc-$a.zip)
+            unzip -l "$b" | grep -q "/pm-app-folder.tar.gz" || { echo "missing the app in $b"; exit 1; }
+            python3 "$MPC_VST/tools/catalog_check.py" "$b" --catalog || exit 1
+          done
           rm -rf chk; mkdir chk; unzip -q "$z" -d chk
           test "$(ls chk)" = plugin-manager
           python3 -I - <<'PY'

@@ -1,0 +1,17 @@
+{
+  "_draft": "Add as mpc-vst-plugins catalog/plugins/pm-shim.json once the 3.0.0 release exists (the release carries Plugin-Manager-3-3.0.0-mpc-armv7.zip and -aarch64.zip). Remove this key, and retire catalog/plugins/pm-app.json (the 3.10.1 app add-in) in the same change. flags_reviewed: the display library uses the network and runs programs. min_os is 3.10.1 because it is the only value the catalog and 2.6.1 take (hides it on 3.9.1 and earlier); install.sh refuses 3.10.x.",
+  "id": "pm-shim",
+  "name": "Plugin Manager 3",
+  "author": "sd88me",
+  "repo": "open-mpc/plugin-manager",
+  "kind": "addin",
+  "style": "utility",
+  "tags": ["installer", "manager"],
+  "license": "MIT",
+  "summary": "The new Plugin Manager, as an app in the mode menu. MPC OS 3.11 or later only. Moving from the 2.x Manager? Install this, let MPC restart, then open the mode menu and go to the page after the last page of modes. Enhancements, with Launchers ticked, must be on.",
+  "screenshot": "TODO: raw URL of docs/app/home.png at the release commit",
+  "asset_pattern": "Plugin-Manager-3-*-mpc-armv7.zip",
+  "min_os": "3.10.1",
+  "flags_reviewed": ["network", "runs programs"],
+  "tip": "https://ko-fi.com/sd88me"
+}

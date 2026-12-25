@@ -23,6 +23,12 @@ CLOSED tag no longer repeat "Closed source"; README screens redrawn from the cur
 **One zip (after beta.2):** the catalog pins one download per app, so the app is now one zip: Gen2 files at the top of `plugin-manager/`, Gen1 and Force
 ones in `armv7/`, picked by `uname -m` in the launcher scripts.
 
+**From the 2.x Manager:** it reads add-ins but not apps, so 3.0 is also offered there as the add-in `pm-shim`, "Plugin Manager 3"
+(`Plugin-Manager-3-<version>-mpc-<cpu>.zip`, made by `shim/package_launcher.sh`): the display add-in with the app folder packed beside it.
+Its start script (`shim/addin/pm-shim-start.sh`) unpacks the app into `Launchers` on the internal drive at MPC's next start and installs
+Addin Restore on a Gen2; its `install.sh` refuses MPC OS older than 3.11. 3.0 leaves the `pm-shim` catalog entry out of its own lists.
+Catalog draft: `docs/catalog-entry-pm-shim.draft.json`.
+
 **Before 3.0.0:** the catalog entry (`docs/catalog-entry-3.0.0.draft.json`; it needs the zip's sha256 and a device report for that zip: first run,
 normal use, uninstall), the site pages (mpc-vst-plugins branch `site/pm-3-release`, local), release notes (`docs/RELEASE_NOTES_3.0.0.md`).
 
