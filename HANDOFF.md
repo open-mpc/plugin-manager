@@ -3,6 +3,147 @@
 **State:** release `plugin-manager-g2-v0.2.1` is published with a 32-bit (Gen1) and a 64-bit (Gen2) zip. The catalog lists it as **Open MPC Plugin Manager G2**,
 Verified on Gen1 and Gen2 (device tests on an MPC Live III, MPC OS 3.10.0.49, and a Force, MPC OS 3.9.1.2).
 
+## 2026-12-25: 3.0.0-beta.2 is out (read this first; the 2026-12-24 list below still holds where not changed here)
+**State:** `feature/manage-tab` at `5c2eb5a` and pushed, PR #112 still a draft. Pre-release `plugin-manager-app-v3.0.0-beta.2`: zips from a dry run of the release
+workflow (run 51705215521), renamed. It still calls itself 3.0.0. New since beta.1: jacob-sabella's screen work (PR #118), three-across home tiles, grey status
+bar, and a fix so that a folder copied over by hand also brings its display add-in.
+
+**Tested:** all 15 host test sections; Gen2 emulator on `5c2eb5a`; installed on the Live III, home page opened and looked right, the add-in refresh seen to work.
+**Not tested:** Gen1 and Force on hardware; data wheel, plugin update, phone web page and reboot with this build.
+
+**Gen1 emulator:** passed on `51382e9`, then failed four times (three on `5c2eb5a`, one with `51382e9`'s start scripts): SSH to the guest drops for a moment, or the
+catalog reload takes over 60 s. The guest journal shows no crash or memory shortage. Gen1 has no emulator result for `5c2eb5a`.
+
+**Fixed after beta.2, not released:** DISCOVER and MANAGE keep their own filters and search (a DISCOVER filter used to narrow MANAGE); cards with the
+CLOSED tag no longer repeat "Closed source"; README screens redrawn from the current pages (public catalog, a fake MPC in a container).
+
+**Gen1 emulator since:** three passes in a row on the fixed code, with a longer ssh connect timeout and logged retries in mpc-compat-tests
+(branch `app3-scenarios`). Gen2 emulator not rerun on the fixed code.
+
+**One zip (after beta.2):** the catalog pins one download per app, so the app is now one zip: Gen2 files at the top of `plugin-manager/`, Gen1 and Force
+ones in `armv7/`, picked by `uname -m` in the launcher scripts.
+
+**From the 2.x Manager:** it reads add-ins but not apps, so 3.0 is offered there as the add-in **`pm-app`**, "Plugin Manager 3" (the id of the 2.x
+"Plugin Manager App" add-in: who has that sees UPDATE, everyone else INSTALL). It is the display add-in with the whole app folder packed in it;
+the shim's stub unpacks it into `<content drive>/Launchers/` at MPC's next start and installs Addin Restore on a Gen2. Its `install.sh` refuses
+MPC OS older than 3.11 and takes out the 2.x add-in (and the 3.0 beta's `pm-shim`) first (`shim/addin/replace-old.sh`, `shim/patch_installer.py`).
+The zips keep the old names, `Plugin-Manager-App-<ver>-mpc-<arch>.zip`. The catalog entry is `catalog/plugins/pm-app.json`, renamed.
+
+**Device test, 2026-12-26 (Live III, 3.11.0.12), local builds of this code:** the add-in route (install as 2.x calls it, the app unpacked, Addin
+Restore, a plugin installed and removed, still there after a reboot), uninstall, then the single zip copied into Launchers with the first run. Gen1
+and Force: emulator only (the Force is on 3.10.1; its add-in refusal was checked on a PC). A CI release zip is a new build: check it opens on a device.
+
+**Before 3.0.0:** the catalog entry (`docs/catalog-entry-3.0.0.draft.json`; it needs the zip's sha256 and a device report for that zip: first run,
+normal use, uninstall), the site pages (mpc-vst-plugins branch `site/pm-3-release`, local), release notes (`docs/RELEASE_NOTES_3.0.0.md`).
+
+## 2026-12-24: 3.0.0-beta.1 is out for testers; what remains (this section replaces the older "Next" and "Open" lists)
+**State:** `feature/manage-tab` pushed (`7c885f9`), PR #112 still a draft, CI passing. Pre-release `plugin-manager-app-v3.0.0-beta.1` (both zips; install steps in its
+notes). 2.6.1 is still "Latest". New since 2026-12-23: the data wheel moves a highlight and a press opens the card; MANAGE has Apps and Controllers; they can be
+removed with an update waiting; a mode-button table per model; audit fixes. Host tests and both emulators pass. **Nothing in the beta has run on a device.**
+
+**1. Prove it on hardware**
+- Live III: the SD card install as in the beta notes, first run (OK and NOT NOW), wheel and press, MAIN / MENU, install / update / remove, the search keyboard and
+  questions, light and dark, uninstall, a reboot with Addin Restore.
+- Gen1 and Force on MPC OS 3.11 (testers; our Force is on 3.10.1): wheel press note, model names, uninstall (failed once on the Gen1 emulator, output not kept).
+
+**Hardware, 2026-12-24:** beta.1 installed by hand on the Live III (folder swapped, add-in installed with `install.sh -y -n`, MPC restarted). The user tested it
+by hand, including updating 20 plugins: all good. Not reported separately: first run from the SD card, uninstall, a reboot, Gen1 and Force.
+Site pages for 3.0 are live (mpc-vst-plugins #2004).
+
+**2. Tester feedback and issues**
+- #116 download stalls, #99 install fails on One G2: check they are gone in 3.0. #75, #64, #5: check whether they carry over. #11 data wheel: answer at release.
+- #114 RAM use per plugin: after 3.0.
+
+**3. Before the final 3.0.0**
+- Check the move from 2.x: remove the 2.x app, install 3.0, plugins and settings still there.
+- The beta calls itself 3.0.0: decide whether the final needs another number so beta testers are offered it.
+- Catalog entry for the app (zip, sha256, device report, root and port 8790 flags, `conflicts: ["pm-app"]`, min OS 3.11); remove the `pm-app` add-in entry. Self-update can only be tried once this exists.
+- README (still describes the 2.x add-in install), release notes, site install page.
+- Check the workflow's TOOLS_REF, run it, check the zips, publish, merge PR #112.
+
+**Waiting on others or on the user:** site pages for the 3.0 beta (branch site/pm-3-0 in mpc-vst-plugins, local); controller script PRs to their authors; GreasyCratez message;
+promo video (needs a free device, and a re-shoot with the wheel); cleanup of old backups on both devices.
+
+## 2026-12-23: the 3.0 screens are all native; thumbnails published (branch feature/manage-tab, draft PR #112)
+- Every screen is drawn by the daemon (src/native.h): DISCOVER (scrolling home with the site's shelves, grid or list), MANAGE (Installed / Updates), details, SETTINGS, ABOUT (under SETTINGS), LOCATIONS, PATCHES, the search keyboard, the restart and closed-source questions, the download. The skin pages remain as the fallback for menus.
+- Website colours; light and dark switch at once. Touch scroll and swipe, data wheel (the shim keeps it from MPC), mode buttons (Live III) close the Manager, EXIT is a tab.
+- Installed detection: escaped names in MPC's plugin list, manifest uid / name for hand-copied plugins.
+- Self-update: pm-self-update.sh in the new launcher folder copies a changed add-in and restarts the daemon. Not tried on a device (needs a catalog entry).
+- Tests: `tests/run_parallel.sh` (about 5 min, 8 cores) before a commit; `ONLY=quick tests/run.sh` (half a minute) while iterating.
+- Thumbnail tiles: mpc-vst-plugins #1988 merged (the site build writes tiles/). Check https://open-mpc.github.io/tiles/index.json.
+- Seen on the Live III (through the daemon's frame): home, MANAGE, SETTINGS, ABOUT. NOT tried there: install, update, remove through the new screens; the keyboard and questions.
+- Before release: version 3.0.0, the app's catalog entry (zip, sha256, device report, `conflicts: ["pm-app"]`), the 2.x upgrade, armv7 package and a Force on MPC OS 3.11. Release is held until then.
+- Related: issue #116 (2.6.1 downloads look stalled: the mode slot stops repainting after 3 s without a new frame); replied, no 2.6.2 for now.
+
+## 2026-12-22 (late): the 3.0 app is a launcher app; native screen; Apps and Controllers shelves (branch feature/manage-tab, draft PR #112, pushed to `cfe878e`)
+This section replaces the "Git" and "Next" lists of the 2026-12-21 section below, which are out of date. Full detail: DESIGN.md (the newest sections).
+
+**Decided:** 3.0+ is the app only, **MPC OS 3.11+ and the launcher method only**; the display shim is `openmpc-pm-shim.so` (no mode-slot code left; `modeslot/` is `shim/`); the 2.6 add-in app is removed first (the catalog entry for the new app will list `install.conflicts: ["pm-app"]`, and the Manager refuses while that add-in is installed). Memory notes: pm-3-0-launcher-only, pm-controllers-311-only.
+
+**Built (host tests, `MPC_VST=/home/sam/mpc-vst-plugins bash tests/run.sh` exits 0):**
+- Native DISCOVER screen drawn by the daemon over the running MPC through the shim (`PM_NATIVE=1`; src/native.h, nview.h, ui.h, tiles.h); kind pads and chips for All, Instruments, Effects, MIDI, Addins, Apps, Controllers. Details view, MANAGE, keyboard, scrolling, Recommended sort are not done there yet.
+- Launcher app package: `shim/package_launcher.sh` builds `Plugin-Manager-Launcher-<ver>-mpc-<arch>.zip` (one folder: launcher.json, button.png, the daemon, `pm-screen.sh`, `uninstall.sh`, and `addin/` with the shim installed as add-in `pm-shim` in `/data/mpc-addins/pm-shim`, state kept there). Only the aarch64 zip has been built.
+- Apps and Controllers shelves in the engine (`manager.c`: `shelf_load`, `do_tool`, `tool_root`, `mpc_os`): INSTALL / UPDATE / REMOVE (second tap within 6 s) for catalog entries of `kind: "tool"` (device_apps.json) and for controller scripts (controllers.json), zip names checked before unpacking, sha256, atomic swap, `.pm-installed` marker, `install.conflicts`, `min_os` against `/usr/share/Akai/SME0/VERSION`. Tests: `tests/tools_engine_test.c`.
+
+**Device-tested on the Live III (3.11.0.12) with fixtures and a test daemon:** install, list in MPC (Mode menu page 3), remove for a launcher app and a controller script; min_os hides INSTALL. Two bugs found and fixed there (see DESIGN.md). **Not tested:** the Force (it is on 3.10.1.12; needs the 3.11 upgrade), the real catalog, the release zip run as a launcher, the first run through the real launcher heartbeat, the armv7 zip.
+
+**Site and catalog (open-mpc/mpc-vst-plugins):** PR #1925 (`catalog/controllers`): the Controllers section (`catalog/controllers.json`, checker, spec, the live site shelf, `tools/package_controller.py`), launcher apps (`kind: "tool"`), `docs/ADDING_TO_THE_CATALOG.md` and the `catalog-add-entry` skill. `catalog/launcher-tools` is pushed too (contained in #1925). `catalog/thumb-tiles` (tiles, about 40 MB) is pushed and not published to the live site. `catalog/pin-checksums` (jhirn) is uncommitted in /home/sam/mpc-site-feedback; ask first. No real entries exist yet.
+**Controller script PRs (sent 2026-12-22, awaiting their authors):** open-mpc/mpc-controllers #20 (README); fuzboxz/mpc-launchpad-pro-mk3 #6, mpc-launchcontrolxl-mk3 #2, mpc-launchpad-mini-mk3 #1 (an unsigned 3.11 package script and release workflow; forks under the user's account). A catalog entry needs the author's release, a real 3.11 device report and the author's agreement.
+
+**Open:** the catalog entry and release for the Plugin Manager launcher app itself (real zip, sha256, device report, reviewed flags: root and network port 8790; remove the `pm-app` add-in entry at release); armv7 launcher zip and a Force test after its 3.11 upgrade; the old skin has no Controllers pad (retire it); native details page and MANAGE; publish the tiles on the site (ask); jhirn pin-checksums reply; PR #1923 "10 new plugins per developer per week" placeholder; cleanup list (old dirs, backups, drmprobe, worktrees, `/nvme/pm-pre-shim-backup-20261222` on the Live III, `/data/pm-pre-shim-backup-20261222` on the Force) awaits sign-off. Both devices still run the earlier build named `modeslot.so`; the renamed shim and the launcher zip have not been installed on either.
+Rules: ask before pushing, publishing, merging or deploying to a device; the user approves each one.
+
+## 2026-12-21: DISCOVER shelf home, 3.0 direction (branch feature/manage-tab, draft PR #112)
+**Git:** pushed to `f57139c`. Local, not pushed: `b404c7f` (What's new wrap, unbuilt), `65193ed` (DESIGN shelf note), `292c5b4`
+(shelf engine). Uncommitted: the shelf layout (`vst/make_shelf.py`, images, params 549, `src/manager.c`, `tests/drive.c`) and
+DESIGN.md "3.0 roadmap". Ask before committing to main or pushing.
+
+**Shelf home (DISCOVER):** kind pads, New this week (batch tiles, pager), Picks, SHELVES back; only plugins not installed.
+Live III, build #7: pads, tiles (initials and screenshots), PICKS label, batch tile -> developer list, detail and BACK all
+right. Bug left: the New pager arrows stayed over lists; fixed (`hn_more`/`hn_less` "hide"), `exfat-sd` test passes, build #8
+running (`b-shelf8.log` in the session scratchpad). Not checked: dark theme, INSTALL from a Pick, full `tests/run.sh`, the Force.
+Skin rules learned: arts draw under all readouts/buttons; a readout's plate bakes from arts with its own `when=`; hidden list
+rows' plates cover arts (use a button picture for labels over them); a picture costs ~506 components.
+
+**Next (in order):**
+1. Build #8 on the Live III: arrows gone over lists and detail.
+2. Kind pads x6: Instruments, Effects, MIDI (role midi), Addins, Apps (MPC device apps only, site `device_apps.json`, e.g.
+   Live OS; no computer apps; info + link first, install later), Controllers (hidden while empty; first ones from
+   `mpc-controllers`). Plus a STYLE menu per kind (catalog `style`, counts, "All" first, a clearable chip). One skin build.
+3. Recommended sort + likes / Works-for-me counts (public counts file, fallback downloads; 3+ reports replace the tested badge).
+4. Full `tests/run.sh`, commit, ask to push; Force armv7 build and install (ask).
+
+**3.0 direction (decided 2026-12-22):** 2.6.1 is the last Plugin Manager VST; 3.0 and later are the app only, drawn over a running MPC (Force Shadow's display swap). The VST line gets fixes only. `feature/manage-tab` (draft PR #112, local commit 786ce09, unpushed) is parked as the basis for the app: its engine work carries over, its skin work does not ship as a VST. Live III probe 2026-12-21 fits the model; see DESIGN.md "3.0 roadmap" (rotation per model incl. XL, emulator limits, website install guide/helper, 3.11 USB stick installer). The 3.0.0 release hold (memory pm-3-0-release-hold) now means the app.
+
+**Live III state:** build #7 installed (`.so` d262d07a, light theme); previous in `.old` and `openmpc_pm_g2.so.prev`;
+`/nvme/pm-pre-shelf-backup`; probe log and drop-in backup in `/data/mpc-addins/drmprobe/` (probe out of the preload list,
+gone at the next MPC restart). Clean up after sign-off (ask).
+
+### 2.6.1 (fixes only; worktree /home/sam/pm-fix261, branch fix/addin-lib-261, PR #111)
+
+In 2.6.1: (1) addin updates use the newer installer library when the release carries an older one (#111, done); (2) the always-on server (daemon) refreshes by itself when what is installed changes behind it (an APPLY from the plugin on a track, an MPC restart): `watch_stamp` + the idle 5 s look in `worker()`, test `watchstate` in the `web` section of tests/run.sh (done, uncommitted); version bumped to 2.6.1 in src/manager.c (uncommitted).
+Not in 2.6.1, for 3.0: the shared queue between the daemon and the plugin, removals without a download (changes what installs put in the folder), the DISCOVER shelf, kind pads, STYLE menu, New tile per developer, everything on feature/manage-tab. Port the daemon refresh fix to feature/manage-tab (same worker loop) after 2.6.1.
+Release steps (nothing outward done yet): full tests/run.sh; commit; push (updates #111); merge #111; run the two workflows (plugin-manager.yml, plugin-manager-app.yml) as a dry run, then for real (they make draft releases); catalog entries in mpc-vst-plugins for the new versions; device check (Live III app and plugin, Force); publish the drafts; announce.
+
+### 2.6.1 release state (2026-12-22)
+
+#111 merged (admin) as 9dca54c; both workflows run (dry_run off): drafts plugin-manager-g2-v2.6.1 and plugin-manager-app-v2.6.1 exist, unpublished, zips checked to say 2.6.1. The rescan fix was checked on the Live III and the Force by swapping only the 2.6.1 daemon into /data/mpc-addins/pm-app (backups: openmpc-pm-daemon.bak-260 on each; service restarted, MPC not): touching the state file made the daemon log "the installed state changed outside: refreshing" within about 20 s. NOT device-tested: the full app installer, the plugin on a track, the addin-lib fix.
+Decision (user, 2026-12-22): no 3.9.1 stick and no pin changes for 2.6.x (2.6.0 had none either; g2-stick-v2.5.4 stays). So tools/pm_release.py is not run; publishing is `gh release edit <tag> --draft=false` for the two drafts. After publishing, dispatch thumbs.yml so thumbs-pack.json/.zip are attached to 2.6.1 (until then the Manager logs "no index for 2.6.1").
+
+### Status, 2026-12-21 late (overnight run)
+
+- 2.6.1: committed and pushed to fix/addin-lib-261 (dca8ae6, PR #111, title and text updated); full tests/run.sh passed offline (exit 0). NOT merged, no workflow run, nothing published: each needs the user's go-ahead. Device check of the rescan fix still to do (needs the 2.6.1 daemon binary: the workflow's dry-run artifact).
+- feature/manage-tab (uncommitted): rescan fix ported (version left at 2.6.0); New this week is one tile per developer for the week (home_new; tile text "latest <day>" for a batch); kind_of / role midi / stylef / style_* fields; four kind pads (Instruments, Effects, MIDI, Addins; engine kinds 1, 2, 4, 3); KIND menu has a MIDI row; STYLE chip left of the search (style_show) and a two-column STYLE menu (style_hl r1..r16); shelf test passes offline. Skin build #9 started (log scratchpad/b-shelf9.log). Apps pad deferred (needs device_apps.json read by the engine and an info-only detail page).
+- Site: PR #1904 merged (New This Week per developer, detail page, app cards); #1898, #1899 merged.
+
+### Open jobs added 2026-12-21 (evening)
+
+- **Signals for apps (the "signals job").** Works for me and likes for Apps (device apps), Companion Apps and later Controller scripts. The community service (Worker, its own org repo with secrets, `GET /api/counts` and the POSTs) rejects any id that is not in `catalog.json` / `catalog-closed.json`, so it must first accept app ids: proposed `app-<id>` (companion, apps.json), `sys-<id>` (device apps, device_apps.json) and later `ctl-<id>`, checked against those files' ids. Then: site `APP_SIGNALS = true` in `tools/catalog_proto/app.js` (PR #1904 leaves it off), counts and buttons on the app cards and a detail page; the Manager's Apps pad and detail show the same counts. Not started in the service.
+- **Manager: New this week per developer.** The site's New This Week is now one tile per developer for the whole week (PR #1904); the Manager's `home_new` still makes one tile per developer per day. Change it to match, then fix `tests/drive.c` and the skin text ("N plugins from M developers").
+- **Web page background program** (`openmpc-pm-app`): rescan after APPLY / an MPC restart (its list stayed stale today); one shared queue between the program and the open plugin.
+- **Removals without a download:** save `uninstall.sh` and the helpers into the plugin's folder at install (as addins do), so REMOVE needs no network (`prepare()`, manager.c).
+- **Kind pads and STYLE menu:** engine and tests done (kind_of, role midi, stylef, style_* fields, params appended); still to do: Apps pad from `device_apps.json`, the skin (six pads, KIND menu rows 5-6, STYLE chip and menu), one skin build, then device check.
+
 ## 2026-12-13: 2.4.0, free closed-source plugins and the MPC X / XL update screen (offline only)
 Built and tested offline (`ONLY=closed`); 2.4.0 is a draft until the device checks pass. The catalog part is merged
 (mpc-vst-plugins #1563); there are no closed entries yet. Design: DESIGN.md 6b, "Free closed-source plugins".

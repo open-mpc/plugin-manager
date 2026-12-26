@@ -2,6 +2,8 @@
 # Offline tests in the gcc:12 Docker image, which runs on a network with no route out: the catalog the fake devices browse is tests/catalog-snapshot.json
 # (a frozen extract of the live one; tests/snapshot_catalog.py refreshes it) and every download is a local stand-in (tests/fixture.py).
 #   ONLY=<section> tests/run.sh   one section (ONLY=devices:2/4: a quarter of the fake devices, as CI runs them) (devices addins links regress vst2 pick closed theme safety arch web splash) in a minute or two; no ONLY: everything (about 9 minutes)
+#   ONLY=quick tests/run.sh       no section of that name: the builds and the screen, shim and drawing tests only (half a minute)
+#   tests/run_parallel.sh         every section side by side (about 5 minutes on 8 cores)
 #   tests/run.sh            the wrapper host test, each fake device in tests/devices/, then the addin flow against
 #                           an offline fixture (tests/fixture.py: three addin packages and a file:// catalog)
 # A fake device is a shell script that builds the device's files inside the container: MPC.settings (the real format,
@@ -23,11 +25,25 @@ SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1"
 want() { [ -z "$ONLY" ] || [ "${ONLY%%:*}" = "$1" ]; }   # ONLY=devices:2/4 runs every 4th fake device from the 2nd (CI shards)   # ONLY=safety: just that section (devices, addins, links, pick, theme, safety, arch, web, splash)
 export PM_TAPMS=40   # the double-tap window, short (FS_ANY builds only)
 export PM_GLIBC=2.39   # a Gen2 / MPC OS 3.x glibc: the container has 2.36, which reads as OS 2.x and refused the live catalog packages (a 120 s wait per device)
-LIVE="-DCATALOG_URL=\"file:///p/vst/build/tests/catalog-live.json\" -DCATALOG_URL_FALLBACK=\"\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches-live.json\" -DPATCHES_URL_FALLBACK=\"\""   # "the catalog": the snapshot
+LIVE="-DCATALOG_URL=\"file:///p/vst/build/tests/catalog-live.json\" -DCATALOG_URL_FALLBACK=\"\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches-live.json\" -DPATCHES_URL_FALLBACK=\"\" -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_apps.json\" -DTILES_BASE=\"file:///p/vst/build/tests/tiles/\""   # "the catalog": the snapshot
 gcc $SAN $LIVE -std=gnu11 -w -Ivst/build src/manager.c /mv/tools/host_test.c /mv/wrapper/vst2_wrap.c -lpthread -ldl -lm -o /tmp/host_test
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/dispswap_test.c -lpthread -ldl -o /tmp/dispswap_test; /tmp/dispswap_test   # the display swap shim: request rewrite, rotation, touch, EXIT
+sh tests/self_update_test.sh   # pm-self-update.sh: after the app updates itself, the add-in and the new daemon
+sh tests/swap_script_test.sh   # pm-screen.sh: the swap or the full-screen mode, and the heartbeat
+sh tests/bundle_start_test.sh   # pm-shim-start.sh: the app packed in the "Plugin Manager 3" add-in (for the 2.x Manager)
+sh tests/replace_old_test.sh   # the new add-in installer takes out the 2.x add-in of the same id, and the add-in of the 3.0 beta
+sh tests/first_run_script_test.sh   # pm-screen.sh: the first-run card, the add-in installer, Addin Restore on a Gen2, NOT NOW
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/tiles_test.c -o /tmp/tiles_test; /tmp/tiles_test   # the thumbnail tiles: index reader, tile check, cache (src/tiles.h)
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/wheel_test.c -o /tmp/wheel_test; /tmp/wheel_test   # the data wheel taken out of the control surface MIDI (src/pmwheel.h)
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/ui_test.c -lm -o /tmp/ui_test; /tmp/ui_test   # the native screen drawing kit (src/ui.h)
+gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/native_test.c -lm -o /tmp/native_test; /tmp/native_test   # the native DISCOVER screen (src/native.h)
 if want devices; then
 (cd /tmp && ./host_test | tail -n 1)
 gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive
+gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/tiles_engine_test.c -lpthread -ldl -o /tmp/tiles_engine; /tmp/tiles_engine   # the engine fetches, keeps and serves the thumbnail tiles (fixture over file://)
+gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/native_engine_test.c -lpthread -ldl -lm -o /tmp/native_engine; /tmp/native_engine   # the native screen against the engine: snapshot, picture, taps
+gcc $SAN -DFS_ANY=1 $LIVE -std=gnu11 -w tests/wheel_screen_test.c -lpthread -ldl -lm -o /tmp/wheel_screen; /tmp/wheel_screen   # the data wheel from card to card, with the drawing code of the daemon
+gcc $SAN -DFS_ANY=1 $LIVE -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_tools.json\" -DCONTROLLERS_URL=\"file:///p/vst/build/tests/controllers.json\" -std=gnu11 -w tests/tools_engine_test.c -lpthread -ldl -lm -o /tmp/tools_engine; /tmp/tools_engine   # launcher apps from the Apps shelf: install, update, remove, refusals
 SHARD=; case "$ONLY" in devices:*/*) SHARD="${ONLY#devices:}";; esac
 n=0
 for dev in tests/devices/${DEV:-*}.sh; do
@@ -62,7 +78,7 @@ fi # devices
 if want addins; then
 echo "== addins (offline fixture)"
 fi # addins-head
-gcc $SAN -DFS_ANY=1 -DCATALOG_URL=\"file:///p/vst/build/tests/catalog.json\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches.json\" -DTHUMBS_URL=\"file:///p/vst/build/tests/thumbs-pack.json\" -DTHUMBS_ZIP_URL=\"file:///p/vst/build/tests/thumbs-pack.zip\" -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive_addins
+gcc $SAN -DFS_ANY=1 -DCATALOG_URL=\"file:///p/vst/build/tests/catalog.json\" -DPATCHES_URL=\"file:///p/vst/build/tests/patches.json\" -DDEVICE_APPS_URL=\"file:///p/vst/build/tests/device_apps.json\" -DTHUMBS_URL=\"file:///p/vst/build/tests/thumbs-pack.json\" -DTHUMBS_ZIP_URL=\"file:///p/vst/build/tests/thumbs-pack.zip\" -std=gnu11 -w src/manager.c tests/drive.c -lpthread -ldl -o /tmp/drive_addins
 if want addins; then
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
 rm -rf /tmp/openmpc-pm; sh tests/devices/mpc-one.sh && sh tests/addins.sh && /tmp/drive_addins addinroom > /tmp/addinroom.out 2>&1 || true   # #99: no room on /data
@@ -150,6 +166,16 @@ grep -q 54574e31 /media/az01-internal/Settings/MPC/MPC.settings || { echo "FAIL:
 rm -rf /tmp/openmpc-pm; /tmp/drive_addins twin > /tmp/reg-twin.out
 grep -q "card 1: TB .*state=3 inst=1" /tmp/reg-twin.out || { cat /tmp/reg-twin.out; echo "FAIL #22: Twin B is not listed as installed"; exit 1; }
 grep -q "card 2: -" /tmp/reg-twin.out || { cat /tmp/reg-twin.out; echo "FAIL #22: Twin A counted as installed through the shared uid"; exit 1; }
+# plugins put on the drive by hand (no mpc-plugin.json): MPC lists "Xamp &amp; Co" (an escaped name and path), and "DLY X Digital Pitch" is the catalog
+# "XLYX - Digital Delay & Pitch": both are installed, found by the escaped name and by the release manifest uid; the others stay available
+sh tests/devices/mpc-one.sh
+H="/media/az01-internal/Synths/acme - VST - Xamp & Co"; mkdir -p "$H"; : > "$H/amp.so"
+D="/media/az01-internal/Synths/acme - VST - DLY X Digital Pitch"; mkdir -p "$D"; : > "$D/dlyx.so"
+sed -i "s|</KNOWNPLUGINS>\r\$|<PLUGIN name=\"Xamp \&amp; Co\" descriptiveName=\"Xamp \&amp; Co\" format=\"VST\" category=\"Fx\" manufacturer=\"acme\" version=\"1.0\" file=\"/media/az01-internal/Synths/acme - VST - Xamp \&amp; Co/amp.so\" uid=\"414d5043\" isInstrument=\"0\"/><PLUGIN name=\"DLY X Digital Pitch\" descriptiveName=\"DLY X Digital Pitch\" format=\"VST\" category=\"Fx\" manufacturer=\"acme\" version=\"1.0\" file=\"$D/dlyx.so\" uid=\"44594c58\" isInstrument=\"0\"/></KNOWNPLUGINS>\r|" /media/az01-internal/Settings/MPC/MPC.settings
+grep -q "Xamp &amp; Co" /media/az01-internal/Settings/MPC/MPC.settings || { echo "FAIL: test setup (by hand)"; exit 1; }
+rm -rf /tmp/openmpc-pm; /tmp/drive_addins hand > /tmp/reg-hand.out
+grep -q "\[XC|FX\] state=3 inst=1" /tmp/reg-hand.out || { cat /tmp/reg-hand.out; echo "FAIL: Xamp & Co (escaped name in MPC list) is not listed as installed"; exit 1; }
+grep -q "\[XD|FX\] state=3 inst=1" /tmp/reg-hand.out || { cat /tmp/reg-hand.out; echo "FAIL: a plugin with another name in MPC (told by the manifest uid) is not listed as installed"; exit 1; }
 # #5: an addin on an MPC with no writable /data says so, not "has no install location" (which is about the Synths folders)
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media; sh tests/devices/mpc-one.sh
 rm -rf /tmp/openmpc-pm; /tmp/drive_addins one "Beta addin" 3 > /tmp/reg-noaddin.out || true
@@ -158,9 +184,9 @@ grep -qF "this MPC has no writable /data/mpc-addins for addins" /tmp/reg-noaddin
 # #11: the data wheel moves a highlight over the cards across pages, its press opens the details, and an open view or menu keeps the input
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media; sh tests/devices/mpc-one.sh && sh tests/addins.sh
 rm -rf /tmp/openmpc-pm; /tmp/drive_addins wheel > /tmp/reg-wheel.out
-for l in "start: hl=00000 wsel=0 page=1 / 3" "wsel 4: hl=00100 wsel=4" "wsel 5: hl=00100 wsel=5" "wsel 14: hl=00100 wsel=14 page=2 / 3" \
-         "wsel 9999: wsel=27 page=3 / 3" "wsel -3: hl=10000 wsel=0 page=1 / 3" "page_next: hl=00010 wsel=16 page=2 / 3" \
-         "qpage 0: hl=10000 wsel=0 page=1 / 3" "qpage 1: hl=10000 wsel=0 page=1 / 3" "qpage 4: hl=10000 wsel=20 page=3 / 3 qpage=4" \
+for l in "start: hl=00000 wsel=0 page=1 / 4" "wsel 4: hl=00100 wsel=4" "wsel 5: hl=00100 wsel=5" "wsel 14: hl=00100 wsel=14 page=2 / 4" \
+         "wsel 9999: wsel=31 page=4 / 4" "wsel -3: hl=10000 wsel=0 page=1 / 4" "page_next: hl=00010 wsel=16 page=2 / 4" \
+         "qpage 0: hl=10000 wsel=0 page=1 / 4" "qpage 1: hl=10000 wsel=0 page=1 / 4" "qpage 4: hl=10000 wsel=20 page=3 / 4 qpage=4" \
          "press: view=1 hl=00000" "in details: wsel=2" "back: view=0 hl=01000" "touch r4: hl=00010 wsel=6" "menu open: wsel=6" "kind changed: hl=00000"; do
   grep -qxF -- "$l" /tmp/reg-wheel.out || { cat /tmp/reg-wheel.out; echo "FAIL #11: lacks: $l"; exit 1; }
 done
@@ -454,7 +480,7 @@ grep -qxF "/media/CARD/Synths" /media/az01-internal/.openmpcpm-target
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
 sh tests/devices/loc-unlisted.sh
 /tmp/drive_addins locreg > /tmp/locreg.out
-grep -qF "queued: reg=2 |Queued: press APPLY on the PLUGINS tab (MPC restarts)| apply=" /tmp/locreg.out || { cat /tmp/locreg.out; exit 1; }
+grep -qF "queued: reg=2 |Queued: press APPLY on the MANAGE tab (MPC restarts)| apply=" /tmp/locreg.out || { cat /tmp/locreg.out; exit 1; }
 grep -qF "cancelled: reg=1" /tmp/locreg.out && grep -qF "prepared: apply=3" /tmp/locreg.out || { cat /tmp/locreg.out; exit 1; }
 grep -qF "register location /media/STICK/Synths" /tmp/openmpc-pm/apply.sh || { cat /tmp/openmpc-pm/apply.sh | tail -20; exit 1; }
 cp /media/az01-internal/Settings/MPC/MPC.settings /tmp/ms.before
@@ -626,68 +652,76 @@ printf "pid\t99999\nbegin\tthumbs\t/tmp/own\tPlugin Skins.dark\n" > /tmp/thumbs.
 sh /p/src/recover.sh /tmp/thumbs.journal /tmp/thumbs.res | grep -q "thumbnails (Plugin Skins.dark): the skin was put back" && [ -f "/tmp/own/Plugin Skins.dark/.theme" ] && [ ! -e /tmp/own/.thumbs.old ] && [ ! -e /tmp/own/.thumbs.new ] \
   || { ls -la /tmp/own; echo "FAIL: recover.sh and a cut-off thumbnail step"; exit 1; }
 # the Plugin Manager app (DESIGN 6c phase 4): APPLY also keeps the pack in the app folder, and pm-app-start.sh lays it over the app skin
-A=/data/mpc-addins/pm-app; rm -rf "$A" /run/openmpc-pm-app; mkdir -p "$A" /tmp/appskin
-printf "#!/bin/sh\nexit 0\n" > "$A/openmpc-pm-daemon"; chmod +x "$A/openmpc-pm-daemon"; cp /p/modeslot/app/pm-app-start.sh "$A/"
-rm -rf "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; tar -C /tmp/appskin -cf "$A/pm-skin.tar" "Plugin Skins"
+A=/data/mpc-addins/pm-app; AF=/tmp/pm-launcher/plugin-manager   # the shim add-in folder keeps the state; the launcher app folder has the program
+export PM_UNAME=aarch64   # the launcher scripts pick their programs by CPU: this fake app has the Gen2 ones, at its top
+rm -rf "$A" /tmp/pm-launcher /run/openmpc-pm-app; mkdir -p "$A" "$AF" /tmp/appskin; echo "$AF" > "$A/app.dir"
+printf "#!/bin/sh\nexit 0\n" > "$AF/openmpc-pm-daemon"; chmod +x "$AF/openmpc-pm-daemon"; cp /p/shim/app/pm-app-start.sh "$AF/"
+mkdir -p "$AF/armv7"; ln -sf ../openmpc-pm-daemon "$AF/armv7/openmpc-pm-daemon"   # the daemon runs scripts with a clean environment (no PM_UNAME): on this PC they look in armv7/
+rm -rf "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; tar -C /tmp/appskin -cf "$AF/pm-skin.tar" "Plugin Skins"
 thumbs_reset
 /tmp/drive_addins thumbs > /tmp/thumbs-app.out; sh /tmp/openmpc-pm/apply.sh
 [ "$(cat "$A/thumbs/rev")" = 202611300001 ] && [ -f "$A/thumbs/light/.thumbs-manifest" ] && [ -f "$A/thumbs/common/sh_shot_beta.png" ] && [ -f "/tmp/own/Plugin Skins.dark/sh_new_beta.png" ] \
   && [ ! -e "$A/thumbs.new" ] || { cat /tmp/thumbs-app.out; ls -la "$A"; echo "FAIL: APPLY keeps the pack for the app and updates the plugin"; exit 1; }
-sh "$A/pm-app-start.sh" 2> /tmp/app-start.out
+sh "$AF/pm-app-start.sh" 2> /tmp/app-start.out
 grep -q "thumbnail pack 202611300001 laid over the skin" /tmp/app-start.out && [ -f "/run/openmpc-pm-app/Plugin Skins/sh_new_beta.png" ] && [ -f "/run/openmpc-pm-app/Plugin Skins/sh_shot_beta.png" ] \
   && [ "$(cat "/run/openmpc-pm-app/Plugin Skins/.thumbs-rev")" = 202611300001 ] || { cat /tmp/app-start.out; echo "FAIL: pm-app-start.sh and the pack"; exit 1; }
-sh "$A/pm-app-start.sh" 2> /tmp/app-start2.out
+sh "$AF/pm-app-start.sh" 2> /tmp/app-start2.out
 ! grep -q "thumbnail pack" /tmp/app-start2.out || { cat /tmp/app-start2.out; echo "FAIL: the pack is laid again with nothing changed"; exit 1; }
+# a folder copied over by hand: its newer display add-in replaces the installed one at the next start
+cp /p/shim/app/pm-self-update.sh "$AF/"; mkdir -p "$AF/addin"; echo new > "$AF/addin/openmpc-pm-shim.so"; echo old > "$A/openmpc-pm-shim.so"
+sh "$AF/pm-app-start.sh" 2> /tmp/app-start-addin.out
+cmp -s "$AF/addin/openmpc-pm-shim.so" "$A/openmpc-pm-shim.so" && grep -q "the display add-in was updated" /tmp/app-start-addin.out || { cat /tmp/app-start-addin.out; echo "FAIL: the add-in of a copied folder"; exit 1; }
+rm -rf "$AF/addin" "$AF/pm-self-update.sh" "$A/openmpc-pm-shim.so"
 # a pack that does not fit the app skin (made for another build): the packaged skin, logged once, not tried at every start
 echo 202611300009 > "$A/thumbs/rev"; echo other > "$A/thumbs/light/sh_new_beta.png"
-sh "$A/pm-app-start.sh" 2> /tmp/app-start3.out; sh "$A/pm-app-start.sh" 2> /tmp/app-start4.out
+sh "$AF/pm-app-start.sh" 2> /tmp/app-start3.out; sh "$AF/pm-app-start.sh" 2> /tmp/app-start4.out
 grep -q "does not fit this skin" /tmp/app-start3.out && ! grep -q "thumbnail pack" /tmp/app-start4.out && [ ! -e "/run/openmpc-pm-app/Plugin Skins/sh_new_beta.png" ] \
   && [ -f "/run/openmpc-pm-app/Plugin Skins/TUI.json" ] && [ ! -e /run/openmpc-pm-app/thumbs.new ] || { cat /tmp/app-start3.out /tmp/app-start4.out; echo "FAIL: a pack that does not fit"; exit 1; }
 # the app alone (its engine has no theme skins in its folder): the pack is offered for the app and only its store changes
 rm -rf "$A/thumbs" /tmp/openmpc-pm; PM_OWN=/tmp/no-such-folder /tmp/drive_addins thumbs > /tmp/thumbs-app2.out; sh /tmp/openmpc-pm/apply.sh
 grep -qF "start: can=1 |1 NEW|" /tmp/thumbs-app2.out && [ "$(cat "$A/thumbs/rev")" = 202611300001 ] || { cat /tmp/thumbs-app2.out; echo "FAIL: the app engine and the pack"; exit 1; }
-# the app has the theme switch too: both skins in pm-skin.tar, the choice saved in the app folder by APPLY, laid out by pm-app-start.sh
+# the app has the theme switch too: both skins in pm-skin.tar, the choice saved in the app folder and laid out by pm-app-start.sh, at once
 rm -rf "$A/thumbs" "$A/theme" /run/openmpc-pm-app /tmp/openmpc-pm /tmp/appskin; mkdir -p /tmp/appskin
 cp -a "$TS/old/Plugin Skins.light" "/tmp/appskin/Plugin Skins"; cp -a "$TS/old/Plugin Skins.dark" "/tmp/appskin/Plugin Skins.dark"
 echo light > "/tmp/appskin/Plugin Skins/.theme"; echo dark > "/tmp/appskin/Plugin Skins.dark/.theme"
-tar -C /tmp/appskin -cf "$A/pm-skin.tar" "Plugin Skins" "Plugin Skins.dark"; rm -f /run/openmpc-pm-app/skin.ok
-S="/run/openmpc-pm-app/Plugin Skins"; sh "$A/pm-app-start.sh" 2> /tmp/app-t1.out
+tar -C /tmp/appskin -cf "$AF/pm-skin.tar" "Plugin Skins" "Plugin Skins.dark"; rm -f /run/openmpc-pm-app/skin.ok
+S="/run/openmpc-pm-app/Plugin Skins"; sh "$AF/pm-app-start.sh" 2> /tmp/app-t1.out
 [ "$(cat "$S/.theme")" = light ] && [ -d "$S.dark" ] || { cat /tmp/app-t1.out; echo "FAIL: the app starts light with the dark skin beside it"; exit 1; }
-echo dark > "$A/theme"; sh "$A/pm-app-start.sh" 2> /tmp/app-t2.out
+echo dark > "$A/theme"; sh "$AF/pm-app-start.sh" 2> /tmp/app-t2.out
 [ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t2.out; echo "FAIL: the saved dark theme is laid out"; exit 1; }
-rm -rf /run/openmpc-pm-app; sh "$A/pm-app-start.sh" 2> /tmp/app-t3.out
+rm -rf /run/openmpc-pm-app; sh "$AF/pm-app-start.sh" 2> /tmp/app-t3.out
 [ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t3.out; echo "FAIL: dark survives a reboot"; exit 1; }
-rm -f "$A/theme"; sh "$A/pm-app-start.sh" 2> /tmp/app-t4.out
+rm -f "$A/theme"; sh "$AF/pm-app-start.sh" 2> /tmp/app-t4.out
 [ "$(cat "$S/.theme")" = light ] || { cat /tmp/app-t4.out; echo "FAIL: back to light"; exit 1; }
-rm -f /tmp/openmpc-pm/apply.sh; PM_OWN="$A" PM_PAGE_SKIN="$S" /tmp/drive_addins apptheme > /tmp/app-t5.out
-grep -q "^APPTHEME can=1 now=LIGHT" /tmp/app-t5.out && grep -q "^APPTHEME ready=3" /tmp/app-t5.out || { cat /tmp/app-t5.out; echo "FAIL: the app engine offers the theme"; exit 1; }
-sh /tmp/openmpc-pm/apply.sh > /tmp/app-t6.out 2>&1
-[ "$(cat "$A/theme")" = dark ] && [ "$(cat "$S/.theme")" = light ] || { cat /tmp/app-t6.out; echo "FAIL: APPLY saves the choice and leaves the running skin"; exit 1; }
-sh "$A/pm-app-start.sh" 2> /tmp/app-t7.out
-[ "$(cat "$S/.theme")" = dark ] || { cat /tmp/app-t7.out; echo "FAIL: the start after APPLY is dark"; exit 1; }
+PM_OWN="$A" PM_PAGE_SKIN="$S" /tmp/drive_addins apptheme > /tmp/app-t5.out
+grep -q "^APPTHEME can=1 now=LIGHT" /tmp/app-t5.out && grep -q "^APPTHEME gen=1 now=DARK\r\? apply=0" /tmp/app-t5.out || { cat /tmp/app-t5.out; echo "FAIL: the app engine switches the theme at once"; exit 1; }
+[ "$(cat "$A/theme")" = dark ] && [ "$(cat "$S/.theme")" = dark ] && [ -d "$S.dark" ] || { cat /tmp/app-t5.out; echo "FAIL: the choice is saved and the running skin is laid again"; exit 1; }
 PM_OWN="$A" PM_PAGE_SKIN="$S" /tmp/drive_addins themeshow2 > /tmp/app-t8.out
 grep -q "^APPTHEME can=1 now=DARK\r\?$" /tmp/app-t8.out || { cat /tmp/app-t8.out; echo "FAIL: nothing left to apply"; exit 1; }
 find /media /sdcard /nvme /data -name .openmpcpm-theme -delete 2>/dev/null || true
-# one tile in MENU: modeslot.so says in OMM_SLOT whether it made its own. Refused, on an MPC that knows launchers: a launcher is
-# added. Not set (the launcher was pressed): it stays. Installed: a leftover one is removed, on any drive, and nothing else there
-LA="/nvme/MPC Documents/Launchers/OpenMPC Plugin Manager"; LB="/media/acvs-content/MPC Documents/Launchers/OpenMPC Plugin Manager"
-mkdir -p "/nvme/MPC Documents/Launchers/Other" "$LB"; echo icon > "$A/icon.png"; echo old > "$LB/launcher.json"
-[ ! -e /usr/bin/MPC ] || { echo "FAIL: the container has an MPC"; exit 1; }
-printf "ELF\0no such feature\0" > /usr/bin/MPC
-lwait() { i=0; while [ -e /run/openmpc-pm-app/launcher.busy ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; }   # the launcher is added in the background
-OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l1.out; lwait
-[ ! -e "$LA" ] || { echo "FAIL: a launcher on an MPC without launchers"; exit 1; }
-printf "ELF\0Enhancements.Launchers\0more" > /usr/bin/MPC
-sh "$A/pm-app-start.sh" 2> /tmp/app-l2.out
-[ ! -e "$LA" ] || { echo "FAIL: a launcher although modeslot.so did not say refused"; exit 1; }
-OMM_SLOT=refused sh "$A/pm-app-start.sh" 2> /tmp/app-l3.out; lwait
-[ -f "$LA/launcher.json" ] && [ -f "$LA/launch.sh" ] && cmp -s "$A/icon.png" "$LA/button.png" || { cat /tmp/app-l3.out; ls -laR /nvme; echo "FAIL: no launcher where the slot is refused"; exit 1; }
-sh "$A/pm-app-start.sh" 2> /tmp/app-l4.out
-[ -f "$LA/launcher.json" ] || { echo "FAIL: pressing the launcher removed it"; exit 1; }
-OMM_SLOT=installed sh "$A/pm-app-start.sh" 2> /tmp/app-l5.out
-[ ! -e "$LA" ] && [ ! -e "$LB" ] && [ -d "/nvme/MPC Documents/Launchers/Other" ] && grep -q "removed the launcher" /tmp/app-l5.out || { cat /tmp/app-l5.out; echo "FAIL: two tiles: the launcher stays beside the mode slot"; exit 1; }
-rm -rf /usr/bin/MPC "/nvme/MPC Documents/Launchers" "/media/acvs-content/MPC Documents/Launchers"
-rm -rf "$A" /run/openmpc-pm-app
+# the launcher app: the app folder is the launcher, so the start script makes no tile (whatever OMM_SLOT says), and it records its folder in app.dir
+mkdir -p "/nvme/MPC Documents"; echo wrong > "$A/app.dir"
+OMM_SLOT=refused sh "$AF/pm-app-start.sh" 2> /tmp/app-l1.out
+[ "$(cat "$A/app.dir")" = "$AF" ] && [ ! -e "/nvme/MPC Documents/Launchers" ] || { cat /tmp/app-l1.out; echo "FAIL: the start script records its folder and makes no tile"; exit 1; }
+# the state stays in the add-in folder when the app folder is replaced by an update
+echo dark > "$A/theme"; rm -rf "$AF"; mkdir -p "$AF"; printf "#!/bin/sh\nexit 0\n" > "$AF/openmpc-pm-daemon"; chmod +x "$AF/openmpc-pm-daemon"
+cp /p/shim/app/pm-app-start.sh "$AF/"; tar -C /tmp/appskin -cf "$AF/pm-skin.tar" "Plugin Skins" "Plugin Skins.dark"; rm -rf /run/openmpc-pm-app
+sh "$AF/pm-app-start.sh" 2> /tmp/app-l2.out
+[ "$(cat "$S/.theme")" = dark ] && [ "$(cat "$A/theme")" = dark ] || { cat /tmp/app-l2.out; echo "FAIL: an updated app folder keeps the saved theme"; exit 1; }
+# the stub of the shim starts the app from the folder app.dir names, and does nothing when it is gone
+ST=/tmp/stubtest; SA=/tmp/stubapp; rm -rf "$ST" "$SA"; mkdir -p "$ST" "$SA"; cp /p/shim/addin/pm-shim-start.sh "$ST/"
+printf "#!/bin/sh\necho started > /tmp/stub.out\n" > "$SA/pm-app-start.sh"; rm -f /tmp/stub.out
+unset PM_UNAME
+sh "$ST/pm-shim-start.sh"; [ ! -e /tmp/stub.out ] || { echo "FAIL: the stub started an app that was never run"; exit 1; }
+echo "$SA" > "$ST/app.dir"; sh "$ST/pm-shim-start.sh"; [ "$(cat /tmp/stub.out)" = started ] || { echo "FAIL: the stub did not start the app"; exit 1; }
+rm -f /tmp/stub.out; echo /tmp/no-such-app > "$ST/app.dir"; sh "$ST/pm-shim-start.sh" && [ ! -e /tmp/stub.out ] || { echo "FAIL: the stub with the app gone"; exit 1; }
+rm -rf "$ST" "$SA" "/nvme/MPC Documents"
+# the app folder uninstall.sh (the Manager runs it before it removes the folder): the add-in uninstaller, without a restart of MPC
+mkdir -p "$ST"; printf "#!/bin/sh\necho \"\$*\" > /tmp/addin-uninstall.out\n" > "$ST/uninstall.sh"; rm -f /tmp/addin-uninstall.out
+PM_STATE="$ST" sh /p/shim/app/uninstall.sh; [ "$(cat /tmp/addin-uninstall.out)" = "-y -n" ] || { echo "FAIL: the app uninstall.sh runs the add-in uninstaller with -y -n"; exit 1; }
+rm -rf "$ST" /tmp/addin-uninstall.out
+PM_STATE=/tmp/no-such-state sh /p/shim/app/uninstall.sh || { echo "FAIL: uninstall.sh with no shim installed"; exit 1; }
+rm -rf "$A" /tmp/pm-launcher /run/openmpc-pm-app
 unset PM_OWN
 echo "theme OK"
 fi # theme
@@ -1060,12 +1094,15 @@ for how in "" screen; do
   PM_REFRESH_MS=3000 /tmp/drive_addins applyrefresh $how > /tmp/applyrefresh.out 2>&1 || true
   grep -qF "APPLYREFRESH state=3" /tmp/applyrefresh.out || { tail -n 4 /tmp/applyrefresh.out | cut -c1-300; echo "FAIL: APPLY during a refresh was lost ($how)"; exit 1; }
 done
+echo "-- REFRESH during a slow refresh: a second one follows"
+PM_REFRESH_MS=3000 /tmp/drive_addins refreshtwice > /tmp/refreshtwice.out 2>&1 || true
+grep -qF "\"busy\":1," /tmp/refreshtwice.out || { tail -n 4 /tmp/refreshtwice.out | cut -c1-300; echo "FAIL: REFRESH during a refresh was dropped"; exit 1; }
 echo "web OK"
 fi # web
 if want splash; then
 echo "-- update screen (src/splash.c): frames, rotation, no display"
 gcc $SAN -std=gnu11 -Wall -Werror -Isrc src/splash.c -o /tmp/splash
-gcc $SAN -std=gnu11 -Wall -Werror -Wno-unused-function -Isrc tests/screen_test.c -o /tmp/screen_test && /tmp/screen_test /tmp   # the full-screen Manager (src/screen.c): touch and frames
+gcc $SAN -std=gnu11 -Wall -Werror -Wno-unused-function -Isrc tests/screen_test.c -o /tmp/screen_test; /tmp/screen_test /tmp   # the full-screen Manager (src/screen.c): touch and frames
 cc -std=gnu11 -include src/splash_drm.h -x c - -o /tmp/drmchk <<EOC   # our struct layouts and ioctl numbers == the kernel headers
 #include <stdio.h>
 #define P(n) printf("%lx\\n", (unsigned long)n);

@@ -1,4 +1,4 @@
-/* page.c: the Manager on MPC's mode-slot page (the modeslot addin, mpc-vst-plugins tools/mpc_patch/modeslot).
+/* page.c: the Manager on MPC's mode-slot page (the 2.x app's mode slot; in 3.0 the page is shown by the display swap shim, shim/src/dispswap.c, or by screen.c).
  *
  * The addin turns an unused MPC mode into a page an outside process draws: it shows the PNG this writes to
  * /run/openmpc-page/frame.png and sends the page's touches as datagrams to /run/openmpc-page/input.sock
@@ -306,8 +306,11 @@ static void blit_item(uint8_t *fb, int W, int H, const pcomp_t *c, const pimage_
 
 /* Load the page table (vst/gen_page.py's openmpc_page.txt), the skin images from img_dir and the fonts from font_dir.
  * 0 on success. */
+static char PL_table[700], PL_fonts[700];   /* what page_load was given, to load again */
 static int page_load(const char *table, const char *img_dir, const char *font_dir, page_engine_t eng) {
     char path[700];
+    if (table != PL_table) snprintf(PL_table, sizeof PL_table, "%s", table);
+    if (font_dir != PL_fonts) snprintf(PL_fonts, sizeof PL_fonts, "%s", font_dir);
     snprintf(P.dir, sizeof P.dir, "%s", img_dir);
     P.eng = eng;
     snprintf(path, sizeof path, "%s/TitilliumWeb-SemiBold.ttf", font_dir);
@@ -401,11 +404,31 @@ static int page_load(const char *table, const char *img_dir, const char *font_di
     free(line);
     fclose(f);
     P.ok = P.w > 0 && P.h > 0 && P.ncomps > 0;
+    /* DISCOVER is the first tab of the app (the skin's table has MANAGE first): the two change places */
+    if (P.ntabs > 1 && !strcmp(P.tabname[0], "MANAGE") && !strcmp(P.tabname[1], "DISCOVER")) {
+        snprintf(P.tabname[0], sizeof P.tabname[0], "DISCOVER");
+        snprintf(P.tabname[1], sizeof P.tabname[1], "MANAGE");
+        for (int i = 0; i < P.ncomps; i++) if (P.comps[i].tab < 2) P.comps[i].tab = 1 - P.comps[i].tab;
+    }
     if (P.ok) classify();
     return P.ok ? 0 : -1;
 }
 
 /* Read every parameter the page uses: its option index and its text, as the wrapper would show them. */
+/* the skin was laid again with the other theme (manager.c do_theme): the table (its text colours) and the pictures are read afresh, the tab
+ * stays. The small arrays of the old table are left behind (a theme is switched by hand, rarely); the pictures and fonts are freed. */
+static void page_reload(void) {
+    char dir[512];
+    snprintf(dir, sizeof dir, "%s", P.dir);
+    page_engine_t eng = P.eng;
+    int tab = P.tab;
+    for (int i = 0; i < P.nimgs; i++) { free(P.imgs[i].rgba); free((void *)P.imgs[i].name); }
+    free(P.imgs); free(P.fontdata[0]); free(P.fontdata[1]);
+    memset(&P, 0, sizeof P);
+    if (page_load(PL_table, dir, PL_fonts, eng)) fprintf(stderr, "page: the skin could not be read again\n");
+    else P.tab = tab;
+}
+
 static uint64_t read_state(void) {
     uint64_t h = 1469598103934665603ull;
     for (int i = 0; i < P.nparams; i++) {
@@ -582,7 +605,14 @@ static void draw_text(uint8_t *fb, int W, int H, const pitem_t *it, int ox, int 
 
 /* Draw the page into fb (W x H, RGB); the page is drawn at its own size from the top left, the rest left black. */
 #define TABBAR_H 62    /* MPC's tab strip: 62 px along the bottom of the screen */
-#define TAB_W 213      /* six slots across 1280 */
+#define TAB_W 213      /* six slots across 1280: five tabs and EXIT (ABOUT is a page under SETTINGS) */
+#define EXIT_X (5 * TAB_W)
+static int tab_hidden(int t) { return !strcmp(P.tabname[t], "ABOUT"); }
+static int tab_named(const char *name) { for (int t = 0; t < P.ntabs; t++) if (!strcmp(P.tabname[t], name)) return t; return -1; }
+static int tab_of_slot(int slot) {   /* the tab in the bar's slot, -1 none */
+    for (int t = 0; t < P.ntabs; t++) if (!tab_hidden(t) && !slot--) return t;
+    return -1;
+}
 
 static void fill_rect(uint8_t *fb, int W, int H, int x0, int y0, int x1, int y1, uint32_t rgb) {
     for (int y = y0 < 0 ? 0 : y0; y < y1 && y < H; y++)
@@ -595,18 +625,28 @@ static void fill_rect(uint8_t *fb, int W, int H, int x0, int y0, int x1, int y1,
 /* The skin's tabs along the bottom, as MPC draws a plugin's: a bar over each (lit over the one shown), its name below. */
 static void draw_tabbar(uint8_t *fb, int W, int H, int y0) {
     fill_rect(fb, W, H, 0, y0, W, H, 0x000000);
-    for (int t = 0; t < P.ntabs && t < 6; t++) {
-        int cx = TAB_W * t + TAB_W / 2;
-        fill_rect(fb, W, H, cx - 90, y0 + 1, cx + 90, y0 + 7, t == P.tab ? 0xe8304a : 0x2c2c2c);
+    int lit = tab_hidden(P.tab) ? tab_named("SETTINGS") : P.tab;
+    for (int slot = 0; slot < 5; slot++) {
+        int t = tab_of_slot(slot);
+        if (t < 0) break;
+        int cx = TAB_W * slot + TAB_W / 2;
+        fill_rect(fb, W, H, cx - 90, y0 + 1, cx + 90, y0 + 7, t == lit ? 0xe8304a : 0x2c2c2c);
         pitem_t it = {0};
         it.type = IT_LABEL;
-        it.x = TAB_W * t; it.y = 8; it.w = TAB_W; it.h = TABBAR_H - 8;
+        it.x = TAB_W * slot; it.y = 8; it.w = TAB_W; it.h = TABBAR_H - 8;
         it.height = 29; it.colour = 0xffffffff; it.just = 1;   /* MPC's tab labels: about 15 px capitals */
         char name[24];
         snprintf(name, sizeof name, "%s", P.tabname[t]);
         for (char *q = name; *q; q++) if (*q == '_') *q = ' ';
         draw_text(fb, W, H, &it, 0, y0, name);
     }
+    /* EXIT: a tab like the others turned inside out. The display swap shim and the full-screen mode watch this slot (pm_in_back). */
+    fill_rect(fb, W, H, EXIT_X + 8, y0 + 1, W - 6, H - 6, 0xececed);
+    pitem_t ex = {0};
+    ex.type = IT_LABEL;
+    ex.x = EXIT_X + 8; ex.y = 8; ex.w = W - 6 - ex.x; ex.h = TABBAR_H - 8;
+    ex.height = 29; ex.colour = 0xff000000; ex.just = 1; ex.bold = 1;
+    draw_text(fb, W, H, &ex, 0, y0, "EXIT");
 }
 
 /* The page is H tall: the skin's tab (stretched as above) and, if there is room, the tab bar under it. */
@@ -615,9 +655,13 @@ static int content_h(int H) {
     return H - P.tabbar;
 }
 
+static void announce_tab(void);
+static int announced;
+
 static void page_render(uint8_t *fb, int W, int H) {
     memset(fb, 0, (size_t)W * (size_t)H * 3);
     if (!P.ok) return;
+    if (!announced) announce_tab();   /* the tab the page opens on */
     P.frame++;
     int Hc = content_h(H);
     P.dh = Hc - P.h;
@@ -643,13 +687,25 @@ static void page_render(uint8_t *fb, int W, int H) {
     evict();
 }
 
+/* The engine learns which list a tab shows as it does from MPC: by the Q-Link param name asked (tab_shown). Also for the tab the page
+ * opens on (the first one: DISCOVER), which nothing taps. */
+static void announce_tab(void) {
+    char nm[64];
+    int t = P.tab;
+    announced = 1;
+    if (!P.eng.get || t < 0 || t >= 8) return;
+    if (!strcmp(P.tabname[t], "MANAGE")) P.eng.get(P.eng.inst, "mwsel_name", nm, sizeof nm);
+    else if (!strcmp(P.tabname[t], "DISCOVER")) P.eng.get(P.eng.inst, "wsel_name", nm, sizeof nm);
+}
+
 /* A tap at x,y (page pixels): the topmost shown button there sets its parameter as MPC would. 1 if one did. */
 static int page_tap(int x, int y) {
     if (!P.ok) return 0;
     if (P.tabbar && y >= P.h + P.dh) {   /* the tab bar */
-        int t = x / TAB_W;
-        if (t < 0 || t >= P.ntabs || t >= 6 || t == P.tab) return 0;
+        int t = tab_of_slot(x / TAB_W);
+        if (t < 0 || t == P.tab) return 0;
         P.tab = t;
+        announce_tab();
         return 1;
     }
     read_state();
@@ -659,6 +715,12 @@ static int page_tap(int x, int y) {
         if (!c->tap || c->param < 0 || x < c->x || y < cy || x >= c->x + c->w || y >= cy + stretch(c, c->h) || !comp_shown(c)) continue;
         pparam_t *p = param_of(c->param);
         if (!p) return 0;
+        if (!strcmp(p->key, "nav_about") || !strcmp(p->key, "nav_settings")) {   /* the page's own: ABOUT and back, not a setting of the engine */
+            int t = tab_named(!strcmp(p->key, "nav_about") ? "ABOUT" : "SETTINGS");
+            if (t < 0) return 0;
+            P.tab = t;
+            return 1;
+        }
         char v[16];
         if (p->kind == PK_MOMENTARY) {
             P.eng.set(P.eng.inst, p->key, "1");
@@ -677,16 +739,24 @@ static int page_tap(int x, int y) {
 }
 
 /* ---- the frame file: an uncompressed PNG (stored deflate blocks), written whole and then renamed ---- */
-static uint32_t crc_tab[256];
-static uint32_t crc32_(uint32_t c, const uint8_t *p, size_t n) {
-    if (!crc_tab[1])
+static uint32_t crc_tab[8][256];
+static uint32_t crc32_(uint32_t c, const uint8_t *p, size_t n) {   /* eight bytes a step: every frame of the screen (3 MB) goes through it */
+    if (!crc_tab[0][1]) {
         for (uint32_t i = 0; i < 256; i++) {
             uint32_t k = i;
             for (int j = 0; j < 8; j++) k = k & 1 ? 0xedb88320u ^ (k >> 1) : k >> 1;
-            crc_tab[i] = k;
+            crc_tab[0][i] = k;
         }
+        for (int t = 1; t < 8; t++)
+            for (int i = 0; i < 256; i++) crc_tab[t][i] = crc_tab[t - 1][i] >> 8 ^ crc_tab[0][crc_tab[t - 1][i] & 0xff];
+    }
     c = ~c;
-    while (n--) c = crc_tab[(c ^ *p++) & 0xff] ^ (c >> 8);
+    for (; n >= 8; p += 8, n -= 8) {
+        c ^= (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        c = crc_tab[7][c & 0xff] ^ crc_tab[6][c >> 8 & 0xff] ^ crc_tab[5][c >> 16 & 0xff] ^ crc_tab[4][c >> 24]
+          ^ crc_tab[3][p[4]] ^ crc_tab[2][p[5]] ^ crc_tab[1][p[6]] ^ crc_tab[0][p[7]];
+    }
+    while (n--) c = crc_tab[0][(c ^ *p++) & 0xff] ^ (c >> 8);
     return ~c;
 }
 static void be32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
@@ -741,6 +811,29 @@ static int page_write_png(const char *path, const uint8_t *fb, int W, int H) {
     return rename(tmp, path);
 }
 
+/* The native screen (src/native.h, wired in daemon.c) draws some of the page itself: render returns 1 when it drew the frame (0: the skin page draws),
+ * tap returns 1 when it took a tap at x, y, and state is a number that changes when what it shows changes. */
+typedef struct { int (*render)(uint8_t *fb, int W, int H); int (*tap)(int x, int y); uint64_t (*state)(void); int (*touch)(int ev, int x, int y); int (*press)(uint8_t *fb, int W, int H); } page_native_t;   /* touch: ev 0 down, 1 drag (scrolling), 2 the data wheel (y the clicks); 1 returned: redraw. press: shows on the frame drawn what the finger is on, or takes that away; 1: the frame changed */
+static const page_native_t *page_native;
+static int native_drawn;   /* the last frame was the native screen's: taps go to it */
+
+/* The frame, to whoever shows it: shared memory for a shim that reads it (pmframe.h), else frame.png. */
+#include "pmframe.h"
+static struct { int on, all; pm_raw_file_t *f; uint8_t *was; } page_raw;
+static void page_show(const char *png, const char *raw, const uint8_t *fb, int W, int H) {
+    if (page_raw.on) {
+        if (!page_raw.was) page_raw.was = malloc((size_t)1280 * 800 * 3);
+        if (!page_raw.f) { page_raw.f = pm_raw_map(raw, 1, NULL); page_raw.all = 1; }
+        if (page_raw.f && page_raw.was) {
+            pm_raw_put(page_raw.f, fb, page_raw.was, W, H, page_raw.all);
+            if (page_raw.all) unlink(png);   /* the shim turns to the shared frame when there is no file */
+            page_raw.all = 0;
+            return;
+        }
+    }
+    page_write_png(png, fb, W, H);
+}
+
 /* ---- the page thread: socket events in, frames out ---- */
 static volatile int page_quit;
 
@@ -748,16 +841,17 @@ __attribute__((unused)) static void *page_thread(void *arg) {
     (void)arg;
     const char *dir = getenv("OMM_PAGE_DIR");
     if (!dir || !*dir) dir = "/run/openmpc-page";
-    char sock_path[108], frame[600];
+    char sock_path[108], frame[600], raw[600];
     snprintf(sock_path, sizeof sock_path, "%s/input.sock", dir);
     snprintf(frame, sizeof frame, "%s/frame.png", dir);
+    snprintf(raw, sizeof raw, "%s/frame.raw", dir);
     mkdir(dir, 0755);
     int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     struct sockaddr_un a = {.sun_family = AF_UNIX};
     snprintf(a.sun_path, sizeof a.sun_path, "%s", sock_path);
     unlink(sock_path);
     if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof a) != 0) return NULL;
-    int W = P.w, H = P.h, shown = 0, dirty = 1;
+    int W = P.w, H = P.h, shown = 0, dirty = 1, skin_gen = 0;
     uint8_t *fb = malloc((size_t)1280 * 800 * 3);
     if (!fb) return NULL;
     uint64_t last = 0;
@@ -765,7 +859,7 @@ __attribute__((unused)) static void *page_thread(void *arg) {
     clock_gettime(CLOCK_MONOTONIC, &t0);
     while (!page_quit) {
         struct pollfd p = {.fd = s, .events = POLLIN};
-        int r = poll(&p, 1, shown ? 150 : 1000);
+        int r = poll(&p, 1, !shown ? 1000 : native_drawn ? 50 : 150);
         if (r > 0) {
             char buf[64];
             ssize_t n;
@@ -776,20 +870,33 @@ __attribute__((unused)) static void *page_thread(void *arg) {
                 else if (!strcmp(buf, "leave")) shown = 0;
                 else if (sscanf(buf, "size %d %d", &x, &y) == 2) {
                     if (x > 0 && y > 0 && x <= 1280 && y <= 800 && (x != W || y != H)) { W = x; H = y; dirty = 1; }
+                    int can = strstr(buf, " raw") != NULL;   /* the shim reads the shared frame; the full-screen app does not */
+                    if (can != page_raw.on) { page_raw.on = can; page_raw.all = 1; dirty = 1; }
                     shown = 1;
-                } else if (sscanf(buf, "up %d %d", &x, &y) == 2) { if (page_tap(x, y)) dirty = 1; }
+                } else if ((sscanf(buf, "down %d %d", &x, &y) == 2 || sscanf(buf, "drag %d %d", &x, &y) == 2) && native_drawn && page_native && page_native->touch) {
+                    if (page_native->touch(buf[0] == 'd' && buf[1] == 'o' ? 0 : 1, x, y)) dirty = 1;
+                } else if (sscanf(buf, "wheel %d", &y) == 1 && native_drawn && page_native && page_native->touch) {   /* the data wheel, from the shim */
+                    if (page_native->touch(2, 0, y)) dirty = 1;
+                } else if (!strcmp(buf, "press") && native_drawn && page_native && page_native->touch) {   /* the data wheel pressed */
+                    if (page_native->touch(3, 0, 0)) dirty = 1;
+                } else if (sscanf(buf, "up %d %d", &x, &y) == 2) { if ((native_drawn && page_native && page_native->tap(x, y)) || (!native_drawn && page_tap(x, y))) dirty = 1; }
             }
         }
+        char gen[16];
+        if (P.eng.get && P.eng.get(P.eng.inst, "skin_gen", gen, sizeof gen) > 0 && atoi(gen) != skin_gen) { skin_gen = atoi(gen); page_reload(); dirty = 1; }
         if (!shown && !dirty) continue;
         /* the engine changes on its own (downloads, the catalog): redraw when what the page shows changed */
-        uint64_t h = read_state();
+        uint64_t h = native_drawn ? page_native->state() : read_state() * 1099511628211ull + (page_native ? page_native->state() : 0);   /* the skin's hundreds of values only while the skin is what shows */
         if (h != last) dirty = 1;
         if (dirty) {
-            page_render(fb, W, H);
-            last = h;
-            page_write_png(frame, fb, W, H);
+            int was = native_drawn;
+            native_drawn = page_native && page_native->render(fb, W, H);
+            if (!native_drawn) page_render(fb, W, H);
+            else if (page_native->press) page_native->press(fb, W, H);   /* a finger still on it */
+            last = native_drawn == was ? h : native_drawn ? page_native->state() : 0;   /* the other kind of page: its own state from here */
+            page_show(frame, raw, fb, W, H);
             dirty = 0;
-        }
+        } else if (native_drawn && page_native->press && page_native->press(fb, W, H)) page_show(frame, raw, fb, W, H);
     }
     free(fb);
     close(s);

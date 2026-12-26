@@ -108,6 +108,9 @@ def main():
     p = json.load(open(pj))
     # Replace the options in place: saved projects and skins bind parameters by index (params.lock), so they must not move.
     new = {"r%d_shot" % r: {"key": "r%d_shot" % r, "name": "Card %d screenshot" % r, "options": ["none"] + ids + pad} for r in range(1, ROWS + 1)}
+    for k in range(1, 4):   # the shelf home's tiles (make_shelf.py): one picture each, not a button per plugin
+        for pre, what in (("hn", "New this week tile"), ("hp", "Picks tile")):
+            new["%s%d_shot" % (pre, k)] = {"key": "%s%d_shot" % (pre, k), "name": "%s %d screenshot" % (what, k), "options": ["none"] + ids + pad}
     new["d_shot"] = {"key": "d_shot", "name": "Detail screenshot", "options": ["hidden", "none"] + ids + pad}
     have = {x["key"] for x in p["params"]}
     p["params"] = [new.get(x["key"], x) for x in p["params"]] + [v for k, v in new.items() if k not in have]
@@ -121,6 +124,8 @@ def main():
     for line in open(lc).read().split("\n"):
         if "img=images/shots/" in line:
             continue
+        if re.match(r"picture .*key=h[np]\d_shot ", line):
+            line = re.sub(r'files="[^"]*"', 'files=",%s"' % ",".join("images/shots/%s.png" % i for i in ids), line)
         if re.match(r"picture .*key=d_shot ", line):
             line = re.sub(r'files="[^"]*"', 'files=",images/tile_detail.svg,%s"' % ",".join("images/shots_detail/%s.png" % i for i in ids), line)
             big += 1

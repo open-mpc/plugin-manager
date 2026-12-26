@@ -475,6 +475,32 @@ The whole Manager without the plugin, for people who want it as a MENU mode rath
   Force); the daemon exits by itself when its binary is removed (the uninstaller) or replaced (an update). Tested under qemu and in
   the compat emulator; not on a device yet.
 
+## The native screen for 3.0 (2026-12-22; planned, step 2 started)
+
+**Why.** 3.0 is the app only, so the VST skin's limits (fixed artwork and slots, a skin rebuild for each layout change, thumbnails baked in as a fixed list of ids that cost MPC memory at skin load and need a pack and a restart to update, rows cloned by the page host for a taller page) no longer have to bind the screen. The daemon draws the screen itself, as `splash.c` / `screen.c` already draw the first-run card and the full-screen Manager. The engine, its keys and the tests stay: the screen reads and sets the same keys the skin did. The site's device mode (above) stays the front end on a phone or computer; the MPC has no browser engine (checked on the Live III, 2026-12-22: only freetype), so the MPC screen cannot run the site's code. It matches the site in design and data, not in code.
+
+**What it gives.** Chips that size to their text and wrap, like the site: styles (with counts) under a chosen kind, the most common tags under them, and a breadcrumb ("Effects > Distortion > tube  x") that clears with one tap; the STYLE menu stays as MORE for what does not fit. Lists scroll and rows fit the page height without cloning (the 6 rows on an 800 px page come from the height, not from copying the last row). Thumbnails are fetched when a row first shows, kept on the drive under the checksum the catalog gives, and drawn from there: a new plugin has its picture the first time it is browsed, with no pack, no skin rebuild and no restart; a changed picture is fetched again when its checksum changes; offline, pictures already seen stay and the rest show initials. No image decoder on the device is wanted: the catalog build publishes thumbnails in a plain pixel format (to be decided with the site: a raw RGB tile per plugin or one sheet), which also keeps downloaded files out of a decoder.
+
+**Order.**
+1. The drawing kit (`src/ui.h`: canvas, rounded boxes, text with ellipsis and wrapping, chips with wrapping layout and hit testing, raw-pixel blit) and its host test. *Started 2026-12-22.*
+2. The catalog build's thumbnail format (site repo, a branch; nothing pushed without asking) and the daemon's thumbnail fetch and cache.
+3. The kind pads, the chip rows and the breadcrumb on the DISCOVER screen, drawn natively beside the skin page (the skin page stays the default until this is checked on a device); then rows, the app page, MANAGE and the rest, one screen at a time.
+4. Scrolling lists and a Recommended sort when the signals exist.
+5. The skin page, and the thumbnail pack and its weekly check, retire when every screen is native (2.6.1 keeps them).
+
+**Built 2026-12-22 (host tests only; nothing has run in an MPC):**
+- `src/ui.h` (drawing kit) and `tests/ui_test.c`.
+- **Tiles.** The site build (open-mpc/mpc-vst-plugins, branch `catalog/thumb-tiles`, one local commit, not pushed) writes `tiles/<id>.<s|l>.<hash>.pmt` and `tiles/index.json` ("PMT1", RGB565, 136x68 and 224x112, cropped 2:1; named by their bytes). About 68 KB a plugin, so roughly 40 MB more on the site for 600 plugins: **to be decided** (smaller large tile, or small only). `src/tiles.h` reads the index strictly (an unsafe id or a hash that is not 12 hex digits is skipped, anything malformed ends the read, at most 4000 ids), checks a tile (size and header, at most 512 each way), converts it, and keeps 48 converted tiles in memory. The engine (`manager.c` `tile_get`, a tile thread started by the daemon) fetches the index once an hour and a tile when the screen first asks for it, keeps it under `<internal drive>/.openmpcpm-cache/tiles` (the RAM disk when that is unusable; the oldest go over 64 MB), refuses a file over 512 KB or one that fails the check, and does not ask again for a failed one for 10 minutes. Tests: `tiles_test.c`, `tiles_engine_test.c` (fixture over file://). This also fixed a real race in `curl_load()` (two threads starting at once: the second saw "tried" with nothing loaded and gave up).
+- **The DISCOVER screen.** `src/nview.h` (a snapshot of what the screen shows), `nview_fill()` in the engine, `src/native.h` (draws the shelf home and the list; hit areas out). Search and sort at the top; kind chips (All, Instruments, Effects, Addins, MIDI, Apps, with counts); style chips under a chosen kind (All styles first, then the engine's styles by count); tag chips (the commonest tags of what is listed, `tag_list()`); a breadcrumb with an x that clears kind, style, tag and search; rows as tall as the page lets them be (the renderer tells the engine how many fit, `rows`); paging, UPDATE ALL and APPLY in the footer; thumbnails from the tiles, initials until they arrive. New engine keys: `nv_kind<0-5>`, `style_set<N>`, `tag_set<N>`, `filters_clear`. `tests/native_test.c` (hand-made snapshot) and `tests/native_engine_test.c` (the real engine on the fixture catalog: pads, chips, tag toggle, apps, SHELVES, search).
+- **Wiring.** `page.c` has a hook (`page_native`): the page thread asks it for a frame first and sends taps to it while it is the one drawing. `daemon.c` turns it on with `PM_NATIVE=1` (off by default until it has been seen on a device). It draws only the DISCOVER tab and only when the engine is in a plain browsing state (no keyboard, menu, details, prompt, apply running, app page); every other state and tab is the skin page. So search typing, card menus, the details view, the app page and MANAGE are still the skin's for now.
+**Next, in order:** the details view and the app page, then MANAGE, then the keyboard and the menus, each native; scrolling; the Recommended sort. A skin build with the five pads and a first look on a device come before any of it ships.
+**Decision (user, 2026-12-22): the 3.0 app is a launcher app for MPC OS 3.11 and newer only.** It is listed in the Catalog's launcher apps section; the add-in entry (`pm-app`, the 2.x app) is removed from the Catalog. Consequences, in order:
+1. The Manager of 2.6 lets the user uninstall the 2.6 add-in version of the app (its `pm-app-remove.sh`, which takes the library out of the preload), then installs the launcher app the Akai way (a folder in `Launchers/`), instead of the add-in installer.
+2. The mode-slot hook (`modeslot.c`, the per-firmware profiles, `page_host.c`, `arch_*`, the 3.10.1 and 3.11.0 paths) is not needed any more: what stays in the library is the display swap (`dispswap.c`) and the touch grab. With that the old name is wrong, so the library gets a new one, `openmpc-pm-shim.so` (next to `openmpc-pm-daemon`, `openmpc-pm-splash`), and nothing of the old name stays to be loaded twice: the 2.6 add-in is uninstalled first.
+3. MPC OS 3.10.1 and older stay on the 2.6 line (VST and app). The Force is on 3.10.1 today, so the 3.0 app waits for its upgrade there.
+Tried on both devices on 2026-12-22 with the current library and a hand-made heartbeat (Live III, MPC 3.11.0.12; Force, 3.10.1): the swap, the touch grab, the native DISCOVER screen and taps all worked; EXIT was seen to switch to MPC on the Live III only.
+**Not decided.** The thumbnail format; whether the layout later comes from the site as data (not promised); touch only in the app (hardware buttons stay MPC's while the display swap shows the page).
+
 ## The web page as the catalog site's device mode (2026-12-20; phases 1 to 3 built offline, not on a device)
 
 **Goal.** One front end. The catalog site (open-mpc/mpc-vst-plugins, `tools/catalog_proto/`, the main site from #1856) and this Manager's web page (`src/web_page.html`, served by `src/web.c` on :8790 and at `/openmpc/` through MPC Gateway) share one app, so a shelf, a filter, a card and a plugin page look and behave the same, and a change to the site reaches the MPC's page without a Manager release. "Device mode" is that app with the Manager's API behind its buttons: Install, Update and Remove queue changes, APPLY restarts MPC, and Installed and Updates pages show this MPC.
@@ -514,6 +540,8 @@ The device cannot be reached from an https page (an https page may not call `htt
 2. **Install, Update, Remove, queue and APPLY** with the apply progress and the closed-source warning. After this the built-in page is no longer the default.
 3. **Installed, Updates, Locations, Patches, Settings** and the user-files panel.
 4. **MPC screen**: shelf home, collections as folders, developer filter and Recommended sort (the next bullets of the plan; they read the same browse index).
+   Two site behaviours come with the sorts (OpenMPC PR review, 2026-12-21): **spread developers**, at most two plugins in a row from one developer on Newest, Updated and Recommended (the site's `spread()` in `tools/catalog_proto/app.js`; off for Name and Developer), and **batch tiles**, one tile ("GreasyCratez added 14") for a developer's plugins added on the same day, opening their developer list like the site's New This Week drops. Without them one batch fills the first three pages of Newest at 5 rows a page (98 of 633 entries are one developer's).
+   **Shelf home (agreed from a mockup, 2026-12-21).** The first DISCOVER screen: kind pads (Instruments, Effects, MIDI, Addins, Apps; the coloured count is small), then New this week and Picks, three tiles per row. Both rows hold only plugins that are not installed on this MPC (an installed plugin lives in MANAGE); a batch tile counts its not-installed plugins and goes when none are left. Picks are the featured entries, else the best evidence (tested, Works for me). A kind pad, or a batch tile, opens the normal list with that filter; the filter row appears then.
 
 ### Tests and what is not yet verified
 
@@ -564,6 +592,8 @@ A "This MPC" group at the top of the site's sidebar: Installed, Updates (with Up
 3. **Tests offline:** `tests/screen_test.c` and `page_test.c` for the engine side (which rows MANAGE lists, the badge, Update all queueing every update, the old `tab` values), then `ONLY=pick` / `ONLY=theme`.
 4. **Bench and device:** the checks below.
 
+**Probe (2026-12-20, device-verified on a Live III, MPC OS 3.11.0): the engine can tell which tab is up.** A test build logged every read MPC made. MPC polls every parameter's value all the time (about 4000 reads a second), so values show nothing. But each time a tab opens it asks for the parameter *names* of that tab's Q-Link parameters only: `loc*` on LOCATIONS, `pat*` on PATCHES, `wsel` and `qpage` on PLUGINS (its `qlinks` line), and none while a tab just stays up. So MANAGE can share the rows of PLUGINS and only needs its own `qlinks` line with two new parameters (say `mwsel`, `mqpage`), marked `dynamic_name` so the wrapper already asks the engine for `<key>_name`: the engine takes that as "this tab is up". No wrapper change and no copied rows. To check when it is built: the order of name requests when the plugin's screen first opens or MPC re-lists every name, and the Force.
+
 ### Device checks (nothing below has been run; this session has no MPC attached)
 
 Device mode (the web page), on a Live III and a Force, MPC OS 3.10.1 and 3.11, Manager on a track and as the background server:
@@ -602,3 +632,101 @@ MANAGE tab spike (test build only, reverted): `[tab MANAGE]` was added after `[t
 - **Not measured:** screen cost (the bench on the Live III), the scroll position of a long list within a page (only the page number was checked), the other tabs after the change beyond opening them, a project saved and reloaded with the new skin.
 
 Two things seen on the device that are not about device mode: adding a Plugin track (which defaults to JV-880) froze the screen capture twice (MPC was alive and idle; the screen showed the Add track dialog for minutes; restarting MPC cleared it). It happened with the original skin as well as the spike skin, and not on the first try, so it is probably not the Manager; not investigated. And in the plugin list the Manager is under its manufacturer group (OpenMPC), collapsed by default.
+
+## 3.0 roadmap: the app over MPC, and how it gets tested and installed (2026-12-21, nothing built yet)
+
+**Decided 2026-12-22 (user): 2.6.1 is the last Plugin Manager VST. From 3.0 the Manager is the app only.** The VST line (2.6.x) gets fixes, no new features, no VST 3.0. The skin work on `feature/manage-tab` (kind pads, STYLE menu, per-developer New tiles, MANAGE/DISCOVER tabs, committed as 786ce09 and earlier) is not released as a VST: the branch stays parked as the basis for the app. The engine parts (kinds, styles, New tiles, Picks, sorts, the tests in tests/drive.c and run.sh) carry over unchanged; the screen drawing is redone for the app (`page.c`).
+
+1. **The app over a running MPC.** Force Shadow's display swap ported to Gen2: a launcher tile writes an "open" file, a small
+   in-MPC shim swaps the primary plane's frame and takes touch, the daemon draws (`page.c`). Live III probe (2026-12-21): MPC
+   makes atomic commits from one thread, ~8/s idle, flipping two 800x1280 XR24 dumb buffers on plane 34 (CRTC 82, connector 84):
+   the same model as the Force.
+2. **Screen orientation per model.** The shim draws through one transform chosen from the live plane and connector (size,
+   `rotation` property), never from a fixed table, so the MPC XL's different panel rotation is handled by data. Offline tests
+   render a test card through every orientation; each model is then checked once on hardware.
+3. **Emulator coverage (mpc-compat-tests, QEngine).** Machines today: Gen1 (MPC One, MPC X) 3.9.1 to 3.11, Gen2 3.10 to 3.11,
+   MPC Sample. They can test the install flow, the launcher tile, start-up safety and that a failed shim leaves MPC running.
+   They cannot test the display swap as on hardware: QEngine reports panel rotation as zero and preloads its own `ioctl` shim
+   (`drmatomic`) for virtio-gpu. To add: Force and XL machines if QEngine gains them, and a scenario that loads our shim beside
+   `drmatomic`. Rotation and the real panel stay hardware checks.
+4. **Install guide and helper on the website**: update both for 3.0 (the app, the launcher tile, the one MPC restart for the
+   add-in, the 3.11 Enhancements switch).
+5. **USB stick installer (3.11).** When the app is ready: a 3.11 option on the site that makes a USB stick which installs the
+   app directly (the stick's launcher or autorun runs the installer; no SSH, no plugin first).
+
+### The display swap shim, and how the app gets it installed (2026-12-22)
+
+**The shim** is `shim/src/dispswap.c`, built into `openmpc-pm-shim.so`, the app's add-in `.so` that the add-in installer already puts in MPC's `LD_PRELOAD`. So installing the app enables it; there is no second thing to install. It needs no per-build profile: it hooks `ioctl()` and works on the DRM atomic commit MPC already makes (verified shape on a Live III, 2026-12-21: one thread, plane 34, two 800x1280 XR24 buffers). While the app touches `<dir>/open` (a heartbeat, fresh for 3 s) it swaps the primary plane's FB_ID for its own buffer for the length of the call and puts MPC's value back; the daemon's `frame.png` is drawn into that buffer through the panel rotation (`src/pmframe.h`, the same mapping as `splash.c` and `screen.c`). A modeset commit is never touched; a stale heartbeat or any setup failure leaves MPC exactly as it was.
+
+**What the launcher can and cannot do.** A launcher is the tile and the entry point: Akai's docs say it "gets no UI inside MPC and no API to MPC", and MPC runs its script in a process of its own. So the launcher starts our app program (the daemon and the page) and writes the heartbeat. It cannot put the shim into a running MPC: a library is only loaded into MPC when MPC starts, through `LD_PRELOAD`. That is why the shim travels in the add-in `.so` (the library was called `openmpc-pm-shim.so` in 2.x, a name from the mode-slot proof of concept; from 3.0 it is `openmpc-pm-shim.so`, with no mode-slot code left in it) and needs one MPC restart, once. (A second route, injecting the library into the running MPC from the launcher script with ptrace, would need no restart. It is fragile, cannot be unloaded and a fault takes MPC down with it, so it is not planned. Worth revisiting only if the one restart proves a real obstacle.)
+
+**Install, first run (user, 2026-12-22):** the manual route is to copy the app into a `Launchers/` folder, as for any launcher app. The first time its tile is run, no shim is loaded (the script checks MPC's `LD_PRELOAD` / maps for `openmpc-pm-shim.so`), so it does what the app already does: it stops MPC and shows the full-screen page (`screen.c`). The first page is a splash that asks for OK to install the display add-in. On OK it (1) runs the add-in installer (`install.sh -y`: puts the library in the preload), (2) **on Gen2, installs the Addin Restore patch if it is not already installed** (the same patch the Manager applies when it installs the app; without it the preload is lost at the next reboot and the app is gone until the installer is run again), checking first and skipping if present, then (3) restarts MPC and says so. From then on the tile finds the shim loaded and opens the page over the running MPC. If the shim is missing or refuses (an unexpected firmware, `OMM_DISABLE`), the tile falls back to the full-screen mode, which always works. Declining leaves everything as it was and the full-screen app still runs.
+
+**Not supported by Akai.** The SDK (`features/code/launchers/docs/launching.md`) says a launcher gets "no window, screen area or input from MPC" and "cannot draw on the screen or change what MPC shows while MPC is running"; what it may do is stop MPC (`systemctl stop acvs`) and run another program in its place, with the screen and controls then free. Nothing there says how that program takes the display or touch; `screen.c` does it itself. So the full-screen mode (MPC stopped) is the one pattern the SDK describes, and it stays as the permanent fallback. The display swap shim is outside the SDK, like force-shadow and the mode-slot work: it can stop working with any MPC update and Akai gives no guarantee. It is an optional extra, never something the app depends on, and anything told to users should say so.
+
+**Built (2026-12-22, offline only):** `dispswap.c` (setup on the first commit, swap and restore, the draw thread, the touch thread with EVIOCGRAB, an EXIT button of its own in the corner `screen.c` uses, `<dir>/swap` holding MPC's pid once it is set up, a `__ioctl_time64` alias on 32-bit ARM), `pmframe.h` / `pmtouch.h` (shared with `screen.c`), linked into `openmpc-pm-shim.so` and `openmpc-pm-shim-armv7.so` by `shim/build.sh` (its qemu test: silent in a program that is not MPC, with OMM_DISABLE and OMM_NO_APP, and it starts `pm-app-start.sh` once in MPC). `pm-screen.sh`: if `<dir>/swap` names the running MPC it does not stop MPC and a unit (`openmpc-pm-swap`) keeps `<dir>/open` fresh once a second until EXIT removes it; otherwise the full-screen mode as before; on the first full-screen run (the add-in not in acvs's preload, `install.sh` in the folder, no NOT NOW since the boot) `openmpc-pm-splash --ask` shows an OK / NOT NOW card, OK runs `install.sh -y -n`, on a Gen2 also the Addin Restore script (shipped in the Gen2 app zip, pinned by `addin-restore.sha256` taken from `patches.json` at packaging time, installed only when its `status` is `stock` or `old-patch`), and the run ends so MPC starts again with the add-in. Tests (host, `tests/run.sh`): `dispswap_test`, `swap_script_test.sh`, `first_run_script_test.sh`. **EXIT** is the way out of the shown page: lifting a finger on the shim's EXIT button removes `<dir>/open`, the shim lets go of the touchscreen and MPC's picture comes back; if the heartbeat stops (the unit dies) the page also goes within 3 seconds. Hardware buttons are MPC's and are not taken. **Not built / not run:** anything in a real MPC (the shim has never been loaded by MPC; nothing is known yet about whether EVIOCGRAB works against MPC's own hold of the Live III touchscreen), the qemu test that loads the shim beside the emulator's own `ioctl` shim (`drmatomic`), the Force (armv7) build in a real MPC, a "show page" entry that works when the daemon is not yet running on the first tile press (pm-app-start.sh starts it, untested with the swap path), and the 3.10.1 tile path with the shim (the old MENU tile is unchanged and does not use it).
+
+**First device test (ask first):** on the Live III with the add-in preload backed up: load the shim with a forced heartbeat and a test `frame.png`, confirm the page shows and MPC's picture comes back when the heartbeat stops, then confirm a normal MPC restart with the shim loaded behaves as before. A crash in MPC from the shim can switch off Enhancements, so the shim stays off until that test.
+
+**Done 2026-12-22: the library is now the shim only.** `modeslot/` became `shim/`; the mode-slot sources (`modeslot.c`, `page_host.c`, the per-firmware profiles and arch files, hooks, their tests and tools, the stand-alone Mode Slot add-in packaging) are removed from this branch (they stay in the history, and the Mode Slot add-in lives in mpc-vst-plugins `tools/mpc_patch/modeslot`). `openmpc-pm-shim.so` does two things: the display swap and the touch grab, and running `pm-app-start.sh` (OMM_SLOT=refused) when MPC starts, so the daemon and the web page are up with MPC. **Still to do for the launcher-only app:** the Catalog entry (a launcher apps section; remove the `pm-app` add-in entry), the 2.6 Manager's uninstall of the 2.x app and install of the launcher app, and where the app's files live (see "Not decided"). Installing this package over a 2.x app would load both libraries: the 2.x app must be uninstalled first.
+
+**Built 2026-12-22 (host tests; the Gen2 zip was packed here; nothing of this layout has run on a device): the launcher app and its install.**
+- **The app folder** (`shim/package_launcher.sh`, one zip for every CPU, `Plugin-Manager-Launcher-<version>-mpc.zip`, one folder `plugin-manager/`; since 2026-12-25 the Gen2 daemon, splash and `addin/` are at its top, the 32-bit ones in `armv7/`, and the scripts pick by `uname -m`, because a catalog entry pins one download): `launcher.json` (`file32` and `file64` both `pm-screen.sh`), `button.png`, `pm-screen.sh` (the tile's program), `pm-app-start.sh`, `uninstall.sh`, the daemon, the splash, the skin, the fonts, on a Gen2 the pinned Addin Restore script, and `addin/`: the display shim `openmpc-pm-shim.so`, its stub `pm-shim-start.sh`, `pm-app-remove.sh` and the shared add-in installer (add-in id `pm-shim`, installed to `/data/mpc-addins/pm-shim`).
+- **State is outside the app folder**, in `/data/mpc-addins/pm-shim`: `theme`, `thumbs/` and `app.dir` (the app folder's path, written by `pm-app-start.sh` and by the first run). So an update that replaces the folder loses nothing. The shim runs the stub at each MPC start; the stub starts the app from the folder `app.dir` names (nothing if it is gone), so the web page on port 8790 is up whenever MPC is. The tile (`pm-screen.sh`) works as before: the display swap if the shim is loaded, else the full-screen mode with the first-run card.
+- **Install from the Apps shelf** (engine, `manager.c` `do_tool`): the catalog entry of kind `tool` (catalog branch `catalog/launcher-tools`, local) is downloaded, checked against its sha256, its file names are read before anything is unpacked (one folder, the catalog's, with a `launcher.json`; nothing absolute or `..`), unpacked beside the target and swapped in (the old folder is put back on failure), into `<drive>/Launchers/<folder>` of the drive the Manager installs to. UPDATE when the marker `.pm-installed` is older than the catalog's version; REMOVE is the INSTALLED button tapped twice within 6 seconds, which runs the folder's `uninstall.sh` first. Only https URLs; `tests/tools_engine_test.c` covers install, update, remove, a zip that climbs out, the wrong folder, a wrong sha256 and plain http.
+- **Not built yet:** the catalog entry itself (needs a release to pin), the 2.x add-in conflict check (the 2.x app is a catalog add-in, which the Manager can already remove from the Addins list; installing the launcher app should refuse while it is there), enforcing `min_os`, a skin build with the Apps rows' state button seen on screen, and the controller scripts shelf.
+
+**Device test of the Apps and Controllers shelves (Live III, MPC OS 3.11.0.12, 2026-12-22; a test daemon built with file:// fixtures, run as a transient unit; the shim path and the real catalog not involved):**
+- Controller script: INSTALL put `PmInstallTest/` (`.ini`, `.lua`, `.pm-installed`) in `/nvme/MPC Documents/Devices`, the button became INSTALLED, the status named UNVERIFIED CONTROLLER SCRIPTS; two taps removed it. Launcher app: INSTALL put `pm-install-test/` in `/nvme/Launchers`; MPC listed it on page 3 of the Mode menu next to Engine DJ, Force Link and Melodee without a restart; two taps ran its `uninstall.sh` and removed it. An entry with min_os 9.9 lost its INSTALL button. Everything was removed again; the normal daemon unit was restarted with the app's start script.
+- Two bugs the device found, both fixed: (1) launcher apps went to `/data/Launchers` (the plugin install drive), not `/nvme/Launchers`, where MPC looks and where the existing launchers are: the root is now the internal drive (first of /nvme, /sdcard, /data/UserData holding MPC Documents, Force Documents or Launchers); (2) the MPC OS version is not a folder in /usr/share/Akai: it is the first line of `/usr/share/Akai/SME0/VERSION` (Live III `3.11.0.12`, Force `3.10.1.12`), so `min_os` was not enforced until that was read. On the Force it now reads 3.10.1.12, so a 3.11 entry shows no INSTALL there.
+- Not tested: the Force (needs 3.11), a real catalog entry, the release zip as a launcher, the page shown through the real launcher heartbeat.
+
+## The data wheel and the hardware buttons in 3.0 (2026-12-24; host tests only, not yet tried on a device)
+
+- **Wheel:** a highlight goes from card to card (the home's pads and shelves, the grid, the list) and the page follows it; a press opens the
+  card, BACK returns to the same place, a touch takes the highlight away. On pages without cards (a plugin's page) the wheel scrolls.
+- **Mode buttons:** a button that changes MPC's screen closes the Manager, and MPC still gets the press. The notes differ by model: the table
+  is `src/pmbuttons.h`, made by `tools/gen_pmbuttons.py` from the maps in Akai's MPC SDK, chosen by `/proc/device-tree/model`. An unknown
+  model has MENU and MAIN only.
+- **Without the display add-in** (the Manager drawn with MPC stopped) there is no wheel: touch only.
+- **MANAGE** lists installed launcher apps and controller scripts beside the plugins; UPDATE ALL takes them too (not the Manager itself,
+  which restarts when it updates: its own card does that).
+
+## Filters, larger text and speed on the 3.0 screens (2026-12-24; host tests, and timed on a Key 37 outside MPC, then opened through MPC on it)
+
+- **Filters** are a sheet of their own (FILTERS in the header): sort, type, style, tag, developer, source and letter on the left, the options of the
+  chosen one on the right. The button at the bottom says how many plugins match; CANCEL puts back what was chosen before.
+- **Developer** is a filter, and a plugin's page has "All N by X". The browsing lists show at most two plugins in a row by one developer (not in
+  A to Z, and not while searching).
+- **Sizes** are for a 7 inch panel: body text 28 px, nothing under 24 px, buttons 64 px or higher (the `FS_` and `NAT_` values in `src/native.h`).
+- **Scroll buttons** at the right of every page that scrolls: top, a page up, a row up, a row down, a page down, bottom (`nat_ends`).
+- **A touch shows at once.** What the finger is on is tinted on the frame that is already up, before the tap is worked out (`n_press`). It goes when
+  the finger scrolls. A touch that hit nothing shows nothing, so a missed button and a slow one look different.
+- **The frame goes through shared memory** (`frame.raw`, `src/pmframe.h`), not a PNG written and read for each frame. The daemon marks the 64 x 16 cells
+  that changed and wakes the shim, which copies only those. The shim says it can read it (`size W H raw`). An older shim, and the full-screen mode,
+  still get `frame.png`, so the app and the add-in can be updated in either order.
+- **Drawing:** letters and round corners are worked out once and kept, boxes are filled by the line. The skin's values are not asked for while a
+  native screen shows.
+- **32-bit build:** NEON is on. Every Gen1 MPC and the Force is an RK3288, and Akai's own MPC program there already needs NEON with VFPv4.
+
+Timed on a Key 37 (the slowest kind we support), from the touch message to the pixels in a display buffer:
+
+| | before | after |
+| --- | --- | --- |
+| a tap's result | 94 to 212 ms | 23 to 39 ms |
+| the pressed look | none | 9 to 13 ms |
+| scrolling | 5 to 6 frames a second | 42 to 46 |
+| drawing a page | 77 ms | 10 ms |
+| standing still | 58% of a core | 0.5% |
+
+**Opening over an idle MPC (Key 37, 2026-12-24).** The shim only put the page on the panel inside MPC's own commits, and an MPC with nothing to redraw
+makes none, so the page sometimes did not open while touch was already taken. The shim now changes the plane's FB_ID itself when the page opens and
+when it closes (`ds_sync`), in turn with MPC's commits. `pm-app-start.sh` also took a skin file dated ahead of the clock for a new one at every open, and
+restarted the daemon each time. In five opens on the Key 37 the page was up within a second in four. The first, 14 seconds after MPC started, took longer
+and is not explained yet.
+
+## Home tiles and grid/list (2026-12-25, beta feedback)
+
+A home tile has, beside the picture, its title and whose it is; under both, its counts in one row, then the date and tags. A tile is
+372 by 176 (400 by 222 before), so three show whole beside the scroll buttons; the NEW badge sits on the picture. The status bar is the
+grey of the website's sidebar on every page. GRID and LIST are one pill with the chosen half filled.

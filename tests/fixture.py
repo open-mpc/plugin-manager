@@ -107,6 +107,12 @@ for tid, tname in (("twin-a", "Twin A"), ("twin-b", "Twin B")):
     pkg(tname.replace(" ", ""), [(tname.replace(" ", "") + "-1.0.0/install.sh", "#!/bin/sh\nexit 0\n")], "2024-09-01")
     plugins[-1].update({"id": tid, "name": tname})
     if tid == "twin-a": plugins[-1]["components"] = [{"uid": "TWN1", "name": tname}]   # only the first lists the uid, as machinemodule does (the Gen2 entry does not)
+# plugins put on the drive by hand (tests/run.sh, section regress): "Xamp & Co" is listed by MPC as "Xamp &amp; Co"; "XLYX - Digital Delay & Pitch" is "DLY X Digital Pitch"
+# in MPC (its release manifest says so, with the uid), as LIVEWIRED's LW1580 is
+for hid, hname, mf in (("amp-co", "Xamp & Co", None), ("dly-x", "XLYX - Digital Delay & Pitch", {"uid": "44594c58", "name": "DLY X Digital Pitch"})):
+    pkg(hid.replace("-", ""), [(hid.replace("-", "") + "-1.0.0/install.sh", "#!/bin/sh\nexit 0\n")], "2024-08-01")
+    plugins[-1].update({"id": hid, "name": hname})
+    if mf: plugins[-1]["versions"][0]["manifest"] = mf
 import copy
 so = copy.deepcopy(plugins[0])   # an entry made for another MPC (the catalog's "devices"): hidden when the model is known and not listed
 so.update({"id": "sample-only", "name": "Sample only addin", "devices": ["mpc-sample"]})
@@ -178,6 +184,44 @@ json.dump({"schema": 1, "patches": [
     pat("fx-comp", "Fixture companion: keeps it", "patch-comp.sh", hashlib.sha256(comp.encode()).hexdigest(), "armv7l,aarch64,x86_64"),
     pat("addin-restore", "Fixture Addin Restore", "patch-restore.sh", hashlib.sha256(rest.encode()).hexdigest(), "aarch64,x86_64")]},
     open(os.path.join(out, "patches.json"), "w"), indent=1)
+# device_apps.json: two apps for an MPC and one for a Force (the shelf lists the MPC ones), and one with an id that cannot be a shell word (dropped)
+def dapp(i, dev, title): return {"id": i, "device": dev, "models": ["MPC Key G2"], "title": title, "summary": title + " summary", "author": "Fixture", "version": "1.0.0", "docs": "https://example.invalid/" + i}
+json.dump({"schema": 1, "systems": [dapp("fx-alpha", "mpc", "Alpha app"), dapp("fx-force", "force", "Force app"), dapp("fx-beta", "mpc", "Beta app"), dapp("fx-b'ad", "mpc", "Bad app")]},
+          open(os.path.join(out, "device_apps.json"), "w"), indent=1)
+# device_tools.json: launcher apps (catalog kind "tool") for tests/tools_engine_test.c: a good zip, one with a name that climbs out, one with the wrong
+# folder, one whose sha256 is wrong, one over plain http (not a tool: listed only)
+def tzip(name, files):
+    path = os.path.join(out, name)
+    with zipfile.ZipFile(path, "w") as z:
+        for n, body in files:
+            z.writestr(zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0)), body)
+    return base + name, hashlib.sha256(open(path, "rb").read()).hexdigest()
+def tool(i, folder, version, url, sha, conflicts=None):
+    return {"kind": "tool", "id": i, "device": "mpc", "models": ["MPC Live III"], "title": i + " title", "summary": i + " summary", "author": "Fixture", "version": version,
+            "download": {"url": url, "sha256": sha}, "install": dict({"type": "launcher", "folder": folder, "min_os": "3.11"}, **({"conflicts": conflicts} if conflicts else {}))}
+gu, gs = tzip("tool-good.zip", [("tool-good/launcher.json", '{"name": "Good", "file64": "start.sh"}\n'), ("tool-good/start.sh", "#!/bin/sh\nexit 0\n"),
+                                ("tool-good/uninstall.sh", "#!/bin/sh\necho ran > /tmp/pm-tool-uninstall-ran\n"), ("tool-good/sub/data.txt", "data\n")])
+eu, es = tzip("tool-evil.zip", [("tool-evil/launcher.json", "{}\n"), ("../pm-tool-escaped.txt", "x\n")])
+wu, ws_ = tzip("tool-wrong.zip", [("other/launcher.json", "{}\n")])
+nu, _ = tzip("tool-nosha.zip", [("tool-nosha/launcher.json", "{}\n")])
+hu, hs = tzip("tool-http.zip", [("tool-http/launcher.json", "{}\n")])
+cu, cs = tzip("tool-conf.zip", [("tool-conf/launcher.json", "{}\n")])
+json.dump({"schema": 1, "systems": [tool("tl-good", "tool-good", "1.2.0", gu, gs), tool("tl-evil", "tool-evil", "1.0.0", eu, es), tool("tl-wrong", "tool-wrong", "1.0.0", wu, ws_),
+                                    tool("tl-badsha", "tool-nosha", "1.0.0", nu, "00" * 32), tool("tl-conf", "tool-conf", "1.0.0", cu, cs, ["fx-old-addin"]), tool("tl-http", "tool-http", "1.0.0", "http://example.invalid/x.zip", hs)]},
+          open(os.path.join(out, "device_tools.json"), "w"), indent=1)
+# controllers.json (tests/tools_engine_test.c): a good script, one without its .lua, one without a .ini, one that climbs out, one with a wrong sha256
+def ctl(i, folder, script, version, url, sha):
+    return {"id": i, "title": i + " title", "summary": i + " summary", "author": "Fixture", "version": version, "works_with": ["Pad One", "Pad Two"],
+            "download": {"url": url, "sha256": sha}, "install": {"type": "controller", "folder": folder, "script": script, "min_os": "3.11"}}
+cgu, cgs = tzip("ctl-good.zip", [("CtlGood/pad.ini", "[info]\ndevice=Pad One\nscript=pad.lua\nscriptVersion=1.0\n"), ("CtlGood/pad.lua", "pad = {}\n")])
+cnl, cns = tzip("ctl-nolua.zip", [("CtlNoLua/pad.ini", "[info]\ndevice=X\n")])
+cni, cnis = tzip("ctl-noini.zip", [("CtlNoIni/pad.lua", "pad = {}\n")])
+cev, cevs = tzip("ctl-evil.zip", [("CtlEvil/pad.ini", "x\n"), ("CtlEvil/pad.lua", "x\n"), ("../pm-ctl-escaped.txt", "x\n")])
+cbs, _ = tzip("ctl-badsha.zip", [("CtlBad/pad.ini", "x\n"), ("CtlBad/pad.lua", "x\n")])
+json.dump({"schema": 1, "controllers": [ctl("ct-good", "CtlGood", "pad", "1.2.0", cgu, cgs), ctl("ct-nolua", "CtlNoLua", "pad", "1.0.0", cnl, cns),
+                                         ctl("ct-noini", "CtlNoIni", "pad", "1.0.0", cni, cnis), ctl("ct-evil", "CtlEvil", "pad", "1.0.0", cev, cevs),
+                                         ctl("ct-badsha", "CtlBad", "pad", "1.0.0", cbs, "00" * 32)]},
+          open(os.path.join(out, "controllers.json"), "w"), indent=1)
 # the catalog the device runs browse: tests/catalog-snapshot.json (a frozen extract of the live one, tests/snapshot_catalog.py) with every
 # download pointed at one stand-in package, so no test reads the network
 sz = os.path.join(out, "Standin-1.0.0.zip")
@@ -192,6 +236,26 @@ for p in snap["plugins"]:
         v.update(stand)
         for a in (v.get("assets") or {}).values(): a.update(stand)
 json.dump(snap, open(os.path.join(out, "catalog-live.json"), "w"), indent=1)
+# the thumbnail tiles (src/tiles.h): an index and tiles for the first plugins of the snapshot: "tile-ok" ids with good tiles (a red small one
+# and a green large one), one whose file is cut short, one that has no file, and one with an id that must be ignored
+td = os.path.join(out, "tiles")
+os.makedirs(td, exist_ok=True)
+def pmt(w, h, v, cut=0):
+    b = b"PMT1" + w.to_bytes(2, "little") + h.to_bytes(2, "little") + v.to_bytes(2, "little") * (w * h)
+    return b[:len(b) - cut]
+tids = [p["id"] for p in snap["plugins"][:4]]
+tl = {}
+for i, tid in enumerate(tids):
+    hs, hl = "%012x" % (0x1000 + i), "%012x" % (0x2000 + i)
+    tl[tid] = [hs, hl]
+    if i < 2:
+        open(os.path.join(td, "%s.s.%s.pmt" % (tid, hs)), "wb").write(pmt(136, 68, 0xF800))
+        open(os.path.join(td, "%s.l.%s.pmt" % (tid, hl)), "wb").write(pmt(224, 112, 0x07E0))
+    elif i == 2:
+        open(os.path.join(td, "%s.s.%s.pmt" % (tid, hs)), "wb").write(pmt(136, 68, 0xF800, cut=10))   # cut short
+tl["bad id/../x"] = ["0" * 12, "0" * 12]
+json.dump({"format": "PMT1", "small": [136, 68], "large": [224, 112], "tiles": dict(sorted(tl.items()))}, open(os.path.join(td, "index.json"), "w"), separators=(",", ":"))
+open(os.path.join(out, "tile-ids.txt"), "w").write(" ".join(tids) + "\n")
 json.dump({"schema": 1, "patches": []}, open(os.path.join(out, "patches-live.json"), "w"))
 # a thumbnail pack (DESIGN 6c) for this PM_VERSION: two small skins "as released" (tests/run.sh copies them into the fake plugin folder) and the
 # pack vst/thumbs_pack.py makes against a rebuild that adds one id, changes TUI.json and adds an image

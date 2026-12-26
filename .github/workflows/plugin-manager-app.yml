@@ -1,6 +1,6 @@
-# The Plugin Manager app (an addin: the mode slot shim + the daemon, modeslot/package_app.sh) as a DRAFT release
-# (plugin-manager-app-v<version>) for a person to check on a device and publish. Gen2 (aarch64) and Gen1 (armv7: MPC and Force) zips; the Gen1 build
-# is tested offline and on the real binaries under emulation, not on hardware (modeslot/README.md).
+# The Plugin Manager app (a launcher app for MPC OS 3.11 and later: one folder for <drive>/Launchers/, with the display shim add-in inside; shim/package_launcher.sh) as a DRAFT release
+# (plugin-manager-app-v<version>) for a person to check on a device and publish. One zip for Gen2 (aarch64) and Gen1 (armv7: MPC and Force); the Gen1 part
+# is tested offline and on the real binaries under emulation, not on hardware (shim/README.md).
 # Start with dry_run: the zip comes as a run artifact. The tools come from open-mpc/mpc-vst-plugins at TOOLS_REF.
 name: Plugin Manager app
 on:
@@ -55,24 +55,43 @@ jobs:
           platforms: arm64,arm
       - name: Build the Manager (daemon, skins, page table)
         run: vst/build_themes.sh aarch64
-      - name: Pillow (modeslot/make_page.py draws the page and the icon)
+      - name: Pillow (shim/make_page.py draws the page and the icon)
         run: python3 -m pip install --quiet pillow
       - name: The Gen1 daemon and splash (armv7, for MPC Live, One, X, Key and the Force)
         run: |
           vst/build_daemon.sh armv7
           vst/build_splash.sh armv7
-      - name: Package the app (shim tests under qemu, then release_addin.py), Gen2 then Gen1
-        run: |
-          modeslot/package_app.sh "$PWD/dist" aarch64
-          modeslot/package_app.sh "$PWD/dist" armv7
-      - name: Catalog conformance
+      - name: Package the launcher app (shim tests under qemu, then release_addin.py for each add-in part)
+        run: shim/package_launcher.sh "$PWD/dist"
+      - name: Check the launcher folder (launcher.json names a file that is there; the add-in part is complete)
         run: |
           set -e
-          for z in dist/*.zip; do python3 "$MPC_VST/tools/catalog_check.py" "$z" --catalog --expect-id pm-app --expect-repo "$GITHUB_REPOSITORY"; done
+          z=$(ls dist/Plugin-Manager-Launcher-*.zip)   # one app zip, for every MPC and Force; the add-in zips for the 2.x Manager beside it
+          for a in armv7 aarch64; do
+            b=$(ls dist/Plugin-Manager-App-*-mpc-$a.zip)
+            unzip -l "$b" | grep -q "/pm-app-folder.tar.gz" || { echo "missing the app in $b"; exit 1; }
+            python3 "$MPC_VST/tools/catalog_check.py" "$b" --catalog || exit 1
+          done
+          rm -rf chk; mkdir chk; unzip -q "$z" -d chk
+          test "$(ls chk)" = plugin-manager
+          python3 -I - <<'PY'
+          import json
+          j = json.load(open("chk/plugin-manager/launcher.json"))
+          assert j["name"] and j["file32"] == j["file64"] == "pm-screen.sh"
+          # what is built per CPU is what it says: ELF e_machine 183 is aarch64, 40 is 32-bit ARM
+          for part, machine in (("", 183), ("armv7/", 40)):
+              for f in ("openmpc-pm-daemon", "openmpc-pm-splash", "addin/openmpc-pm-shim.so"):
+                  with open("chk/plugin-manager/" + part + f, "rb") as e:
+                      h = e.read(20)
+                  assert h[:4] == b"\x7fELF" and int.from_bytes(h[18:20], "little") == machine, part + f
+          PY
+          for f in pm-screen.sh pm-app-start.sh pm-self-update.sh pm-skin.tar button.png addin-restore-patch.sh addin/install.sh addin/addin-lib.sh addin/pm-shim-start.sh armv7/addin/install.sh armv7/addin/addin-lib.sh armv7/addin/pm-shim-start.sh; do test -f "chk/plugin-manager/$f" || { echo "missing $f in $z"; exit 1; }; done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.TAG }}
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.sha256
           retention-days: 14
       - name: Create or update the draft release
         if: ${{ !inputs.dry_run }}
@@ -80,19 +99,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<NOTES
-          The Open MPC Plugin Manager as an app: a Plugin Manager tile in MENU, full screen, and the web page on port 8790, without the plugin. MPC OS 3.10.1 or 3.11.0. Two zips: aarch64 for Gen2 (MPC Live III, One G2, Key G2, XL) and armv7 for Gen1 (MPC Live, One, X, Key, and the Force).
+          The Open MPC Plugin Manager as a launcher app, for MPC OS 3.11 and later: one folder, \`plugin-manager/\`, for \`Launchers/\` on the internal drive (or any drive). The Plugin Manager's Apps shelf puts it there; by hand, copy the folder in. One zip for every MPC on 3.11 and the Force.
 
-          Patches MPC while it loads (a library preloaded into MPC; it checks the exact MPC build first and changes nothing on any other). Install it from the Plugin Manager's add-ins list, which also installs Addin Restore so it comes back after a reboot.
+          The first time its tile is run it asks to install a small display add-in (one MPC restart); from then on it opens over MPC's own screen and EXIT brings MPC back. Without it, or if it cannot be used on your MPC build, it stops MPC while it is open, so save your project first. Not supported by Akai: the display add-in is outside the SDK and may stop working with an MPC update; the full-screen mode always works. From the 2.x Manager, install the add-in \`Plugin Manager 3\` instead (the Plugin-Manager-App zips).
 
-          Uninstalling and the file list are in \`INSTALL.md\` inside the zip.
-
-          ---
           Built by GitHub Actions from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7} with mpc-vst-plugins@${TOOLS_REF::7}.
           NOTES
           sed -i 's/^ *//' notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.zip --clobber
+            gh release upload "$TAG" dist/*.zip dist/*.sha256 --clobber
             gh release edit "$TAG" --draft --target "$GITHUB_SHA" --title "Plugin Manager App v$VERSION" --notes-file notes.md
           else
-            gh release create "$TAG" dist/*.zip --draft --target "$GITHUB_SHA" --title "Plugin Manager App v$VERSION" --notes-file notes.md
+            gh release create "$TAG" dist/*.zip dist/*.sha256 --draft --target "$GITHUB_SHA" --title "Plugin Manager App v$VERSION" --notes-file notes.md
           fi
