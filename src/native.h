@@ -801,103 +801,177 @@ static void native_draw_sheet(ui_t *u, native_t *n, const nview_t *v, const nshe
     nat_footer(u, n, v, Hc, 0);
     if ((s->kind == SHEET_LOCATIONS || s->kind == SHEET_PATCHES) && s->foot[0] && Hc - NAT_FOOT - 30 >= y) ui_text(u, 24, Hc - NAT_FOOT - 32, FS_MIN, 0, C_DIM, s->foot, 1232, 0);
 }
-/* ---- the filter sheet: every filter in a list at the left with what it is set to, the options of the one shown at the right ----
- * It takes the whole page: the panel is small, and a floating box would leave room for neither the options nor a finger. The options act on the
- * engine at once; the main button says how many plugins that leaves, CANCEL (or another tab) puts back what was chosen before. */
-#define NAT_RAIL 7
-static void nat_flt_opt(ui_t *u, native_t *n, int i, int x, int y, int w, int h, const char *label, int count, int on, const char *key, int ctop, int sy) {   /* an option: i counts from 1 */
-    if (n->sel == NAT_RAIL + i) { n->sel_top = y - (ctop - sy); n->sel_h = h; snprintf(n->sel_key, sizeof n->sel_key, "%s", key); }
-    if (y + h <= n->vp_y0 || y >= n->vp_y1) return;
-    if (!n->sel_first && y >= n->vp_y0) n->sel_first = NAT_RAIL + i;
-    ui_rrect(u, x, y, w, h, 14, on ? C_SOLID : C_PANEL, 0);
-    if (!on) ui_rrect(u, x, y, w, h, 14, C_LINE, 2);
-    if (count < 0) ui_text(u, x + 8, y + (h - 32) / 2 - 1, 32, 1, on ? C_BG : C_INK, label, (float)(w - 16), 1);
-    else {
-        char b[16];
-        snprintf(b, sizeof b, "%d", count);
-        int cw = (int)ui_text_w(u, 0, FS_BODY, b, NULL) + 1;
-        ui_text(u, x + 20, y + (h - 30) / 2 - 1, 30, 1, on ? C_BG : C_INK, label, (float)(w - 40 - cw - 12), 0);
-        ui_text(u, x + w - 20 - cw, y + (h - FS_BODY) / 2 - 1, FS_BODY, 0, on ? C_BG : C_MUTED, b, 0, 0);
+/* ---- the filter sheet: every filter on one page, each a row of pills, so a choice in one is seen to change the others ----
+ * It takes the whole page: the panel is small, and a floating box would leave room for neither the options nor a finger. A long row ends in
+ * "+ N more", which opens that filter's full list; a pick or BACK returns. The options act on the engine at once; the main button says how many
+ * plugins that leaves, CANCEL (or another tab) puts back what was chosen before. */
+#define NAT_PILL 64   /* a filter's pill */
+static const char *const NAT_FLT[FLT_END] = { "", "Sort by", "Type", "Style", "Tag", "Developer", "Source", "First letter" };
+static int nat_flt_count(const nview_t *v, int s) {   /* how many options a filter has */
+    switch (s) {
+    case FLT_SORT: return 4;
+    case FLT_TYPE: return 7;
+    case FLT_STYLE: return v->nstyles;
+    case FLT_TAG: return v->ntags;
+    case FLT_DEV: return v->ndevs ? v->ndevs + 1 : 0;
+    case FLT_SOURCE: return 3;
+    default: return 28;
     }
-    if (n->sel == NAT_RAIL + i) nat_ring(u, x, y, w, h);
-    nat_hit(n, x, y, w, h, key, "1", 1);
 }
-static void nat_filters(ui_t *u, native_t *n, const nview_t *v, int Hc) {
-    static const char *const sec[FLT_END] = { "", "Sort by", "Type", "Style", "Tag", "Developer", "Source", "First letter" };
+static void nat_flt_get(const nview_t *v, int s, int i, char lab[52], int *num, int *sel, char key[24]) {   /* option i of filter s */
     static const char *const sn[4] = { "Updated", "Newest", "Popular", "Name" }, *const on[3] = { "All", "Open", "Closed" };   /* the engine's numbers */
     static const char *const kn[7] = { "All", "Instruments", "Effects", "Addins", "MIDI", "Apps", "Controllers" };
     static const int ko[7] = { 0, 1, 2, 4, 3, 5, 6 };   /* the order shown; ko is the engine's kind number */
-    char key[24], tag[48], let[4] = { v->azf, 0 };
-    snprintf(tag, sizeof tag, "#%s", v->tag);
-    const char *val[FLT_END] = { "", sn[v->sort & 3], v->kind ? kn[v->kind] : "", v->style, v->tag[0] ? tag : "", v->dev, v->srcf ? on[v->srcf] : "", let };
-    int foot = Hc - 88, nopt = 0;
-    /* the filters */
-    int rh = (foot - 12) / NAT_RAIL;
-    for (int i = 1; i < FLT_END; i++) {
-        int y = 12 + (i - 1) * rh, h = rh - 8, open = v->flt == i, set = val[i][0] != 0;
-        snprintf(key, sizeof key, "flt_sec%d", i);
-        ui_rrect(u, 24, y, 316, h, 14, open ? C_PANEL : C_BG, 0);
-        ui_rrect(u, 24, y, 316, h, 14, open ? C_INK : C_EDGE, 2);
-        ui_text(u, 44, y + h / 2 - 32, FS_SMALL, 0, C_MUTED, sec[i], 276, 0);
-        ui_text(u, 44, y + h / 2 - 1, 30, 1, set ? C_INK : C_DIM, set ? val[i] : "Any", 276, 0);
-        if (set && i != FLT_SORT) ui_rrect(u, 308, y + h / 2 - 7, 14, 14, 7, C_ACCENT, 0);   /* this one narrows the list */
-        nat_hit(n, 24, y, 316, h, key, "1", 1);
-        if (n->sel == i) { nat_ring(u, 24, y, 316, h); snprintf(n->sel_key, sizeof n->sel_key, "%s", key); }
+    *num = -1; *sel = 0;
+    switch (s) {
+    case FLT_SORT: snprintf(lab, 52, "%s", sn[i]); *sel = v->sort == i; snprintf(key, 24, "sort_set%d", i); break;
+    case FLT_TYPE: snprintf(lab, 52, "%s", kn[ko[i]]); *num = v->kind_n[ko[i]]; *sel = v->kind == ko[i]; snprintf(key, 24, "nv_kind%d", ko[i]); break;
+    case FLT_STYLE: snprintf(lab, 52, "%s", v->styles[i].label); *num = v->styles[i].count; *sel = v->styles[i].on; snprintf(key, 24, "style_set%d", i + 1); break;
+    case FLT_TAG: snprintf(lab, 52, "#%s", v->tags[i].label); *num = v->tags[i].count; *sel = v->tags[i].on; snprintf(key, 24, "tag_set%d", i + 1); break;
+    case FLT_DEV:
+        snprintf(lab, 52, "%s", i ? v->devs[i - 1].label : "Everyone");
+        *num = i ? v->devs[i - 1].count : v->devs_all; *sel = i ? v->devs[i - 1].on : !v->dev[0];
+        snprintf(key, 24, "dev_set%d", i);
+        break;
+    case FLT_SOURCE: snprintf(lab, 52, "%s", on[i]); *sel = v->srcf == i; snprintf(key, 24, "src_set%d", i); break;
+    default: {   /* All, '#', A to Z; the engine's 27, 0, 1..26 */
+        int k = i ? i - 1 : 27;
+        if (k == 27) snprintf(lab, 52, "All"); else snprintf(lab, 52, "%c", k ? 'A' + k - 1 : '#');
+        *sel = k == 27 ? !v->azf : v->azf == (k ? 'A' + k - 1 : '#');
+        snprintf(key, 24, "az_set%d", k);
+    } }
+}
+/* an option, i counting from 1 (the wheel's order); round: a pill of the page with every filter, else a box of a full list */
+static void nat_flt_opt(ui_t *u, native_t *n, int i, int x, int y, int w, int h, const char *label, int count, int on, const char *key, int ctop, int sy, int round) {
+    if (n->sel == i) { n->sel_top = y - (ctop - sy); n->sel_h = h; snprintf(n->sel_key, sizeof n->sel_key, "%s", key); }
+    if (y + h <= n->vp_y0 || y >= n->vp_y1) return;
+    if (!n->sel_first && y >= n->vp_y0) n->sel_first = i;
+    int r = round ? h / 2 : 14, pad = 20;
+    ui_rrect(u, x, y, w, h, r, on ? C_SOLID : C_PANEL, 0);
+    if (!on) ui_rrect(u, x, y, w, h, r, C_LINE, 2);
+    char b[16] = "";
+    if (count >= 0) snprintf(b, sizeof b, "%d", count);
+    int cw = b[0] ? (int)ui_text_w(u, 0, FS_MIN, b, NULL) + 1 : 0;
+    if (round) {   /* the name and its count, centred together */
+        int tw = (int)ui_text_w(u, 1, FS_BODY, label, NULL) + 1, gap = cw ? 10 : 0;
+        if (tw > w - cw - gap - 16) tw = w - cw - gap - 16;
+        int tx = x + (w - tw - gap - cw) / 2;
+        ui_text(u, tx, y + (h - FS_BODY) / 2 - 1, FS_BODY, 1, on ? C_BG : C_INK, label, (float)tw, 0);
+        if (cw) ui_text(u, tx + tw + gap, y + (h - FS_MIN) / 2 - 1, FS_MIN, 0, on ? C_BG : C_MUTED, b, 0, 0);
+    } else if (!cw) ui_text(u, x + 8, y + (h - 32) / 2 - 1, 32, 1, on ? C_BG : C_INK, label, (float)(w - 16), 1);
+    else {
+        ui_text(u, x + pad, y + (h - 30) / 2 - 1, 30, 1, on ? C_BG : C_INK, label, (float)(w - 2 * pad - cw - 12), 0);
+        ui_text(u, x + w - pad - cw, y + (h - FS_MIN) / 2 - 1, FS_MIN, 0, on ? C_BG : C_MUTED, b, 0, 0);
     }
-    /* the options of the one shown */
-    int px = 364, pw = 1240 - px, top = 12, vh = foot - 12 - top, sy = n->sy < 0 ? 0 : n->sy, hit0 = n->nhit;
-    int cols = v->flt == FLT_LETTER ? 7 : 2, gap = 12, w = (pw - (cols - 1) * gap) / cols, h = v->flt == FLT_LETTER ? 104 : 72, cnt;
-    const char *none = NULL;
-    switch (v->flt) {
-    case FLT_SORT: cnt = 4; break;
-    case FLT_TYPE: cnt = 7; break;
-    case FLT_STYLE: cnt = v->nstyles; if (!cnt) none = v->kind >= 1 && v->kind <= 4 ? "Nothing listed has a style. Change the other filters to see some." : "Each type has its own styles. Choose Instruments, Effects, MIDI or Addins under Type first."; break;
-    case FLT_TAG: cnt = v->ntags; if (!cnt) none = v->kind > 4 ? "Apps and controllers have no tags." : "No two plugins listed share a tag. Change the other filters to see some."; break;
-    case FLT_DEV: cnt = v->ndevs ? v->ndevs + 1 : 0; if (!cnt) none = v->kind > 4 ? "Apps and controllers are not listed by developer." : "No developers to show. Change the other filters to see some."; break;
-    case FLT_SOURCE: cnt = 3; break;
-    default: cnt = 28; break;
+    if (n->sel == i) ui_rrect(u, x - 3, y - 3, w + 6, h + 6, r + 3, C_INK, 4);
+    nat_hit(n, x, y, w, h, key, "1", 1);
+}
+static int nat_flt_width(ui_t *u, const char *lab, int num, int pad) {
+    char b[16];
+    int w = (int)ui_text_w(u, 1, FS_BODY, lab, NULL) + 1 + 2 * pad;
+    if (num >= 0) { snprintf(b, sizeof b, "%d", num); w += 10 + (int)ui_text_w(u, 0, FS_MIN, b, NULL) + 1; }
+    return w < 68 ? 68 : w > 340 ? 340 : w;
+}
+/* every filter, a row of pills each. A row too long for the page shows what fits (always the chosen one) and "+ N more", which opens its list */
+static void nat_flt_rows(ui_t *u, native_t *n, const nview_t *v, int foot, int *nopt) {
+    int rh = (foot - 6) / (FLT_END - 1), h = NAT_PILL, x0 = 196, x1 = 1256, gap = 8;
+    char key[24], lab[52], more[24];
+    int num, sel;
+    n->vp_y0 = 0; n->vp_y1 = foot;
+    for (int s = 1; s < FLT_END; s++) {
+        int y = 6 + (s - 1) * rh + (rh - h) / 2, cnt = nat_flt_count(v, s), set = 0, chosen = -1;
+        for (int i = 0; i < cnt; i++) { nat_flt_get(v, s, i, lab, &num, &sel, key); if (sel) chosen = i; }
+        set = s == FLT_TYPE ? v->kind != 0 : s == FLT_STYLE ? v->style[0] != 0 : s == FLT_TAG ? v->tag[0] != 0 : s == FLT_DEV ? v->dev[0] != 0 :
+              s == FLT_SOURCE ? v->srcf != 0 : s == FLT_LETTER ? v->azf != 0 : 0;
+        ui_text(u, 24, y + (h - FS_SMALL) / 2 - 1, FS_SMALL, 1, set ? C_INK : C_MUTED, NAT_FLT[s], 150, 0);
+        if (set) ui_rrect(u, 176, y + h / 2 - 6, 12, 12, 6, C_ACCENT, 0);   /* this one narrows the list */
+        if (s > 1) ui_fill(u, 24, 6 + (s - 1) * rh, 1232, 1, C_EDGE);
+        if (!cnt) {
+            const char *none = v->kind > 4 ? "Not for apps and controllers" : s == FLT_STYLE && v->kind == 0 ? "Choose a type first" : "None with these filters";
+            ui_text(u, x0, y + (h - FS_SMALL) / 2 - 1, FS_SMALL, 0, C_DIM, none, (float)(x1 - x0), 0);
+            continue;
+        }
+        int pad = 28, total = 0;
+        for (;; pad -= 8) {   /* a short row closes up before it is cut */
+            total = -gap;
+            for (int i = 0; i < cnt; i++) { nat_flt_get(v, s, i, lab, &num, &sel, key); total += nat_flt_width(u, lab, num, pad) + gap; }
+            if (total <= x1 - x0 || pad <= 12) break;
+        }
+        static char in[NV_DEVS + 8];
+        int shown = cnt;
+        if (total <= x1 - x0) memset(in, 1, (size_t)cnt);
+        else {
+            pad = 24;
+            snprintf(more, sizeof more, "+ %d more", cnt);
+            int left = x1 - x0 - nat_flt_width(u, more, -1, pad);
+            memset(in, 0, (size_t)cnt);
+            shown = 0;
+            for (int pass = 0; pass < 2; pass++)   /* the "any" pill and the chosen one first, then the rest in order while there is room */
+                for (int i = 0; i < cnt; i++) {
+                    if (in[i] || (!pass && i != chosen && !(i == 0 && s != FLT_TAG))) continue;
+                    nat_flt_get(v, s, i, lab, &num, &sel, key);
+                    int w = nat_flt_width(u, lab, num, pad) + gap;
+                    if (w > left) { if (pass) break; continue; }
+                    left -= w; in[i] = 1; shown++;
+                }
+        }
+        int x = x0;
+        for (int i = 0; i < cnt; i++) {
+            if (!in[i]) continue;
+            nat_flt_get(v, s, i, lab, &num, &sel, key);
+            int w = nat_flt_width(u, lab, num, pad);
+            nat_flt_opt(u, n, ++*nopt, x, y, w, h, lab, num, sel, key, 0, 0, 1);
+            x += w + gap;
+        }
+        if (shown < cnt) {
+            snprintf(more, sizeof more, "+ %d more", cnt - shown);
+            snprintf(key, sizeof key, "flt_sec%d", s);
+            int w = nat_flt_width(u, more, -1, pad), i = ++*nopt;
+            ui_rrect(u, x, y, w, h, h / 2, C_MUTED, 2);
+            ui_text(u, x + pad, y + (h - FS_BODY) / 2 - 1, FS_BODY, 1, C_INK, more, 0, 0);
+            if (n->sel == i) { ui_rrect(u, x - 3, y - 3, w + 6, h + 6, h / 2 + 3, C_INK, 4); n->sel_top = y; n->sel_h = h; snprintf(n->sel_key, sizeof n->sel_key, "%s", key); }
+            nat_hit(n, x, y, w, h, key, "1", 1);
+        }
     }
-    int lines = (cnt + cols - 1) / cols, tall = lines * (h + gap) - gap;
+}
+/* one filter's full list */
+static void nat_flt_list(ui_t *u, native_t *n, const nview_t *v, int foot, int *nopt) {
+    int px = 24, pw = 1232, top = 64, vh = foot - 12 - top, sy = n->sy < 0 ? 0 : n->sy, hit0 = n->nhit;
+    int cols = v->flt == FLT_LETTER ? 7 : 3, gap = 12, w = (pw - (cols - 1) * gap) / cols, h = v->flt == FLT_LETTER ? 104 : 72;
+    int cnt = nat_flt_count(v, v->flt), lines = (cnt + cols - 1) / cols, tall = lines * (h + gap) - gap;
+    ui_text(u, px, 14, 34, 1, C_INK, NAT_FLT[v->flt], 600, 0);
     n->max_y = tall > vh ? tall - vh : 0;
     if (sy > n->max_y) sy = n->max_y;
     n->vp_y0 = top; n->vp_y1 = top + vh;
-    ui_clip(u, px - 4, 0, u->W - px + 4, foot - 8);
-    if (none) nat_para(u, px + 8, top + 16, pw - 40, 32, 0, C_MUTED, none, 4, 44);
+    ui_clip(u, 0, top - 4, u->W, foot - top - 4);
+    if (!cnt) nat_para(u, px + 8, top + 16, pw - 40, 32, 0, C_MUTED, "Nothing to choose with these filters.", 2, 44);
     for (int i = 0; i < cnt; i++) {
-        int x = px + i % cols * (w + gap), y = top - sy + i / cols * (h + gap), num = -1, sel = 0;
-        char lab[52];
-        switch (v->flt) {
-        case FLT_SORT: snprintf(lab, sizeof lab, "%s", sn[i]); sel = v->sort == i; snprintf(key, sizeof key, "sort_set%d", i); break;
-        case FLT_TYPE: snprintf(lab, sizeof lab, "%s", kn[ko[i]]); num = v->kind_n[ko[i]]; sel = v->kind == ko[i]; snprintf(key, sizeof key, "nv_kind%d", ko[i]); break;
-        case FLT_STYLE: snprintf(lab, sizeof lab, "%s", v->styles[i].label); num = v->styles[i].count; sel = v->styles[i].on; snprintf(key, sizeof key, "style_set%d", i + 1); break;
-        case FLT_TAG: snprintf(lab, sizeof lab, "#%s", v->tags[i].label); num = v->tags[i].count; sel = v->tags[i].on; snprintf(key, sizeof key, "tag_set%d", i + 1); break;
-        case FLT_DEV:
-            snprintf(lab, sizeof lab, "%s", i ? v->devs[i - 1].label : "Everyone");
-            num = i ? v->devs[i - 1].count : v->devs_all; sel = i ? v->devs[i - 1].on : !v->dev[0];
-            snprintf(key, sizeof key, "dev_set%d", i);
-            break;
-        case FLT_SOURCE: snprintf(lab, sizeof lab, "%s", on[i]); sel = v->srcf == i; snprintf(key, sizeof key, "src_set%d", i); break;
-        default: {   /* All, '#', A to Z; the engine's 27, 0, 1..26 */
-            int k = i ? i - 1 : 27;
-            if (k == 27) snprintf(lab, sizeof lab, "All"); else snprintf(lab, sizeof lab, "%c", k ? 'A' + k - 1 : '#');
-            sel = k == 27 ? !v->azf : v->azf == (k ? 'A' + k - 1 : '#');
-            snprintf(key, sizeof key, "az_set%d", k);
-        } }
-        nat_flt_opt(u, n, ++nopt, x, y, w, h, lab, num, sel, key, top, sy);
+        char lab[52], key[24];
+        int num, sel;
+        nat_flt_get(v, v->flt, i, lab, &num, &sel, key);
+        nat_flt_opt(u, n, ++*nopt, px + i % cols * (w + gap), top - sy + i / cols * (h + gap), w, h, lab, num, sel, key, top, sy, 0);
     }
     ui_noclip(u);
     nat_clamp_hits(n, hit0, 0, u->W, top, top + vh);
-    if (n->max_y > 0) nat_bar(u, n, 1256, top, vh, sy);
+    if (n->max_y > 0) nat_bar(u, n, 1264, top, vh, sy);
+}
+static void nat_filters(ui_t *u, native_t *n, const nview_t *v, int Hc) {
+    int foot = Hc - 88, nopt = 0, list = v->flt > 0 && v->flt < FLT_END, px = 364;
+    if (list) nat_flt_list(u, n, v, foot, &nopt);
+    else { n->max_y = 0; nat_flt_rows(u, n, v, foot, &nopt); }
     /* take it back, or show what is left */
     char go[48];
     snprintf(go, sizeof go, "SHOW %d RESULT%s", v->total, v->total == 1 ? "" : "S");
     ui_fill(u, 0, foot, u->W, 1, C_EDGE);
     if (v->nflt) nat_button(u, n, 24, foot + 8, 316, 72, "CLEAR FILTERS", C_LINE, C_INK, 1, "flt_clear", "1", 1);
-    nat_button(u, n, px, foot + 8, 316, 72, "CANCEL", C_MUTED, C_INK, 1, "flt_cancel", "1", 1);
+    nat_button(u, n, px, foot + 8, 316, 72, list ? "BACK" : "CANCEL", C_MUTED, C_INK, 1, list ? "flt_back" : "flt_cancel", "1", 1);
+    if (list) {   /* the wheel reaches BACK: after the options, before SHOW */
+        if (n->sel == ++nopt) { ui_rrect(u, px - 4, foot + 4, 324, 80, 40, C_INK, 4); snprintf(n->sel_key, sizeof n->sel_key, "flt_back"); }
+    }
     if (v->total) nat_button(u, n, px + 328, foot + 8, 1256 - px - 328, 72, go, C_ACCENT, 0xffffff, 0, "flt_apply", "1", 1);
     else nat_button(u, n, px + 328, foot + 8, 1256 - px - 328, 72, "NOTHING MATCHES", C_LINE, C_DIM, 1, "", "1", 1);
-    n->nsel = NAT_RAIL + nopt + (v->total > 0);
-    if (!n->sel_first) n->sel_first = NAT_RAIL + (nopt > 0);
+    n->nsel = nopt + (v->total > 0);
+    if (!n->sel_first) n->sel_first = 1;
     if (v->total && n->sel == n->nsel) { ui_rrect(u, px + 328 - 4, foot + 4, 1256 - px - 328 + 8, 80, 40, C_INK, 4); snprintf(n->sel_key, sizeof n->sel_key, "flt_apply"); }
 }
 
@@ -951,9 +1025,9 @@ static void native_draw_modal(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         nat_button(u, n, x, cy + ch - 104, 440, 72, "CANCEL", C_MUTED, C_INK, 1, "confirm_cancel", "1", 1);
         nat_button(u, n, cx + cw - 40 - 440, cy + ch - 104, 440, 72, "RESTART MPC", C_ACCENT, 0xffffff, 0, "confirm_go", "1", 1);
     } else if (v->modal == MODAL_CWARN) {
-        ui_text(u, x, cy + 30, 42, 1, C_INK, "Closed-source plugin", (float)w, 0);
-        int py = nat_para(u, x, cy + 100, w, FS_BODY, 0, C_MUTED, "The code of this plugin is private: nobody outside the developer can read or rebuild it. OpenMPC checks the file's checksum, what it asks the system for and its branding, but not what it does.", 5, 40);
-        nat_para(u, x, py + 24, w, FS_BODY, 0, C_INK, "A plugin runs inside MPC with full access to the device and your projects. Install it only if you trust its developer.", 4, 40);
+        ui_text(u, x, cy + 30, 42, 1, C_INK, "Closed-source plugins", (float)w, 0);
+        int py = nat_para(u, x, cy + 100, w, FS_BODY, 0, C_MUTED, "The code of these plugins is private: nobody outside the developer can read or rebuild it. OpenMPC checks the file's checksum and the plugin's branding, and lists the risky system calls it finds, but has not reviewed what the plugin does.", 6, 40);
+        nat_para(u, x, py + 24, w, FS_BODY, 0, C_INK, "A plugin runs inside MPC with full access to the device and your projects. Only install plugins from developers you trust.", 4, 40);
         nat_button(u, n, x, cy + ch - 104, 440, 72, "CANCEL", C_MUTED, C_INK, 1, "cwarn_cancel", "1", 1);
         nat_button(u, n, cx + cw - 40 - 440, cy + ch - 104, 440, 72, "I UNDERSTAND", C_ACCENT, 0xffffff, 0, "cwarn_go", "1", 1);
     } else {

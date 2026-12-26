@@ -5,16 +5,30 @@ The list for the next revision. Add fixes and changes here as they come up; `HAN
 ## Next revision (3.0.1 unless the changes grow)
 
 ### Fixes
+- [ ] **Force on 3.11: screen blanks about 10 s, then back to MPC** (user report, 2026-12-26; also only 1 of ~15 external plugins shown after
+  3.10 to 3.11 and a preferences reset). Looks like the full-screen mode stops MPC and the splash does not draw. Not the `noexec` fault. Not
+  reproduced; a Force on 3.11 has never been tested.
+- [ ] **USB stick / SD card install does nothing** (user report, 2026-12-26, MPC Live or Live II, 3.11): removable drives are mounted `noexec`,
+  so the tile returns to MPC. Fixed on `fix/installed-cap` (`pm-screen.sh` copies the app to `/data/openmpc-pm-app`; test
+  `tests/drive_copy_test.sh`; the mount check was tried read-only on a Live III). Not run on a device with a real stick.
+- [ ] **Unchecked: the old Manager's add-in upgrade on a Gen1 MPC.** `pm-shim-start.sh` and `internal_root()` do not look in
+  `/media/az01-internal`, where Gen1 MPCs keep internal storage. From reading the code only.
 - [ ] **Installed plugins past the first 256 show as not installed** (user report, 2026-12-26: plugins copied to an SSD by hand, MPC Live III,
   3.11). From reading the code, not reproduced; the reporter's plugin count is not known. `entry_t ent[256]` in `src/manager.c` caps the
   `MPC.settings` entries plus the `VST2 Plugins` folders of all drives. Same limit in 2.x. Raise it well past the catalog's size (600+ entries),
   log when something is left out, and add a host test with more than 256 folders.
+  - Confirmed by a user report (2026-12-26): 384 folders on one SSD, installed plugins show as available.
+  - Same report: SynthyBoy offers an update that never clears. The catalog and the 0.5.1 downloads agree on the
+    version, so likely an older second copy is being read first, or the same limit. Not reproduced.
+  - Limit raised to 2048 on branch `fix/installed-cap` (test `tests/devices/gen2-3101-many.sh`); not on a device, not released.
 - [ ] **The Manager stays on screen after something else restarts MPC** (seen on a Live III, 2026-12-26). `pm-screen.sh swap` runs outside `acvs`
   and its open gate file survives. End the swap when MPC's process changes; check the Manager's own APPLY still comes back.
 - [ ] **Closed-source install warning** to match the catalog policy (spec below).
+  - Done on `fix/installed-cap` (suite passed, offline renders checked); not on a device, not released. The device screen's button stays I UNDERSTAND.
 
 ### Changes
-- [ ] **Filters section** of the app: changes wanted; details not given yet.
+- [ ] **Filters: pick more than one** in a row (asked for after trying 3.0.1 on the Live III, 2026-12-26).
+- [ ] **Filter screen**: every filter on one page as pills, "+ N more" opens a full list. Done on `fix/installed-cap` (suite passed, offline renders); not on a device.
 
 ## Closed-source install warning
 The old text says OpenMPC checks "what it asks the system for"; `docs/POLICY.md` in mpc-vst-plugins says a closed plugin's risky system calls

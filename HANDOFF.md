@@ -2,7 +2,12 @@
 
 **State:** 3.0.0 is out; see the first section below. Older sections are history.
 
-## 2026-12-26: 3.0.0 is released (read this first; what is next is in `ROADMAP.md`)
+## 2026-12-26: 3.0.1 (read this first; what is next is in `ROADMAP.md`)
+- USB stick / SD card install fixed (`pm-screen.sh` copies the app to `/data/openmpc-pm-app`), 2048 installed plugins, filter screen as pill rows,
+  new closed-source warning. On a Live III: the USB fault was reproduced with 3.0.0 and the fixed build opened from the same stick, and the filter
+  screen was tried. Not run on a Gen1 MPC or a Force on 3.11 (one Force user reports a blank screen; open).
+
+## 2026-12-26: 3.0.0 is released
 - **Released:** `plugin-manager-app-v3.0.0`, marked Latest (PR #112 merged). 2.6.1 is the last 2.x, for MPC OS 3.10.1 and earlier. The 3.0 betas
   are deleted (their tags remain).
 - **Catalog and site** (mpc-vst-plugins#2086, #2089, #2103): the app is listed, `pm-app` is "Plugin Manager 3", and the Install page, Manager

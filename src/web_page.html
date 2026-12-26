@@ -154,9 +154,8 @@ const L = {install: ['Install', 'p', 'install'], update: ['Update', 'p', 'instal
   q_update: ['Queued: cancel', 'q', 'cancel'], q_remove: ['Removing: cancel', 'q', 'cancel'], register: ['Register', '', 'register'],
   q_register: ['Queued: cancel', 'q', 'cancel']};
 
-const CLOSED_WARNING = 'Closed-source plugins\n\nThe code of these plugins is private: nobody outside the developer can read or rebuild it. ' +
-  'OpenMPC checks the file\'s checksum, what it asks the system for and its branding, but not what it does. A plugin runs inside MPC with full ' +
-  'access to the device and your projects. Only install plugins from developers you trust.\n\nInstall it?';
+const CLOSED_WARNING = 'Closed-source plugins\n\nThe code of these plugins is private: nobody outside the developer can read or rebuild it. OpenMPC checks the file\'s checksum and the plugin\'s branding, and lists the risky system calls it finds, but has not reviewed what the plugin does. ' +
+  'A plugin runs inside MPC with full access to the device and your projects. Only install plugins from developers you trust.\n\nInstall it?';
 function installClosed(id) { if (confirm(CLOSED_WARNING)) api('api/queue?id=' + id + '&do=install&accept=closed'); }
 const SRCS = {all: 'All', open: 'Open', closed: 'Closed'};
 const srcOk = (p, k) => k == 'all' || (k == 'closed') == !!p.closed;
@@ -186,7 +185,7 @@ function card(p, big) {
   const tested = (v.tested || []).map(x => esc(x.device + (x.firmware ? ', ' + x.firmware : '') + (x.date ? ' (' + x.date + ')' : ''))).join('<br>');
   return `<article class="card">${shot}<header><div><h2 onclick="more('${p.id}')">${esc(p.name)}</h2><div class="by">${p.closed ? 'Closed source · ' : ''}by ${esc(p.author)}</div></div>` +
     `<span class="ver">${esc(p.latest || p.installed || '')}</span></header>` +
-    (big && p.closed ? `<p class="closedwarn">The code is private: nobody outside the developer can read or rebuild it.` +
+    (big && p.closed ? `<p class="closedwarn">Private code, not reviewed. Only install from developers you trust.` +
       (p.flagged ? `<br>${p.flags ? 'It asks the system for: ' + esc(p.flags) : 'Found in it: no network use, running programs or system changes'}` : '') + `</p>` : '') +
     (c.summary ? `<p>${esc(big ? c.summary : c.summary.length > 160 ? c.summary.slice(0, 157) + '…' : c.summary)}</p>` : '') +
     `<div class="tags">${badges(p, c)}</div>` +

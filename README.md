@@ -9,7 +9,7 @@ You need a computer once, to copy the Manager onto a drive.
 
 | MPC OS | Use |
 |---|---|
-| 3.11 or later | 3.0, a launcher app with a tile in the mode menu. [Download 3.0.0](https://github.com/open-mpc/plugin-manager/releases/tag/plugin-manager-app-v3.0.0). |
+| 3.11 or later | 3.0, a launcher app with a tile in the mode menu. [Download 3.0.1](https://github.com/open-mpc/plugin-manager/releases/tag/plugin-manager-app-v3.0.1). |
 | 3.10.1 | 2.6.1, the plugin that runs on a track ([releases](https://github.com/open-mpc/plugin-manager/releases)). |
 
 2.6.1 is the last version that runs as a plugin. Its documentation is the [README at that tag](https://github.com/open-mpc/plugin-manager/tree/plugin-manager-g2-v2.6.1#readme).
@@ -21,8 +21,9 @@ once and Plugin Manager is in the mode menu.
 
 **By hand:**
 
-1. Download `Plugin-Manager-Launcher-3.0.0-mpc.zip`, one zip for every MPC and the Force. Unzip it and you get one folder, `plugin-manager`.
-2. Copy that folder into a folder called `Launchers` in the root of an SD card or USB drive, and leave the drive in. The root of the internal
+1. Download `Plugin-Manager-Launcher-3.0.1-mpc.zip`, one zip for every MPC and the Force. Unzip it and you get one folder, `plugin-manager`.
+2. Copy that folder into a folder called `Launchers` in the root of an SD card or USB drive, and leave the drive in. MPC lets no program run
+   from such a drive, so the first tap of the tile copies the app to the internal storage and runs it from there. The root of the internal
    drive works too, if your MPC lets a computer or its browser write there.
 3. On the MPC, go to **Preferences > Enhancements**, turn on **Enable Enhancements** and accept the warning. Leave **Launchers** ticked. Tick
    **External Plugin Support** as well, or MPC won't show the plugins you install.
@@ -44,8 +45,9 @@ picks, trending and new plugins. Drag to scroll, or use the buttons at the right
 |---|---|
 | ![The front page](docs/app/home.png) | ![Instruments as a grid](docs/app/grid.png) |
 
-**FILTERS** opens a full-page sheet where you sort and narrow the list by type, style, tag, developer, source (open or closed) and first
-letter. The red button says how many plugins are left.
+**FILTERS** opens a full-page sheet with every filter on it, each a row of choices: sort, type, style, tag, developer, source (open or closed)
+and first letter. A choice in one row updates the others. A long row ends in **+ more**, which opens its full list. The button at the bottom says
+how many results are left.
 
 | Filters | A plugin's page |
 |---|---|

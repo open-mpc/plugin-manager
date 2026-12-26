@@ -211,34 +211,37 @@ int main(void) {
         v.modal = MODAL_BUSY; v.busy = 10; native_draw_modal(&u, &n, &v, 738);
         CHECK(n.nhit == 0, "the download takes no taps");
     }
-    /* the filter sheet: every filter at the left, the options of one at the right; each is an engine key, and nothing is too small to hit */
+    /* the filter sheet: every filter on one page as pills, a long row cut to "+ N more"; each filter also has a full list */
     {
+        static const char *first[FLT_END] = { "", "sort_set0", "nv_kind0", "style_set1", "tag_set1", "dev_set0", "src_set0", "az_set27" };
         static const char *sec[FLT_END] = { "", "sort_set3", "nv_kind6", "style_set5", "tag_set3", "dev_set2", "src_set2", "az_set26" };
         memset(&v, 0, sizeof v);
-        v.modal = MODAL_FILTER; v.kind = 2; v.sort = 1; v.total = 42; v.nflt = 3; strcpy(v.style, "Distortion"); strcpy(v.dev, "Developer 1");
+        v.modal = MODAL_FILTER; v.kind = 2; v.sort = 1; v.total = 42; v.nflt = 3; strcpy(v.style, "Distortion"); strcpy(v.dev, "Developer 100");
         v.kind_n[0] = 430; v.kind_n[1] = 149; v.kind_n[2] = 264; v.kind_n[3] = 9; v.kind_n[4] = 5; v.kind_n[5] = 2; v.kind_n[6] = 3;
         v.nstyles = 5; for (int i = 0; i < 5; i++) { snprintf(v.styles[i].label, 48, "%s", (const char *[]){ "All styles", "Distortion", "Delay", "Reverb", "Channel strip and more" }[i]); v.styles[i].count = 30 + i; v.styles[i].on = i == 1; }
         v.ntags = 3; for (int i = 0; i < 3; i++) { snprintf(v.tags[i].label, 48, "tag%d", i); v.tags[i].count = 9 - i; }
-        v.ndevs = 120; v.devs_all = 430; for (int i = 0; i < 120; i++) { snprintf(v.devs[i].label, 32, "Developer %d", i + 1); v.devs[i].count = 120 - i; v.devs[i].on = i == 0; }
+        v.ndevs = 120; v.devs_all = 430; for (int i = 0; i < 120; i++) { snprintf(v.devs[i].label, 32, "Developer %d", i + 1); v.devs[i].count = 120 - i; v.devs[i].on = i == 99; }
+        v.flt = FLT_ALL; n.sy = 0; n.sel = 0; native_draw_modal(&u, &n, &v, 738); save(&u, "/tmp/native_flt_all.ppm");
+        for (int k = FLT_SORT; k < FLT_END; k++) CHECK(has(&n, first[k], "1"), "filter %d is on the page", k);
+        CHECK(has(&n, "nv_kind6", "1"), "every type fits");
+        CHECK(has(&n, "dev_set100", "1") && !has(&n, "dev_set120", NULL) && has(&n, "flt_sec5", "1") && has(&n, "flt_sec7", "1"), "a long row: the chosen developer and + more");
+        CHECK(!has(&n, "flt_sec1", NULL) && has(&n, "flt_apply", "1") && has(&n, "flt_cancel", "1") && has(&n, "flt_clear", "1") && n.max_y == 0, "no + more on a short row; one screen");
+        for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h >= 60 && n.hit[i].w >= 60 && n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1280 && n.hit[i].y >= 0 && n.hit[i].y + n.hit[i].h <= 738, "filter %s: on the screen, big enough", n.hit[i].key);
+        n.sel = 1; native_draw_modal(&u, &n, &v, 738);
+        CHECK(!strcmp(n.sel_key, "sort_set0"), "the wheel starts at the first pill (%s)", n.sel_key);
         for (int k = FLT_SORT; k < FLT_END; k++) {
             char path[40]; snprintf(path, sizeof path, "/tmp/native_flt%d.ppm", k);
             v.flt = k; n.sy = 0; n.sel = 0; native_draw_modal(&u, &n, &v, 738); save(&u, path);
-            CHECK(has(&n, sec[k], "1") && has(&n, "flt_sec1", "1") && has(&n, "flt_sec7", "1") && has(&n, "flt_apply", "1") && has(&n, "flt_cancel", "1") && has(&n, "flt_clear", "1"), "section %d: its options, the filters and the buttons", k);
+            CHECK(has(&n, k == FLT_DEV ? "dev_set2" : sec[k], "1") && has(&n, "flt_apply", "1") && has(&n, "flt_back", "1") && !has(&n, "flt_cancel", NULL), "list %d: its options and the buttons", k);
             for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h == 0 || (n.hit[i].x >= 0 && n.hit[i].x + n.hit[i].w <= 1280 && n.hit[i].y >= 0 && n.hit[i].y + n.hit[i].h <= 738), "filter %s on the screen", n.hit[i].key);
-            if (k != FLT_DEV) CHECK(n.max_y == 0, "section %d fits without scrolling (%d)", k, n.max_y);
-            if (!n.max_y) for (int i = 0; i < n.nhit; i++) CHECK(n.hit[i].h >= 60 && n.hit[i].w >= 60, "filter %s is big enough for a finger", n.hit[i].key);
+            if (k != FLT_DEV) CHECK(n.max_y == 0, "list %d fits without scrolling (%d)", k, n.max_y);
         }
-        v.flt = FLT_DEV; native_draw_modal(&u, &n, &v, 738);
+        v.flt = FLT_DEV; n.sy = 0; native_draw_modal(&u, &n, &v, 738);
         CHECK(n.max_y > 0 && !has(&n, "dev_set120", NULL), "120 developers scroll (%d)", n.max_y);
         n.sy = n.max_y; native_draw_modal(&u, &n, &v, 738);
         CHECK(has(&n, "dev_set120", "1") && !has(&n, "dev_set1", NULL) && has(&n, "flt_apply", "1"), "scrolled to the last developer, the buttons stay");
-        n.sy = 0; n.sel = NAT_RAIL + 3; native_draw_modal(&u, &n, &v, 738);
-        CHECK(!strcmp(n.sel_key, "dev_set2") && n.sel_h > 0 && n.nsel == NAT_RAIL + 121 + 1, "the wheel reaches the options (%s, %d)", n.sel_key, n.nsel);
-        n.sel = n.nsel; native_draw_modal(&u, &n, &v, 738);
-        CHECK(!strcmp(n.sel_key, "flt_apply"), "and the button after the last one (%s)", n.sel_key);
-        n.sel = 0; v.total = 0; v.flt = FLT_STYLE; v.kind = 0; v.nstyles = 0; v.nflt = 0; v.light = 1; native_draw_modal(&u, &n, &v, 738); save(&u, "/tmp/native_flt_none.ppm");
-        CHECK(!has(&n, "flt_apply", NULL) && !has(&n, "flt_clear", NULL) && has(&n, "flt_cancel", "1"), "nothing matches: only CANCEL");
-        v.light = 0;
+        n.sy = 0; n.sel = 3; native_draw_modal(&u, &n, &v, 738);
+        CHECK(!strcmp(n.sel_key, "dev_set2") && n.sel_h > 0 && n.nsel == 121 + 2, "the wheel reaches the options, BACK and SHOW (%s, %d)", n.sel_key, n.nsel);
     }
     /* a listed app, and the catalog not read yet: both drawn here, never by the skin */
     {
@@ -277,7 +280,7 @@ int main(void) {
     CHECK(has(&n, "d_reinstall", "1") && has(&n, "d_remove", "1") && has(&n, "d_more", "1") && !has(&n, "d_act", NULL), "the open menu: REINSTALL, REMOVE and CLOSE");
     v.d.state = 3; native_draw(&u, &n, &v, 738);
     CHECK(!has(&n, "d_act", NULL) && has(&n, "d_more", "1"), "installed: no action, MORE");
-    v.d.state = 1; v.d.installed = 0; v.d.closed = 1; strcpy(v.d.closed1, "CLOSED SOURCE  \xc2\xb7  The code is private: nobody outside the developer can read or rebuild it."); strcpy(v.d.closed2, "It asks the system for: network");
+    v.d.state = 1; v.d.installed = 0; v.d.closed = 1; strcpy(v.d.closed1, "CLOSED SOURCE  \xc2\xb7  Private code, not reviewed. Only install from developers you trust."); strcpy(v.d.closed2, "It asks the system for: network");
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_detail_closed.ppm");
     CHECK(has(&n, "d_act", "1") && !has(&n, "d_more", NULL), "not installed: INSTALL, no MORE");
