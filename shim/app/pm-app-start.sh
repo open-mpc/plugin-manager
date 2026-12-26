@@ -32,6 +32,7 @@ mkdir -p "$R" "$ST"
 # a folder copied over by hand (a new version without the Manager's own update) may bring a newer display add-in: copied over the installed one,
 # loaded at MPC's next start
 [ -n "$ONLY_SKIN" ] || [ ! -f "$D/pm-self-update.sh" ] || [ "$(sh "$D/pm-self-update.sh" addin)" != addin ] || log "the display add-in was updated: restart MPC to load it"
+mkdir -p "$R"   # taking out the 3.0 beta's add-in, just above, removes it
 
 P="$ST/thumbs"; S="$R/Plugin Skins"
 theme=$(cat "$ST/theme" 2>/dev/null); [ "$theme" = dark ] || theme=light   # the choice APPLY saved (SETTINGS THEME)
