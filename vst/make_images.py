@@ -307,10 +307,11 @@ def main():
         + icon("warn", 33, 40, 30, AMBER, 2.2) + text(75, 64, "Closed-source plugins", 26, INK, 700)
         + "".join(text(33, 112 + 27 * k, t, 17, "#c9ccd1", 400) for k, t in enumerate((
             "The code of these plugins is private: nobody outside the developer",
-            "can read or rebuild it. OpenMPC checks the file\u2019s checksum, what it",
-            "asks the system for and its branding, but not what it does.",
-            "A plugin runs inside MPC with full access to the device and your",
-            "projects. Only install plugins from developers you trust."))))
+            "can read or rebuild it. OpenMPC checks the file\u2019s checksum and",
+            "the plugin\u2019s branding, and lists the risky system calls it finds,",
+            "but has not reviewed what the plugin does. A plugin runs inside",
+            "MPC with full access to the device and your projects. Only install",
+            "plugins from developers you trust."))))
     button("btn_cinstall.svg", 280, 56, "INSTALL", RED, "#ffffff", "down", size=18)
     button("btn_cancel.svg", 280, 56, "CANCEL", "none", INK, None, stroke="#3a3c41", size=18)
     button("btn_restart.svg", 280, 56, "RESTART & APPLY", AMBER, "#1a1205", None, size=18)

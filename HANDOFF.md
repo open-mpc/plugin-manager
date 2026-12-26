@@ -1,9 +1,22 @@
 # Handoff: Open MPC Plugin Manager G2 (2026-10-29)
 
-**State:** release `plugin-manager-g2-v0.2.1` is published with a 32-bit (Gen1) and a 64-bit (Gen2) zip. The catalog lists it as **Open MPC Plugin Manager G2**,
-Verified on Gen1 and Gen2 (device tests on an MPC Live III, MPC OS 3.10.0.49, and a Force, MPC OS 3.9.1.2).
+**State:** 3.0.0 is out; see the first section below. Older sections are history.
 
-## 2026-12-25: 3.0.0-beta.2 is out (read this first; the 2026-12-24 list below still holds where not changed here)
+## 2026-12-26: 3.0.1 (read this first; what is next is in `ROADMAP.md`)
+- USB stick / SD card install fixed (`pm-screen.sh` copies the app to `/data/openmpc-pm-app`), 2048 installed plugins, filter screen as pill rows,
+  new closed-source warning. On a Live III: the USB fault was reproduced with 3.0.0 and the fixed build opened from the same stick, and the filter
+  screen was tried. Not run on a Gen1 MPC or a Force on 3.11 (one Force user reports a blank screen; open).
+
+## 2026-12-26: 3.0.0 is released
+- **Released:** `plugin-manager-app-v3.0.0`, marked Latest (PR #112 merged). 2.6.1 is the last 2.x, for MPC OS 3.10.1 and earlier. The 3.0 betas
+  are deleted (their tags remain).
+- **Catalog and site** (mpc-vst-plugins#2086, #2089, #2103): the app is listed, `pm-app` is "Plugin Manager 3", and the Install page, Manager
+  page, install guide, FAQ and READMEs are on 3.0. The 2.x manual is the README at tag `plugin-manager-g2-v2.6.1`.
+- **Emulator tests:** mpc-compat-tests#16 merged.
+- **Tested:** Live III (3.11.0.12) and the emulator for both generations. Not real Gen1 hardware or a Force on 3.11.
+- **Publishing:** pushes, merges, releases and device installs each need the owner's go-ahead.
+
+## 2026-12-25: 3.0.0-beta.2 (history)
 **State:** `feature/manage-tab` at `5c2eb5a` and pushed, PR #112 still a draft. Pre-release `plugin-manager-app-v3.0.0-beta.2`: zips from a dry run of the release
 workflow (run 51705215521), renamed. It still calls itself 3.0.0. New since beta.1: jacob-sabella's screen work (PR #118), three-across home tiles, grey status
 bar, and a fix so that a folder copied over by hand also brings its display add-in.

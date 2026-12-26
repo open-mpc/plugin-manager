@@ -5,8 +5,9 @@
 #define NV_ROWS 24   /* rows sent: the grid shows three a line */
 #define NV_CHIPS 16
 #define NV_DEVS 256   /* developers offered by the filter sheet */
-/* the filter sheet's sections, in the order shown (manager.c m->flt) */
+/* the filter sheet's sections, in the order shown (manager.c m->flt); FLT_ALL: every one of them on one page, a section number: that one's full list */
 enum { FLT_NONE, FLT_SORT, FLT_TYPE, FLT_STYLE, FLT_TAG, FLT_DEV, FLT_SOURCE, FLT_LETTER, FLT_END };
+#define FLT_ALL FLT_END
 #define NV_TILES 12   /* tiles per shelf the screen can swipe through */
 typedef struct {
     char id[40], name[72], meta[200], ver[24], from[24], tested[40];
@@ -65,7 +66,7 @@ typedef struct {
     struct { char label[48]; int count; int on; } styles[NV_CHIPS]; int nstyles;
     struct { char label[48]; int count; int on; } tags[NV_CHIPS]; int ntags;
     char dev[32];    /* the developer chosen, "" everyone */
-    int flt, nflt;   /* the filter sheet's section (FLT_*, 0: closed); how many filters are on (the order and the search are not counted) */
+    int flt, nflt;   /* the filter sheet (0: closed, FLT_ALL, or the section whose full list shows); how many filters are on (the order and the search are not counted) */
     struct { char label[32]; int count, on; } devs[NV_DEVS]; int ndevs, devs_all;   /* filled while the sheet shows them; devs_all: everyone's plugins */
     int total;       /* plugins in the list */
     int updates;     /* updates available */

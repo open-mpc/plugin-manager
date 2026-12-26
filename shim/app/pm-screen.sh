@@ -10,6 +10,9 @@
 #                       addin/install.sh -y -n, on a Gen2 also the Addin Restore patch if not installed (else the add-in is lost at the next
 #                       reboot), and ends, so MPC starts again with the add-in. NOT NOW goes on to the page as before
 #   pm-screen.sh restore  only the Addin Restore patch (Gen2), for the add-in that brings this app with it (pm-shim-start.sh)
+#   On a USB stick or SD card: MPC mounts them so that no program can run (only this script does, by sh). The tile then copies the whole app
+#   to the internal storage (<home>/plugin-manager, home: /data/openmpc-pm-app) and goes on from that copy. It copies again only when the
+#   app on the drive changes, so a copy the Manager has updated itself since is kept.
 #   pm-screen.sh back   start MPC again. systemd runs it whenever "run" ends, also when it crashed or was killed
 D=$(cd "$(dirname "$0")" && pwd)
 # One folder for every MPC and Force: the 64-bit (Gen2) programs and add-in are at its top, the 32-bit (Gen1, Force) ones in armv7/.
@@ -19,6 +22,33 @@ US=openmpc-pm-swap
 P=${PM_PAGE_DIR:-/run/openmpc-page}   # the daemon's page folder: frame.png, input.sock; and the shim's swap and open
 MPC_EXE=${PM_MPC_EXE:-/usr/bin/MPC}
 log() { echo "pm-screen: $*" >&2; }
+H=${PM_APP_HOME:-/data/openmpc-pm-app}
+
+# Can the programs of this folder run? Not on a drive mounted noexec. The mount options are read as well as the file's x bit: a shell's
+# "test -x" run by root need not look at the mount.
+runs_here() {
+    [ -f "$B/openmpc-pm-daemon" ] || return 0   # no program at all: pm-app-start.sh says so
+    [ -x "$B/openmpc-pm-daemon" ] || return 1
+    awk -v d="$D/" '{ m = $2; gsub(/\\040/, " ", m); if (m != "/") m = m "/"; if (index(d, m) == 1 && length(m) >= best) { best = length(m); o = $4 } }
+        END { exit (("," o ",") ~ /,noexec,/) }' "${PM_MOUNTS:-/proc/mounts}"
+}
+# what is on the drive, to tell when it changed
+drive_sum() { ( cd "$D" && for f in pm-screen.sh pm-app-start.sh pm-skin.tar openmpc-pm-daemon armv7/openmpc-pm-daemon; do [ -f "$f" ] && sha256sum "$f"; done ) | sha256sum | cut -d' ' -f1; }
+internal_copy() {
+    sum=$(drive_sum)
+    if [ ! -f "$H/plugin-manager/pm-screen.sh" ] || [ "$sum" != "$(cat "$H/drive.sum" 2>/dev/null)" ]; then
+        rm -rf "$H/new"
+        mkdir -p "$H/new" && cp -r "$D/." "$H/new/" || { rm -rf "$H/new"; log "could not copy the app to $H (is the internal storage full?)"; return 1; }
+        for p in "$H/new" "$H/new/armv7"; do   # a drive without permissions loses the exec bits
+            for f in "$p/openmpc-pm-daemon" "$p/openmpc-pm-splash" "$p"/addin/*.sh "$p"/addin/*.so; do [ ! -f "$f" ] || chmod 755 "$f"; done
+        done
+        systemctl stop openmpc-pm-app 2>/dev/null   # an older daemon from the copy before: the new one starts below
+        rm -rf "$H/plugin-manager" && mv "$H/new" "$H/plugin-manager" && echo "$sum" > "$H/drive.sum" || return 1
+        sync
+        log "the app is copied to $H: programs cannot run from $D"
+    fi
+    echo "$D" > "$H/drive.dir"
+}
 # the Manager's own scripts stop and start MPC themselves (src/manager.c: apply.sh, patch-run.sh)
 applying() { [ -n "${PM_NO_APPLY_CHECK:-}" ] && return 1; grep -qsE 'openmpc-pm/(apply|patch-run)\.sh' /proc/[0-9]*/cmdline; }
 
@@ -83,6 +113,11 @@ back)
     ;;
 *)
     if applying; then log "an APPLY is at work"; exit 0; fi
+    if ! runs_here; then
+        [ "$D" != "$H/plugin-manager" ] || { log "programs cannot run from $D either"; exit 1; }
+        internal_copy || exit 1
+        exec /bin/sh "$H/plugin-manager/pm-screen.sh"
+    fi
     sh "$D/pm-app-start.sh" || { log "the Manager does not start: MPC is left alone"; exit 1; }
     if shim_ready; then   # MPC keeps running: the shim shows the page while this unit keeps the heartbeat
         systemctl is-active -q "$US" && { log "the page is already on show"; exit 0; }

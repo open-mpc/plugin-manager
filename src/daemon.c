@@ -100,7 +100,7 @@ static int N_cols = 3, N_item = 0;         /* the last draw's line: how many plu
 static int N_reg, N_moved, N_x0, N_y0, N_lx, N_ly;   /* a touch: what it started on (1 list or details, 2 and 3 the shelves), whether it became a scroll */
 static unsigned long long N_sig;           /* what the list or page shows: when it changes the scroll starts again at the top */
 static int N_follow;                       /* the wheel moved the highlight: scroll it into view */
-static int N_flt, N_fsy, N_fsel;           /* the filter sheet's section at the last draw (0: not up), and the list under it as it was left */
+static int N_flt, N_fsy, N_fsel;           /* the filter sheet's page at the last draw (0: not up), and the list under it as it was left */
 static struct { int on, shown, x, y, w, h, r; uint8_t *under; } N_press;   /* what the finger is on: tinted at once, before anything it does is worked out or drawn */
 static int N_first = -1;                   /* the first row last asked of the engine */
 static int N_inner;                        /* a plugin's or an app's page is up, opened from a list */
@@ -157,7 +157,8 @@ static int n_render(uint8_t *fb, int W, int H) {
         N_H = H;
         N_Hc = content_h(H);
         if (N_v.modal == MODAL_FILTER && N_flt != N_v.flt) {   /* it opens, or shows another section: from its top */
-            if (!N_flt) { N_fsy = N_sy; N_fsel = N_nat.sel; N_nat.sel = 0; }
+            if (!N_flt) { N_fsy = N_sy; N_fsel = N_nat.sel; }
+            N_nat.sel = 0;
             N_flt = N_v.flt; N_sy = 0;
         }
         for (int pass = 0; pass < 3; pass++) {

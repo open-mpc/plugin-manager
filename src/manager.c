@@ -87,7 +87,7 @@ typedef struct {
 #endif
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
-#define PM_VERSION "3.0.0"
+#define PM_VERSION "3.0.1"
 #endif
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
@@ -882,6 +882,7 @@ static const char *manifest_member(const char *k, const char *v, void *ud) {
 
 typedef struct { char name[64], uid[16], file[256]; } entry_t;
 typedef struct { char id[48], version[24], folder[256]; int removable; } addin_t;   /* an installed addin folder */
+#define MAXENT 2048   /* installed plugins counted: pluginList entries plus VST2 Plugins folders of all drives (256 was too few: a user has 384) */
 struct device {
     char model_id[48];   /* "mpc-live-iii": /proc/device-tree/model without "Akai Professional", lower case, dashes; "" when unknown (nothing is hidden) */
     char settings[200], base[200], state[220], arch[32], target[200], problem[24], keys[160], via[48];
@@ -891,7 +892,8 @@ struct device {
     int nusable;
     char addins[64];   /* ADDINS_DIR when its parent is a writable folder, else "" (no addin can be installed) */
     int nloc, nent, naddin, systemd_run, cgroup2;
-    entry_t ent[256];
+    int nover;             /* installed plugins past MAXENT, not counted (their cards offer INSTALL): logged */
+    entry_t ent[MAXENT];
     struct { char folder[300], name[64], uid[16], file[320], entry[1500]; int inst; } orphan[8];   /* folders with a plugin-meta.xml and no entry */
     int norphan;
     addin_t addin[32];
@@ -2453,9 +2455,10 @@ static void probe_device(device_t *d) {
         /* Gen2 (aarch64) keeps its own plugin list, pluginList-arm-64bit, separate from pluginList-arm */
         a = strstr(x, gen2 ? "<VALUE name=\"pluginList-arm-64bit\">" : "<VALUE name=\"pluginList-arm\">");
         b = a ? strstr(a, "</VALUE>") : NULL;
-        for (char *p = a; b && d->nent < (int)(sizeof d->ent / sizeof d->ent[0]) && (p = strstr(p, "<PLUGIN ")) && p < b; p++) {
+        for (char *p = a; b && (p = strstr(p, "<PLUGIN ")) && p < b; p++) {
             char *q = strstr(p, "/>");
             if (!q) break;
+            if (d->nent >= MAXENT) { d->nover++; continue; }
             entry_t *en = &d->ent[d->nent++];
             for (char *c = p; c < q; c++) if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';
             attr(p, q, "name", en->name, sizeof en->name);
@@ -2674,7 +2677,7 @@ static void probe_device(device_t *d) {
         const char *vdir = d->vst2 == 2 ? d->vdrv[v] : off[v];
         DIR *vd = opendir(vdir);
         struct dirent *ve;
-        while (vd && d->nent < (int)(sizeof d->ent / sizeof d->ent[0]) && (ve = readdir(vd))) {
+        while (vd && (ve = readdir(vd))) {
             /* any folder name: MPC loads a folder copied by hand under a name of its own ("Emu Probe"), so it is an install too. Without
              * this it stayed under Available and INSTALL made a second copy beside it (#104) */
             if (ve->d_name[0] == '.') continue;
@@ -2708,6 +2711,7 @@ static void probe_device(device_t *d) {
             int dup = 0;
             for (int k = 0; k < d->nent && !dup; k++) dup = !strcmp(d->ent[k].file, file) || (u[0] && !strcasecmp(d->ent[k].uid, u));
             if (dup) continue;
+            if (d->nent >= MAXENT) { d->nover++; continue; }
             entry_t *en = &d->ent[d->nent++];
             snprintf(en->name, sizeof en->name, "%s", name);
             snprintf(en->uid, sizeof en->uid, "%s", u);
@@ -2715,6 +2719,7 @@ static void probe_device(device_t *d) {
         }
         if (vd) closedir(vd);
     }
+    if (d->nover) logf_("installed plugins: %d counted, %d more left out (the list holds %d)", d->nent, d->nover, MAXENT);
     /* the manager's own record of versions it installed, next to the Settings folder */
     snprintf(d->base, sizeof d->base, "%s", d->settings);
     char *cut = strstr(d->base, "/Settings/");
@@ -2824,6 +2829,8 @@ static void write_report(const device_t *d) {
             is_file("/etc/ssl/certs/ca-certificates.crt"));
     char *env = getenv("LD_PRELOAD");
     fprintf(f, "MPC LD_PRELOAD: %s\n", env ? env : "(none)");
+    fprintf(f, "plugins counted: %d\n", d->nent);
+    if (d->nover) fprintf(f, "plugins NOT counted (more than %d): %d\n", MAXENT, d->nover);
     for (int i = 0; i < d->nent; i++)
         fprintf(f, "plugin: %s uid=%s file=%s%s\n", d->ent[i].name, d->ent[i].uid, d->ent[i].file, is_file(d->ent[i].file) ? "" : "  (MISSING)");
     fprintf(f, "problem: %s\n", d->problem[0] ? d->problem : "none");
@@ -5879,10 +5886,12 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     } else if (v >= 0.5 && !strncmp(key, "style_set", 9) && key[9] >= '1' && key[9] <= '9' && (!key[10] || (key[10] >= '0' && key[10] <= '9' && !key[11]))) {   /* a style chip (1 is All) */
         char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), k = atoi(key + 9);
         if (k >= 1 && k <= ns + 1) snprintf(m->stylef, sizeof m->stylef, "%s", k == 1 ? "" : nm[k - 2]);
+        if (m->flt) m->flt = FLT_ALL;
         m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
     } else if (v >= 0.5 && !strncmp(key, "tag_set", 7) && key[7] >= '1' && key[7] <= '9' && (!key[8] || (key[8] >= '0' && key[8] <= '9' && !key[9]))) {   /* a tag chip: the tag, or none when it is the chosen one */
         char nm[TAG_CHIPS][32]; int ct[TAG_CHIPS], nt = tag_list(m, nm, ct, TAG_CHIPS), k = atoi(key + 7);
         if (k >= 1 && k <= nt) { if (!strcmp(m->tag, nm[k - 1])) m->tag[0] = 0; else snprintf(m->tag, sizeof m->tag, "%s", nm[k - 1]); }
+        if (m->flt) m->flt = FLT_ALL;
         m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
     } else if (v >= 0.5 && !strcmp(key, "filters_clear")) {   /* the breadcrumb's x: the kind, style, tag and search go; the list stays */
         m->kindf = 0; m->stylef[0] = 0; m->tag[0] = 0; m->q[0] = 0; m->srcf = 0; m->azf = 0; m->kb = 0; m->appd = 0; m->page = 0; m->home = 0; m->devf[0] = 0;
@@ -5894,9 +5903,10 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
             snprintf(m->flt_was.stylef, sizeof m->flt_was.stylef, "%s", m->stylef);
             snprintf(m->flt_was.tag, sizeof m->flt_was.tag, "%s", m->tag);
             snprintf(m->flt_was.devf, sizeof m->flt_was.devf, "%s", m->devf);
-            m->flt = FLT_TYPE; m->menu = -1;
+            m->flt = FLT_ALL; m->menu = -1;
         }
     } else if (v >= 0.5 && !strncmp(key, "flt_sec", 7) && key[7] > '0' && key[7] < '0' + FLT_END && !key[8]) { if (m->flt) m->flt = key[7] - '0'; }
+    else if (v >= 0.5 && !strcmp(key, "flt_back")) { if (m->flt) m->flt = FLT_ALL; }
     else if (v >= 0.5 && !strcmp(key, "flt_clear")) {   /* the filters, not the order or the search; the sheet stays */
         m->kindf = m->srcf = m->appd = 0; m->azf = 0; m->stylef[0] = m->tag[0] = m->devf[0] = 0; m->page = 0;
     } else if (v >= 0.5 && !strcmp(key, "flt_apply")) {
@@ -5915,6 +5925,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         int all, nd = dev_list(m, nm, ct, NV_DEVS, &all), k = atoi(key + 7);
         if (k == 0 || (k <= nd && !strcmp(m->devf, nm[k - 1]))) m->devf[0] = 0;
         else if (k <= nd) snprintf(m->devf, sizeof m->devf, "%s", nm[k - 1]);
+        if (m->flt) m->flt = FLT_ALL;
         m->page = 0; m->wsel = m->wsel_on = m->wsel_half = 0;
     }
     else if (!strncmp(key, "style_pick", 10) && key[10] >= '1' && key[10] <= '9' && m->menu_open == 6) {   /* a row of the STYLE menu (1 is All) */
@@ -5932,6 +5943,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
     }
     else if (v >= 0.5 && !strncmp(key, "az_set", 6) && key[6] >= '0' && key[6] <= '9') {   /* the native screen's A-Z row: 0 '#', 1..26 A..Z, 27 all */
         int k = atoi(key + 6);
+        if (k <= 27 && m->flt) m->flt = FLT_ALL;
         if (k <= 27) { m->azf = k == 27 ? 0 : k == 0 ? '#' : (char)('A' + k - 1); m->home = 0; m->page = 0; m->menu = -1; m->wsel = m->wsel_on = m->wsel_half = 0; }
     }
     else if (!strncmp(key, "src_pick", 8) && key[8] >= '1' && key[8] <= '3' && m->menu_open == 5) {
@@ -6159,7 +6171,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     snprintf(v->dev, sizeof v->dev, "%s", m->devf);
     v->flt = m->flt;
     v->nflt = (m->kindf != 0) + (m->stylef[0] != 0) + (m->tag[0] != 0) + (m->devf[0] != 0) + (m->srcf != 0) + (m->azf != 0);
-    if (m->flt == FLT_DEV) {
+    if (m->flt) {
         static char nm[NV_DEVS][32]; static int ct[NV_DEVS];
         v->ndevs = dev_list(m, nm, ct, NV_DEVS, &v->devs_all);
         for (int i = 0; i < v->ndevs; i++) { snprintf(v->devs[i].label, sizeof v->devs[i].label, "%s", nm[i]); v->devs[i].count = ct[i]; v->devs[i].on = !strcmp(nm[i], m->devf); }
@@ -6184,7 +6196,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     int n = nv + nt;
     v->pages = n ? (n + m->rows - 1) / m->rows : 1;
     v->page = m->page < v->pages ? m->page : v->pages - 1;
-    if (m->flt == FLT_STYLE && m->kindf >= 1 && m->kindf <= 4) {   /* the sheet's options: counted only while it shows them */
+    if (m->flt && m->kindf >= 1 && m->kindf <= 4) {   /* the sheet's options: counted only while it shows them */
         char nm[STYLE_MAX][32]; int ct[STYLE_MAX], ns = style_list(m, nm, ct), all = visible_ex(m, idx, 1, 0, 0);
         if (ns > 0) {
             v->nstyles = 0;
@@ -6201,7 +6213,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         }
         nv = visible(m, idx);   /* visible_ex above reused idx */
     }
-    if (m->flt == FLT_TAG && m->kindf <= 4) {
+    if (m->flt && m->kindf <= 4) {
         char nm[TAG_CHIPS][32]; int ct[TAG_CHIPS], nt = tag_list(m, nm, ct, TAG_CHIPS);
         for (int i = 0; i < nt && i < NV_CHIPS; i++) {
             snprintf(v->tags[i].label, sizeof v->tags[i].label, "%s", nm[i]);
@@ -6730,7 +6742,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
         if (!m->pkg[d].closed) snprintf(b, n, " ");
         else wrap_line(m->pkg[d].summary, key[6] - '1', 2, 100, b, n);
     } else if (!strcmp(key, "d_closed1"))
-        snprintf(b, n, "%s", m->pkg[d].closed ? "CLOSED SOURCE  \xc2\xb7  The code is private: nobody outside the developer can read or rebuild it." : " ");
+        snprintf(b, n, "%s", m->pkg[d].closed ? "CLOSED SOURCE  \xc2\xb7  Private code, not reviewed. Only install from developers you trust." : " ");
     else if (!strcmp(key, "d_closed2")) {
         const pkg_t *p = &m->pkg[d];
         if (!p->closed || !p->flagged) snprintf(b, n, " ");
@@ -6757,7 +6769,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
                !strcmp(key, "menu_close") || !strcmp(key, "kind_btn") || !strcmp(key, "sort_btn") ||
                !strcmp(key, "search_btn") || !strcmp(key, "q_clear") || !strncmp(key, "k_", 2) ||
                !strcmp(key, "app_back") || !strcmp(key, "app_act") || !strcmp(key, "app_remove") || !strcmp(key, "filters_clear") || !strncmp(key, "nv_kind", 7) || !strncmp(key, "src_set", 7) || !strncmp(key, "az_set", 6) || !strncmp(key, "style_set", 9) || !strncmp(key, "tag_set", 7) ||
-               !strncmp(key, "dev_set", 7) || !strncmp(key, "sort_set", 8) || !strcmp(key, "d_dev") || !strcmp(key, "flt_open") || !strcmp(key, "flt_apply") || !strcmp(key, "flt_cancel") || !strcmp(key, "flt_clear") || !strncmp(key, "flt_sec", 7) ||
+               !strncmp(key, "dev_set", 7) || !strncmp(key, "sort_set", 8) || !strcmp(key, "d_dev") || !strcmp(key, "flt_open") || !strcmp(key, "flt_apply") || !strcmp(key, "flt_cancel") || !strcmp(key, "flt_clear") || !strcmp(key, "flt_back") || !strncmp(key, "flt_sec", 7) ||
                !strncmp(key, "hk_open", 7) || !strncmp(key, "hn_open", 7) || !strncmp(key, "hp_open", 7) || !strncmp(key, "hp_act", 6) || !strncmp(key, "hn_t", 4) || !strncmp(key, "hp_t", 4) || !strncmp(key, "hx", 2) ||
                !strcmp(key, "hn_all") || !strcmp(key, "home_all") || !strcmp(key, "home_show") || !strcmp(key, "hn_next") || !strcmp(key, "hn_prev") ||
                ((!strncmp(key, "kind_pick", 9) || !strncmp(key, "sort_pick", 9)) && key[9])) snprintf(b, n, "0");

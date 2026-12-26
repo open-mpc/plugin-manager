@@ -52,14 +52,15 @@ int main(void) {
     /* the filter sheet: the wheel goes through its options, a press takes one; CANCEL returns to the same place, SHOW to the top of the new list */
     mgr_set_param(N_m, "flt_open", "1"); mgr_set_param(N_m, "flt_open", "0"); draw();
     CHECK(N_v.modal == MODAL_FILTER && !N_nat.sel && N_sy == 0, "the sheet opens at its top");
-    turn(1); CHECK(N_nat.sel == NAT_RAIL + 1 && !strcmp(N_nat.sel_key, "nv_kind0"), "the first click: the first option (%s)", N_nat.sel_key);
-    turn(2); n_touch(3, 0, 0); draw();
+    turn(1); CHECK(N_nat.sel == 1 && !strcmp(N_nat.sel_key, "sort_set0"), "the first click: the first option (%s)", N_nat.sel_key);
+    turn(6); CHECK(!strcmp(N_nat.sel_key, "nv_kind2"), "through the rows to Effects (%s)", N_nat.sel_key);
+     n_touch(3, 0, 0); draw();
     CHECK(N_v.kind == 2 && N_v.modal == MODAL_FILTER, "a press takes Effects (%d)", N_v.kind);
     mgr_set_param(N_m, "flt_cancel", "1"); mgr_set_param(N_m, "flt_cancel", "0"); draw();
     CHECK(N_v.modal == MODAL_NONE && N_v.kind == 0 && N_nat.sel == sel && N_sy == sy, "CANCEL: the same list and place (%d/%d, %d/%d)", N_nat.sel, sel, N_sy, sy);
     usleep(300000);
     mgr_set_param(N_m, "flt_open", "1"); mgr_set_param(N_m, "flt_open", "0"); draw();
-    turn(1); turn(2); n_touch(3, 0, 0); draw(); turn(1000);
+    turn(1); turn(6); n_touch(3, 0, 0); draw(); turn(1000);
     CHECK(!strcmp(N_nat.sel_key, "flt_apply"), "the wheel's last stop is the button (%s)", N_nat.sel_key);
     n_touch(3, 0, 0); draw();
     CHECK(N_v.modal == MODAL_NONE && N_v.kind == 2 && N_sy == 0 && !N_nat.sel, "SHOW: the effects, from the top (kind %d, %d)", N_v.kind, N_sy);

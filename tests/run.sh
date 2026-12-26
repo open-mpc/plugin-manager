@@ -32,6 +32,7 @@ sh tests/self_update_test.sh   # pm-self-update.sh: after the app updates itself
 sh tests/swap_script_test.sh   # pm-screen.sh: the swap or the full-screen mode, and the heartbeat
 sh tests/bundle_start_test.sh   # pm-shim-start.sh: the app packed in the "Plugin Manager 3" add-in (for the 2.x Manager)
 sh tests/replace_old_test.sh   # the new add-in installer takes out the 2.x add-in of the same id, and the add-in of the 3.0 beta
+sh tests/drive_copy_test.sh   # pm-screen.sh on a USB stick or SD card (noexec): the app is copied to the internal storage
 sh tests/first_run_script_test.sh   # pm-screen.sh: the first-run card, the add-in installer, Addin Restore on a Gen2, NOT NOW
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function tests/tiles_test.c -o /tmp/tiles_test; /tmp/tiles_test   # the thumbnail tiles: index reader, tile check, cache (src/tiles.h)
 gcc $SAN -std=gnu11 -Wall -Wextra -Werror tests/wheel_test.c -o /tmp/wheel_test; /tmp/wheel_test   # the data wheel taken out of the control surface MIDI (src/pmwheel.h)
@@ -55,7 +56,7 @@ for dev in tests/devices/${DEV:-*}.sh; do
   echo "   $(date +%T)"
   sh "$dev"
   mkdir -p /tmp/openmpc-pm /tmp/zipcache; cp /tmp/zipcache/*.zip /tmp/openmpc-pm/ 2>/dev/null || true   # the catalog zip downloaded once, not once per device
-  /tmp/drive > /tmp/drive.out && grep -E "location|target|problem" /tmp/openmpc-pm/device.txt
+  /tmp/drive > /tmp/drive.out && grep -E "location|target|problem|plugins counted|NOT counted" /tmp/openmpc-pm/device.txt
   # a device that can install must get the first catalog plugin to "ready" (apply_state 3): a scenario that quietly timed out hid a broken install path for weeks
   if grep -q "^problem: none" "${dev%.sh}.expect"; then grep -q "apply_state 3" /tmp/drive.out || { echo "FAIL $dev: the install never reached ready"; grep "status(" /tmp/drive.out | tail -n 2; exit 1; }; fi
   # tests/devices/<name>.locs: text the LOCATIONS tab must show (one fixed string per line; "loc1: vis=1" ...)
@@ -397,7 +398,7 @@ has "menu: open=1 hl=1"
 F=$(grep -A1 "^filter OPEN: open=0" /tmp/closed.out | tail -n 1); echo "$F" | grep -q "\[Openy " && ! echo "$F" | grep -q Closed || { cat /tmp/closed.out; echo "FAIL closed: OPEN"; exit 1; }
 F=$(grep -A1 "^filter CLOSED: open=0" /tmp/closed.out | tail -n 1); echo "$F" | grep -q "\[Closedy " && ! echo "$F" | grep -q Openy || { cat /tmp/closed.out; echo "FAIL closed: CLOSED"; exit 1; }
 F=$(grep -A1 "^filter ALL: open=0" /tmp/closed.out | tail -n 1); echo "$F" | grep -q "\[Openy " && echo "$F" | grep -q "\[Closedy " || { cat /tmp/closed.out; echo "FAIL closed: ALL"; exit 1; }
-has "detail: src=1 |CLOSED SOURCE  ·  The code is private: nobody outside the developer can read or rebuild it.|It asks the system for: network, runs programs|A stand-in closed plugin"
+has "detail: src=1 |CLOSED SOURCE  ·  Private code, not reviewed. Only install from developers you trust.|It asks the system for: network, runs programs|A stand-in closed plugin"
 has "INSTALL: cwarn=1 apply_state=0"
 has "behind it: cwarn=1 tab=0 apply_state=0"
 has "CANCEL: cwarn=0 apply_state=0 state=1"

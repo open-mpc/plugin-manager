@@ -22,14 +22,11 @@ static int tap_key(const char *key) {
         return 0; }
     return -1;
 }
-/* the filter sheet, opened at a section; and its main button */
+/* the filter sheet: every filter on one page (sec: the one the next tap is in); and its main button */
 static void sheet(int sec) {
-    char k[12]; snprintf(k, sizeof k, "flt_sec%d", sec);
     draw(NULL);
     if (V.modal != MODAL_FILTER) { CHECK(tap_key("flt_open") == 0, "tap FILTERS"); draw(NULL); }
-    CHECK(V.modal == MODAL_FILTER && !V.plain, "the filter sheet is up (%d)", V.modal);
-    CHECK(tap_key(k) == 0, "tap the filter %s", k); draw(NULL);
-    CHECK(V.flt == sec, "its options show (%d, wanted %d)", V.flt, sec);
+    CHECK(V.modal == MODAL_FILTER && !V.plain && V.flt == FLT_ALL, "the filter sheet is up with every filter (%d, %d, for %d)", V.modal, V.flt, sec);
 }
 static void show(void) { draw(NULL); CHECK(tap_key("flt_apply") == 0, "tap SHOW"); draw(NULL); CHECK(V.modal == MODAL_NONE && V.plain, "the sheet is closed"); }
 int main(void) {
@@ -109,6 +106,15 @@ int main(void) {
     CHECK(tap_key("flt_clear") == 0, "tap CLEAR FILTERS"); draw("/tmp/native_eng_devs.ppm");
     CHECK(!V.nflt && V.modal == MODAL_FILTER && V.ndevs > 1 && V.devs_all == V.total, "nothing chosen, %d developers of %d plugins", V.ndevs, V.devs_all);
     { int sum = 0; for (int i = 0; i < V.ndevs; i++) sum += V.devs[i].count; CHECK(sum == V.devs_all && V.devs[0].count >= V.devs[V.ndevs - 1].count, "their counts add up (%d of %d), the most first", sum, V.devs_all); }
+    {   /* a filter's full list (what "+ N more" opens): BACK returns, and so does a pick */
+        mgr_set_param(M, "flt_sec5", "1"); mgr_set_param(M, "flt_sec5", "0"); usleep(300000); draw(NULL);
+        CHECK(V.flt == FLT_DEV && tap_key("flt_back") == 0, "the developers' list (%d), BACK", V.flt); draw(NULL);
+        CHECK(V.flt == FLT_ALL && !V.dev[0], "every filter again (%d)", V.flt);
+        mgr_set_param(M, "flt_sec5", "1"); mgr_set_param(M, "flt_sec5", "0"); usleep(300000); draw(NULL);
+        CHECK(tap_key("dev_set3") == 0, "pick in the list"); draw(NULL);
+        CHECK(V.flt == FLT_ALL && V.dev[0] && V.modal == MODAL_FILTER, "a pick returns to every filter (%d '%s')", V.flt, V.dev);
+        mgr_set_param(M, "dev_set0", "1"); mgr_set_param(M, "dev_set0", "0"); usleep(300000); draw(NULL);
+    }
     {
         char who[32]; snprintf(who, sizeof who, "%s", V.devs[1].label); int made = V.devs[1].count;
         CHECK(tap_key("dev_set2") == 0, "tap the second developer");
