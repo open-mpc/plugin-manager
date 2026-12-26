@@ -101,7 +101,7 @@ jobs:
           cat > notes.md <<NOTES
           The Open MPC Plugin Manager as a launcher app, for MPC OS 3.11 and later: one folder, \`plugin-manager/\`, for \`Launchers/\` on the internal drive (or any drive). The Plugin Manager's Apps shelf puts it there; by hand, copy the folder in. One zip for every MPC on 3.11 and the Force.
 
-          The first time its tile is run it asks to install a small display add-in (one MPC restart); from then on it opens over MPC's own screen and EXIT brings MPC back. Without it, or if it cannot be used on your MPC build, it stops MPC while it is open, so save your project first. Not supported by Akai: the display add-in is outside the SDK and may stop working with an MPC update; the full-screen mode always works. If the 2.x Plugin Manager app is installed, uninstall it first.
+          The first time its tile is run it asks to install a small display add-in (one MPC restart); from then on it opens over MPC's own screen and EXIT brings MPC back. Without it, or if it cannot be used on your MPC build, it stops MPC while it is open, so save your project first. Not supported by Akai: the display add-in is outside the SDK and may stop working with an MPC update; the full-screen mode always works. From the 2.x Manager, install the add-in \`Plugin Manager 3\` instead (the Plugin-Manager-App zips).
 
           Built by GitHub Actions from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7} with mpc-vst-plugins@${TOOLS_REF::7}.
           NOTES

@@ -13,25 +13,32 @@ plugin on a track. On MPC OS 3.10.1, stay on 2.6.1.
 - **A much smaller download**, with thumbnails fetched as you browse.
 - **A web page** on your network to manage plugins from a phone or computer.
 
-**One zip** for every MPC on MPC OS 3.11 and the Force: `Plugin-Manager-Launcher-3.0.0-mpc.zip`.
+## Already using the 2.x Manager?
+On MPC OS 3.11 or later, open **Addins** in it and install **Plugin Manager 3** (if you have the 2.x **Plugin Manager App** add-in, it shows as an
+**Update**). MPC restarts once, then **Plugin Manager** is in the mode menu, on the page after the last page of modes. Enhancements must be on, with
+**Launchers** ticked. Nothing else to copy. On MPC OS 3.10.1 it refuses and changes nothing.
 
-## Install
-1. If you have the 2.x Plugin Manager **app** add-in, remove it first (in the 2.x Manager, under Addins).
-2. Unzip. You get one folder, `plugin-manager`.
-3. On an SD card or USB drive, make a folder called `Launchers` in the drive's root and copy `plugin-manager` into it. Leave the drive in.
-4. On the MPC, go to **Preferences > Enhancements**, turn on **Enable Enhancements** and accept the warning. Leave **Launchers** ticked, and tick
+## Install by hand
+**One zip** for every MPC on MPC OS 3.11 and the Force: `Plugin-Manager-Launcher-3.0.0-mpc.zip`. (The `Plugin-Manager-App-*` zips are for the 2.x
+Manager's add-in list.)
+
+1. Unzip it. You get one folder, `plugin-manager`.
+2. On an SD card or USB drive, make a folder called `Launchers` in the drive's root and copy `plugin-manager` into it. Leave the drive in.
+3. On the MPC, go to **Preferences > Enhancements**, turn on **Enable Enhancements** and accept the warning. Leave **Launchers** ticked, and tick
    **External Plugin Support**.
-5. Open the mode menu, go to the page after the last page of modes, and tap **Plugin Manager**.
-6. The first run asks to install a small display add-in. **OK** installs it and restarts MPC once. It changes how MPC starts, and Akai does not
+4. Open the mode menu, go to the page after the last page of modes, and tap **Plugin Manager**.
+5. The first run asks to install a small display add-in. **OK** installs it and restarts MPC once. It changes how MPC starts, and Akai does not
    support it. **Not now** skips it: MPC then stops while the Manager is open, so save your project first.
 
 Your installed plugins and settings stay as they are.
 
 ## Updating from a 3.0 beta
-Copy the new `plugin-manager` folder over the old one, open the Manager, then restart the MPC once.
+Copy the new `plugin-manager` folder over the old one, then restart the MPC twice: the first start replaces the beta's display add-in, the second
+loads the new one.
 
 ## Removing
 Run `sh <drive>/Launchers/plugin-manager/uninstall.sh` over SSH, then delete the folder. Deleting the folder alone leaves the display add-in
 installed.
 
-<!-- Before publishing: add one line saying which models the final zips were run on, and re-check every bullet against that build. -->
+## Tested on
+MPC Live III (MPC OS 3.11.0.12), and the emulator for both MPC generations. Not yet run on real Gen1 hardware or a Force on 3.11.

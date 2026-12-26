@@ -9,30 +9,25 @@ You need a computer once, to copy the Manager onto a drive.
 
 | MPC OS | Use |
 |---|---|
-| 3.11 or later | 3.0, a launcher app with a tile in the mode menu. It is in beta: [3.0.0-beta.2](https://github.com/open-mpc/plugin-manager/releases/tag/plugin-manager-app-v3.0.0-beta.2). |
+| 3.11 or later | 3.0, a launcher app with a tile in the mode menu. [Download 3.0.0](https://github.com/open-mpc/plugin-manager/releases/tag/plugin-manager-app-v3.0.0). |
 | 3.10.1 | 2.6.1, the plugin that runs on a track ([releases](https://github.com/open-mpc/plugin-manager/releases)). |
 
 2.6.1 is the last version that runs as a plugin. Its documentation is the [README at that tag](https://github.com/open-mpc/plugin-manager/tree/plugin-manager-g2-v2.6.1#readme).
 
 ## Install 3.0
 
-1. If you have the 2.x Plugin Manager app add-in, remove it first (in 2.x, under Addins).
-2. Download the zip from the release. Unzip it and you get one folder, `plugin-manager`. 3.0.0-beta.2 comes as two zips, by CPU; builds after it
-   are one zip for every MPC and the Force.
+**From the 2.x Manager:** open Addins and install **Plugin Manager 3** (with the 2.x Plugin Manager App add-in it shows as an update). MPC restarts
+once and Plugin Manager is in the mode menu.
 
-   | Zip | For |
-   |---|---|
-   | armv7 (Gen1) | Live, Live II, X, Key 61, Force, and the first One and Key 37 |
-   | aarch64 (Gen2) | Live III, XL, One G2, Key 37 G2 |
+**By hand:**
 
-   The One and the Key 37 come in both generations. The second is sold as G2 or Gen 2 and needs the aarch64 zip.
-
-3. Copy that folder into a folder called `Launchers` in the root of an SD card or USB drive, and leave the drive in. The root of the internal
+1. Download `Plugin-Manager-Launcher-3.0.0-mpc.zip`, one zip for every MPC and the Force. Unzip it and you get one folder, `plugin-manager`.
+2. Copy that folder into a folder called `Launchers` in the root of an SD card or USB drive, and leave the drive in. The root of the internal
    drive works too, if your MPC lets a computer or its browser write there.
-4. On the MPC, go to **Preferences > Enhancements**, turn on **Enable Enhancements** and accept the warning. Leave **Launchers** ticked. Tick
+3. On the MPC, go to **Preferences > Enhancements**, turn on **Enable Enhancements** and accept the warning. Leave **Launchers** ticked. Tick
    **External Plugin Support** as well, or MPC won't show the plugins you install.
-5. Open the mode menu, go to the page after the last page of modes, and tap **Plugin Manager**.
-6. The first run offers to install a small display add-in, which restarts MPC once. With it, the Manager opens over MPC while MPC keeps
+4. Open the mode menu, go to the page after the last page of modes, and tap **Plugin Manager**.
+5. The first run offers to install a small display add-in, which restarts MPC once. With it, the Manager opens over MPC while MPC keeps
    running. Without it, MPC stops while the Manager is open, so save your project first. The add-in changes how MPC starts, and Akai does not
    support it.
 
@@ -95,8 +90,8 @@ your network can use it while it is on.
 ## Requirements and limits
 
 - MPC OS 3.11 or later, Gen1 (armv7) or Gen2 (aarch64), and a network connection for the catalog.
-- 3.0.0-beta.2 has been run on a Live III and passed the Gen2 emulator test. An earlier build has run on a Key 37 (Gen1). The Force build has only
-  run in emulation.
+- 3.0.0 has been run on a Live III and in the emulator for both generations. An earlier build has run on a Key 37 (Gen1). On a Force on 3.11 it has
+  only run in emulation.
 - Removing the display add-in needs SSH.
 
 ## Building and testing
