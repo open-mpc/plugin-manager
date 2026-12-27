@@ -2,7 +2,7 @@
 
 The list for the next revision. Add fixes and changes here as they come up; `HANDOFF.md` has the state they start from.
 
-## Next version
+## Next version (3.0.3)
 
 ### Fixes
 - [ ] **Unchecked: the old Manager's add-in upgrade on a Gen1 MPC.** `pm-shim-start.sh` and `internal_root()` do not look in
@@ -11,8 +11,8 @@ The list for the next revision. Add fixes and changes here as they come up; `HAN
 ### Changes
 - [x] **Controller scripts with a helper** (mpc-vst-plugins#1996, `catalog-devices.json`): host tests only; try one on a device before a release.
 
-- [ ] **A zip added to `local-plugins` shows only after REFRESH** (#123): the app runs from MPC's start. Fixed on `fix/local-zip-rescan`;
-  host tests only. Launcher app zips there are still not handled.
+- [ ] **A zip added to `local-plugins` shows only after REFRESH** (#123): the app runs from MPC's start. Fixed (#125); host
+  tests only. Launcher app zips there are still not handled.
 
 ### Seen, no fix planned
 - Force on 3.11: screen blanks about 10 s, then back to MPC: dropped by the maintainer, 2026-12-27.
@@ -29,7 +29,7 @@ USB stick and SD card installs (confirmed by the reporter), more than 256 instal
 warning.
 
 ## Not tested
-- The Manager on a Force on MPC OS 3.11. Gen1 hardware: only the USB install, by a user report.
+- The 3.0.2 app opened from the mode menu on a Force (3.11.0.12) after install through the 2.6.0 Manager, 2026-12-28. Other Gen1 hardware: only the USB install, by a user report.
 - Writing a real USB stick from the website's install guide.
 
 ## Later
