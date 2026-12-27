@@ -9,7 +9,13 @@
 - The section is a file of its own, `tests/devaddins.sh`: the script in `tests/run.sh` is one argument of `docker run`, which Linux limits to
   128 KB, and it is close to that.
 
-## 2026-12-27: 3.0.2 is released (read this first; what is next is in `ROADMAP.md`)
+## 2026-12-28: 3.0.3 (read this first; what is next is in `ROADMAP.md`)
+- **In it:** controller scripts with a helper (#121), local zips seen without REFRESH (#125). Notes: `docs/RELEASE_NOTES_3.0.3.md`.
+- **Force:** 3.0.2 installed through the 2.6.0 Manager and opened from the mode menu (3.11.0.12). That APPLY also moves old plugins to
+  `VST2 Plugins`. The old Manager's red OTHER DEVICE label is a device patch.
+- #2163 (site pictures) is fixed (mpc-vst-plugins#2172).
+
+## 2026-12-27: 3.0.2 is released
 - **Released:** `plugin-manager-app-v3.0.2`, marked Latest (PR #120). Listed on the site (mpc-vst-plugins#2146). Notes: `docs/RELEASE_NOTES_3.0.2.md`.
 - **In it:** several Styles, Tags and Developers at once in the filters; downloads, likes and Works for me on Apps and Controllers; the page
   closes when something else restarts MPC.
