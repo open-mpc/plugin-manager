@@ -1089,6 +1089,14 @@ grep -q "^WATCH-DONE" /tmp/watchstate.out && grep -qF "the installed state chang
 grep -qF "\"queued\":1," /tmp/after-go.out && ! grep -qF "Last apply" /tmp/after-go.out || { cut -c1-300 /tmp/after-go.out | tail -n 4; echo "FAIL: an old result was taken for this apply, or the item left the queue early"; exit 1; }
 grep -qF "\"status\":\"Last apply: 1 done.\"" /tmp/after-result.out || { grep -o "\"status\":\"[^\"]*\"" /tmp/after-result.out; echo "FAIL: the server did not show the result by itself"; exit 1; }
 grep -qF "\"queued\":0," /tmp/after-result.out || { grep -o "\"queued\":[0-9]*" /tmp/after-result.out; echo "FAIL: a finished item stays queued"; exit 1; }
+echo "-- a zip put in local-plugins while the server runs: it refreshes by itself"
+rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+sh tests/devices/mpc-one.sh && sh tests/addins.sh
+LD=$(dirname "$(find /media -type d -name Synths 2>/dev/null | head -n 1)")/local-plugins
+mkdir -p /tmp/openmpc-pm; : > /tmp/openmpc-pm/manager.log
+/tmp/drive_addins watchlocal "mkdir -p '$LD' && cp /p/vst/build/tests/Delta-addin-1.0.0-mpc-armv7.zip '$LD/Late.zip'" > /tmp/watchlocal.out 2>&1 || true
+grep -q "^WATCH-DONE" /tmp/watchlocal.out && grep -qF "the installed state changed outside: refreshing" /tmp/openmpc-pm/manager.log || { echo "FAIL watch: a new local zip was not seen"; cat /tmp/watchlocal.out; tail -n 5 /tmp/openmpc-pm/manager.log; exit 1; }
+rm -rf "$LD"
 echo "-- APPLY during a slow refresh (the page, then the screen): kept, and prepared when the refresh ends"
 for how in "" screen; do
   rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media

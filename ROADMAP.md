@@ -11,6 +11,9 @@ The list for the next revision. Add fixes and changes here as they come up; `HAN
 ### Changes
 - [x] **Controller scripts with a helper** (mpc-vst-plugins#1996, `catalog-devices.json`): host tests only; try one on a device before a release.
 
+- [ ] **A zip added to `local-plugins` shows only after REFRESH** (#123): the app runs from MPC's start. Fixed on `fix/local-zip-rescan`;
+  host tests only. Launcher app zips there are still not handled.
+
 ### Seen, no fix planned
 - Force on 3.11: screen blanks about 10 s, then back to MPC: dropped by the maintainer, 2026-12-27.
 - SynthyBoy offers an update that never clears: dropped by the maintainer, 2026-12-27.
