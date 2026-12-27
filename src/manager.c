@@ -4272,6 +4272,25 @@ static long long watch_stamp(const mgr_t *m) {
         struct stat st;
         if (f[i][0] && !stat(f[i], &st)) w += (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
     }
+    /* and the zips in each local-plugins folder (add_local): one added while this process runs shows without REFRESH (#123). Sizes too,
+     * so a zip still being copied keeps the stamp moving and is read once it is whole. */
+    for (int u = 0; u < m->dev->nusable; u++) {
+        char dir[300], *sl;
+        snprintf(dir, sizeof dir, "%s", m->dev->usable[u]);
+        if (!(sl = strrchr(dir, '/'))) continue;
+        snprintf(sl, sizeof dir - (sl - dir), "/local-plugins");
+        DIR *dp = opendir(dir);
+        struct dirent *e;
+        while (dp && (e = readdir(dp))) {
+            char path[600];
+            struct stat st;
+            size_t l = strlen(e->d_name);
+            if (l < 5 || strcasecmp(e->d_name + l - 4, ".zip") || e->d_name[0] == '.') continue;
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+            if (!stat(path, &st)) w += (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec + st.st_size + 1;
+        }
+        if (dp) closedir(dp);
+    }
     return w;
 }
 

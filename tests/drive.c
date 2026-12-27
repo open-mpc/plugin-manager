@@ -373,6 +373,13 @@ int main(int argc, char **argv) {
     printf("WATCH-DONE\n");
     e->destroy(m); return 0;
   }
+  if (argc > 2 && !strcmp(argv[1], "watchlocal")) {   /* a zip put in local-plugins (argv[2]: the command that does it) is read without REFRESH */
+    sleep(7);
+    system(argv[2]);
+    sleep(13);
+    printf("WATCH-DONE\n");
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "afterapply")) {   /* the always-on server outlives an apply: when the apply has left its result, it shows it and drops what is done from the queue by itself */
     http("POST", "/api/queue?id=beta-addin&do=install", "X-PM: 1\r\n");
     http("POST", "/api/apply", "X-PM: 1\r\n");                       /* prepare */
