@@ -165,6 +165,38 @@ The behaviour and the warning's wording are agreed in mpc-vst-plugins `docs/CLOS
 - **Screen.** The header made room for the third dropdown: narrower tabs, A-Z, search and the tag / search chip moved left.
   On a card the badge sits where "Old install" does; a closed plugin never shows that one.
 
+### Controller scripts with a helper (2026-12-27; offline: `tests/run.sh` section `devaddins`; no device run)
+The helper is a program the script starts or a native library it loads. The package (`"layout": "devices"`) and its installer are described in
+mpc-vst-plugins `docs/ADDINS.md`. Specific to the Manager:
+- **Feed.** `catalog-devices.json`, read like `catalog-closed.json`. Only entries with `"layout": "devices"` and a plain folder name are listed,
+  with the Lua-only scripts of `controllers.json` on the **Controllers** shelf, installed or not. A search finds them from anywhere; All, Addins
+  and the home page's new and popular rows leave them out. In every feed, an entry whose id or version is not one plain word (letters, digits,
+  `-_+.`) is left out: both go into folder names and `apply.sh`. A 2.x or 3.0 Manager does not read the file. A zip in `local-plugins` with that
+  layout is treated the same.
+- **Label.** The row says "Lua only", "Includes a native library" or "Runs a program as root", in the website's words, and the tag is NATIVE or
+  ROOT. It is a library when the manifest's `native` lists only `.so` files and the flags have no "runs programs", else a program: an entry that
+  lists nothing gets the stronger warning (`helper`, `helper_txt`).
+- **Two kinds of install.** A Lua-only script is copied at once. One with a helper goes through the queue and APPLY like a plugin.
+- **Hiding.** Not installed and MPC OS older than the entry's `min_os`: hidden. Installed: listed, with no update offered.
+- **Where.** The first of `/nvme`, `/sdcard`, `/storage`, `/data/UserData` with an `MPC Documents` or `Force Documents` folder: the order the
+  Lua-only scripts use, so one shelf has one place (`install.sh` alone looks at `/data/UserData` before `/storage`). With both on one drive, the
+  MPC's model decides. An update stays where the script is. `install.sh` gets the folder with `-t`. Installed ones are found by the
+  `mpc-plugin.json` their installer leaves in `Devices/<folder>/`. A copy under another folder name is not counted, and on a drive with both
+  documents folders only this model's is read.
+- **Copied in by hand.** `install.sh` refuses a folder it did not make. When the script's own folder is in `Devices` without `mpc-plugin.json`
+  but with `.lua`, `.ini` or `.so` files, a new install stops at the tap and the status line names the folder to move (`by_hand`).
+- **Edited scripts.** An update keeps the user's copy beside the new one. An uninstall deletes it, so REMOVE says which file was changed.
+- **A drive that can't run programs.** `install.sh` installs on a noexec drive with a warning in `apply.log`; the status line repeats it.
+- **A queued update** whose folder or drive has gone by the next REFRESH leaves the queue: it would be a new install without the question.
+- **Not used.** `LD_PRELOAD`, `/data/mpc-addins`, Addin Restore and the newer `addin-lib.sh`: MPC loads these scripts itself.
+- **Package check.** The unpacked `mpc-plugin.json` must have the entry's id, folder and layout, or APPLY stops before MPC does.
+- **Safe copy.** In memory, as for any small folder. A folder too big for that gets no copy on the drive, since MPC and the installer would find
+  every script twice in `Devices`; the installer keeps the old files until the new ones are in place.
+- **Rollback.** What was in the script's place before the install stays there, a file or a link included (`had` in `item_run`).
+- **Question.** A new install asks first, with `cwarn` like a closed-source plugin: what the helper is and that it has root's rights, what it
+  asks the system for, UNVERIFIED CONTROLLER SCRIPTS, and the MPC OS versions it was tested on. The web page asks the same and sends
+  `accept=root`. The Manager never turns that enhancement on. After an install the status line says to check it.
+
 ## 6c. Thumbnails that are newer than the build
 
 **Done 2026-10-29 (offline; first real run pending):** a weekly check, `.github/workflows/plugin-manager-g2-thumbs.yml` running `vst/thumbs_check.sh`, regenerates the thumbnails from the live catalog, keeps every image already in the repo as it is (the encoder differs between machines) and, when there are new plugins, pushes a branch and opens a PR, or an issue with a compare link because this repo does not let Actions create pull requests. A person merges it and runs the release workflow. The proper fix (a thumbnail pack the catalog serves and the manager installs into its own skin at apply, with generic numbered slots in the layout) is designed above and not built. (loading images "from the network")

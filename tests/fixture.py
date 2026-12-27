@@ -151,6 +151,47 @@ json.dump({"schema": 1, "plugins": [centry("Closedy", "1.0.0", "2026-02-01", "in
                                     gen2only(centry("Closedg2", "1.0.0", "2026-01-15", "instrument", True)),
                                     centry("Openy", "1.0.0", "2026-01-01", "instrument", True)]},   # an id the open catalog has: left out
           open(os.path.join(cdir, "catalog-closed.json"), "w"), indent=1)
+# controller scripts with a helper (tests/run.sh, section devaddins): packaged with mpc-vst-plugins' release_devices.py.
+# catalog-devices.json beside a catalog.json, in a folder of their own: "Pad One" is new, "Old Pad" is installed in an older version,
+# "Next Pad" needs a newer MPC OS, "Swapped" names a zip that is not its own, "Lib Pad" has a library and no program, and the last five are entries that must not be listed.
+sys.path.insert(0, os.path.join(mv, "tools"))
+from test_catalog import fake_so  # noqa: E402
+ddir = os.path.join(out, "devaddins")
+os.makedirs(ddir, exist_ok=True)
+def dentry(aid, name, folder, script, version, native="padhelper", calls=("fork", "socket"), flags={"network": ["socket"], "runs programs": ["fork"]}):
+    with tempfile.TemporaryDirectory() as d:
+        fake_so(os.path.join(d, native), glibc=b"GLIBC_2.34", imports=calls)
+        open(os.path.join(d, script + ".lua"), "w", newline="\n").write("-- %s %s\n" % (name, version))
+        open(os.path.join(d, script + ".ini"), "w", newline="\n").write("[info]\ndevice=%s\nscript=%s.lua\nscriptVersion=1.0\n" % (name, script))
+        subprocess.run([sys.executable, os.path.join(mv, "tools", "release_devices.py"), "--dir", d, "--id", aid, "--name", name, "--version", version,
+                        "--repo", "acme/" + aid, "--license", "MIT", "--folder-name", folder, "-o", ddir], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    zp = "%s-%s-mpc-armv7.zip" % (folder, version)
+    d = open(os.path.join(ddir, zp), "rb").read()
+    manifest = json.loads(zipfile.ZipFile(os.path.join(ddir, zp)).read("%s-%s/mpc-plugin.json" % (folder, version)))
+    return {"id": aid, "name": name, "author": "acme", "repo": "acme/" + aid, "kind": "addin", "layout": "devices", "folder": folder, "scripts": [script],
+            "license": "MIT", "summary": "A stand-in controller script with a helper.", "style": "control", "tags": ["test"], "min_os": "3.11",
+            "distribution": "release", "latest": version,
+            "versions": [{"version": version, "size": len(d), "sha256": hashlib.sha256(d).hexdigest(), "url": base + "devaddins/" + zp, "channel": "stable",
+                          "date": "2026-12-01", "yanked": False, "manifest": manifest, "flags": {folder + "/" + native: flags, **({folder + "/other": {"runs programs": ["fork"]}} if native == "padhelper" else {})},
+                          "tested": [{"device": "MPC One+", "firmware": "3.11.0.12", "date": "2026-12-01"},
+                                     {"device": "Akai Force", "firmware": "3.11.1", "date": "2026-12-02"},
+                                     {"device": "MPC Live", "firmware": "3.11.1", "date": "2026-12-03"}]}]}
+dentry("old-pad", "Old Pad", "Old-Pad", "oldPad", "1.0.0")   # the zip of the installed version
+pad = dentry("pad-one", "Pad One", "Pad-One", "padOne", "1.0.0")
+devs = [pad, dentry("old-pad", "Old Pad", "Old-Pad", "oldPad", "1.1.0"), {**dentry("next-pad", "Next Pad", "Next-Pad", "nextPad", "1.0.0"), "min_os": "3.99"},
+        {**pad, "id": "swapped", "name": "Swapped", "folder": "Swapped"},
+        dentry("lib-pad", "Lib Pad", "Lib-Pad", "libPad", "1.0.0", "libpad.so", ("puts",), {}),
+        {**pad, "id": "bad-folder", "name": "Badfolder", "folder": "../Synths"},
+        {k: v for k, v in pad.items() if k != "layout"} | {"id": "preload", "name": "Preload"},
+        {**pad, "id": "../../nvme/MPC Documents", "name": "Badid"},   # an id is a folder name in the Manager's work folder, which it empties
+        {**pad, "id": "bad-version", "name": "Badversion", "versions": [{**pad["versions"][0], "version": "1'$(touch /tmp/pwn)'"}]},
+        {**pad, "id": "openy", "name": "Not Openy"}]   # an id the open catalog has
+json.dump({"schema": 1, "plugins": [centry("Openy", "1.0.0", "2026-03-01", "instrument", False)]}, open(os.path.join(ddir, "catalog.json"), "w"), indent=1)
+json.dump({"schema": 1, "plugins": devs}, open(os.path.join(ddir, "catalog-devices.json"), "w"), indent=1)
+json.dump({"schema": 1, "controllers": [{"id": "lua-pad", "title": "Lua Pad", "summary": "A script on its own.", "author": "Fixture", "version": "1.0.0", "works_with": ["Pad"],
+                                         "download": {"url": "https://example.invalid/x.zip", "sha256": "00" * 32},
+                                         "install": {"type": "controller", "folder": "LuaPad", "script": "luaPad", "min_os": "3.11"}}]},
+          open(os.path.join(ddir, "controllers.json"), "w"), indent=1)   # on the same shelf
 # patches.json: one patch whose script reports a stock device, one whose script does not match its checksum, one for another CPU
 stock = ("#!/bin/sh\nM=/tmp/fx-patch-marker\n"
          "case \"$1\" in status) echo human text; if [ -e $M ]; then echo \"STATE state=patched supported=1 backup=1\"; "

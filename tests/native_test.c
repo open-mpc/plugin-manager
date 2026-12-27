@@ -208,8 +208,31 @@ int main(void) {
         CHECK(has(&n, "confirm_go", "1") && has(&n, "confirm_cancel", "1") && has(&n, "target_next", "1") && n.nhit == 3, "the restart question: %d", n.nhit);
         v.modal = MODAL_CWARN; native_draw_modal(&u, &n, &v, 738); save(&u, "/tmp/native_cwarn.ppm");
         CHECK(has(&n, "cwarn_go", "1") && has(&n, "cwarn_cancel", "1") && n.nhit == 2, "the closed-source question");
+        strcpy(v.cw_name, "A Controller Script With Quite A Long Name Here"); strcpy(v.cw_flags, "network, runs programs, loads code at runtime, changes the system"); strcpy(v.cw_os, "3.11.0.12, 3.11.1, 3.11.2.4, 3.11.3");
+        native_draw_modal(&u, &n, &v, 738); save(&u, "/tmp/native_rwarn.ppm");
+        CHECK(has(&n, "cwarn_go", "1") && has(&n, "cwarn_cancel", "1") && n.nhit == 2, "the question before a script with a program");
+        strcpy(v.cw_name, "Step Lock (Live III + Force)"); v.cw_flags[0] = 0; v.cw_lib = 1; native_draw_modal(&u, &n, &v, 738); save(&u, "/tmp/native_lwarn.ppm");
+        CHECK(has(&n, "cwarn_go", "1") && has(&n, "cwarn_cancel", "1") && n.nhit == 2, "the question before a script with a library");
         v.modal = MODAL_BUSY; v.busy = 10; native_draw_modal(&u, &n, &v, 738);
         CHECK(n.nhit == 0, "the download takes no taps");
+    }
+    /* the Controllers shelf: scripts on their own, with a library and with a program */
+    {
+        static const struct { const char *name, *meta; int devs, app, state; } c[4] = {
+            { "Launchpad Pro Clips", "Lua only  \xc2\xb7  by a-developer  \xc2\xb7  v1.2.0", 0, 1, 1 }, { "Komplete Kontrol M32", "Runs a program as root  \xc2\xb7  by anthonytheinventor", 1, 0, 3 },
+            { "Step Lock (Live III + Force)", "Includes a native library  \xc2\xb7  by sd88me", 2, 0, 1 }, { "Pad", "Runs a program as root  \xc2\xb7  by a", 1, 0, 2 } };
+        memset(&v, 0, sizeof v);
+        v.kind = 6; v.nflt = 1; v.total = v.nrow = v.kind_n[6] = 4;
+        for (int i = 0; i < 4; i++) {
+            nrow_t *r = &v.row[i];
+            snprintf(r->id, sizeof r->id, "ctl-%d", i); snprintf(r->name, sizeof r->name, "%s", c[i].name); snprintf(r->meta, sizeof r->meta, "%s", c[i].meta);
+            strcpy(r->ver, "1.2.0"); r->devs = c[i].devs; r->app = c[i].app; r->state = c[i].state;
+        }
+        for (int l = 0; l < 2; l++) {
+            n.list_view = l; n.sy = 0; n.sel = 0; native_draw(&u, &n, &v, 738); save(&u, l ? "/tmp/native_ctl_list.ppm" : "/tmp/native_ctl_grid.ppm");
+            CHECK(has(&n, "row2_open", "1") && has(&n, "row3_act", "1"), "the Controllers shelf, %s", l ? "list" : "grid");
+        }
+        n.list_view = 0;
     }
     /* the filter sheet: every filter on one page as pills, a long row cut to "+ N more"; each filter also has a full list */
     {
@@ -283,6 +306,10 @@ int main(void) {
     v.d.state = 1; v.d.installed = 0; v.d.closed = 1; strcpy(v.d.closed1, "CLOSED SOURCE  \xc2\xb7  Private code, not reviewed. Only install from developers you trust."); strcpy(v.d.closed2, "It asks the system for: network");
     native_draw(&u, &n, &v, 738);
     save(&u, "/tmp/native_detail_closed.ppm");
+    v.d.closed = 0; v.d.devs = 1; strcpy(v.d.closed1, "RUNS A PROGRAM AS ROOT  \xc2\xb7  It works while UNVERIFIED CONTROLLER SCRIPTS is on (Preferences > Enhancements)."); strcpy(v.d.closed2, "It asks the system for: network, runs programs");
+    strcpy(v.d.tested, "MPC One+  \xc2\xb7  MPC OS 3.11.0.12, 3.11.1");
+    native_draw(&u, &n, &v, 738);
+    save(&u, "/tmp/native_detail_root.ppm");
     CHECK(has(&n, "d_act", "1") && !has(&n, "d_more", NULL), "not installed: INSTALL, no MORE");
     /* a launcher app's page: installed, its button still works (REMOVE); a long warning in the status line wraps and is not cut */
     memset(&v, 0, sizeof v);

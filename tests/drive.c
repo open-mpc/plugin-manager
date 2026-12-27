@@ -218,6 +218,91 @@ int main(int argc, char **argv) {
     }
     e->destroy(m); return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "devaddins")) {   /* controller scripts with a helper: the question before an install, an update, a removal */
+    const char *what = argc > 2 ? argv[2] : "tabs";
+    char k[24];
+    static const char *const tabs[] = {"DISCOVER", "INSTALLED", "UPDATES"};
+    printf("start: %s\n", get("status"));
+    set("tab", "0"); set("kind", "3"); closed_cards("ADDINS");
+    set("kind", "0"); press("search_btn"); press("k_P"); press("k_A"); press("k_D"); press("k_done"); closed_cards("SEARCH"); press("filters_clear");
+    set("kind", "1"); set("kind", "0"); closed_cards("ALL");
+    set("kind", "6"); printf("shelf: %s\n", get("summary"));
+    for (int t = 0; t < 3; t++) { char n[2] = {(char)('0' + t), 0}; set("tab", n); closed_cards(tabs[t]); }
+    set("tab", "0");
+    if (!strcmp(what, "install")) {
+      snprintf(k, sizeof k, "r%d_open", card_of("Pad One")); press(k);
+      printf("detail: %s |%s|%s| tested %s\n", get("d_by"), get("d_closed1"), get("d_closed2"), get("d_f_tested"));
+      press("d_back");
+      snprintf(k, sizeof k, "r%d_act", card_of("Pad One"));
+      press(k); printf("INSTALL: cwarn=%s apply_state=%s\n", get("cwarn"), get("apply_state"));
+      press("cwarn_cancel"); printf("CANCEL: cwarn=%s state=%s\n", get("cwarn"), card_state_of("Pad One"));
+      press(k); press("cwarn_go"); printf("accepted: cwarn=%s state=%s\n", get("cwarn"), card_state_of("Pad One"));
+      set("tab", "2");
+      snprintf(k, sizeof k, "r%d_act", card_of("Old Pad"));
+      press(k); printf("UPDATE: cwarn=%s state=%s\n", get("cwarn"), card_state_of("Old Pad"));
+    } else if (!strcmp(what, "local")) {
+      snprintf(k, sizeof k, "r%d_act", card_of("Local-pad")); press(k);
+      printf("INSTALL: cwarn=%s apply_state=%s\n", get("cwarn"), get("apply_state"));
+      press("cwarn_go");
+    } else if (!strcmp(what, "localweb")) {   /* a local zip that is closed source as well: the question about root is the one that counts */
+      http("POST", "/api/queue?id=local-pad-one&do=install&accept=closed", "X-PM: 1\r\n");
+      printf("closed: state=%s\n", card_state_of("Local-pad"));
+      http("POST", "/api/queue?id=local-pad-one&do=install&accept=root", "X-PM: 1\r\n");
+      printf("root: state=%s\n", card_state_of("Local-pad"));
+    } else if (!strcmp(what, "library")) {
+      snprintf(k, sizeof k, "r%d_open", card_of("Lib Pad")); press(k);
+      printf("detail: %s |%s|%s|\n", get("d_by"), get("d_closed1"), get("d_closed2"));
+      press("d_back");
+      snprintf(k, sizeof k, "r%d_act", card_of("Lib Pad")); press(k);
+      printf("INSTALL: cwarn=%s\n", get("cwarn"));
+      press("cwarn_cancel");
+      http("POST", "/api/queue?id=lib-pad&do=install", "X-PM: 1\r\n");
+      http_get("/api/state");
+    } else if (!strcmp(what, "swapped")) {
+      snprintf(k, sizeof k, "r%d_act", card_of("Swapped")); press(k); press("cwarn_go");
+    } else if (!strcmp(what, "ordinary")) {
+      set("kind", "0");
+      snprintf(k, sizeof k, "r%d_act", card_of("Openy")); press(k);
+    } else if (!strcmp(what, "blocked")) {
+      snprintf(k, sizeof k, "r%d_act", card_of("Pad One")); press(k);
+      printf("INSTALL: cwarn=%s apply_state=%s status=%s\n", get("cwarn"), get("apply_state"), get("status"));
+      http("POST", "/api/queue?id=pad-one&do=install&accept=root", "X-PM: 1\r\n");
+      printf("after the page: state=%s\n", card_state_of("Pad One"));
+    } else if (!strcmp(what, "remove")) {
+      set("tab", "1");
+      snprintf(k, sizeof k, "r%d_more", card_of("Pad One")); press(k);
+      snprintf(k, sizeof k, "r%d_remove", card_of("Pad One")); press(k);
+      printf("REMOVE: cwarn=%s state=%s\n", get("cwarn"), card_state_of("Pad One"));
+    } else if (!strcmp(what, "web")) {
+      http("POST", "/api/queue?id=pad-one&do=install", "X-PM: 1\r\n");
+      http("POST", "/api/queue?id=pad-one&do=install&accept=closed", "X-PM: 1\r\n");
+      printf("refused: state=%s\n", card_state_of("Pad One"));
+      http("POST", "/api/queue?id=pad-one&do=install&accept=root", "X-PM: 1\r\n");
+      http_get("/api/state");
+    }
+    if (!strcmp(what, "gone")) {   /* an update in the queue, and then its folder is not there: a new install, which asks */
+      set("tab", "2");
+      snprintf(k, sizeof k, "r%d_act", card_of("Old Pad")); press(k);
+      printf("UPDATE: state=%s\n", card_state_of("Old Pad"));
+      system("rm -rf '/nvme/MPC Documents/Devices/Old-Pad'");
+      set("tab", "0"); press("refresh");
+      for (int i = 0; i < 100 && !strcmp(card_state_of("Old Pad"), "5"); i++) usleep(100000);
+      printf("GONE: state=%s\n", card_state_of("Old Pad"));
+      snprintf(k, sizeof k, "r%d_act", card_of("Old Pad")); press(k);
+      printf("AGAIN: cwarn=%s\n", get("cwarn"));
+    } else if (!strcmp(what, "removeold")) {
+      set("tab", "1");
+      snprintf(k, sizeof k, "r%d_more", card_of("Old Pad")); press(k);
+      snprintf(k, sizeof k, "r%d_remove", card_of("Old Pad")); press(k);
+      printf("REMOVE: state=%s status=%s\n", card_state_of("Old Pad"), get("status"));
+    }
+    if (!strcmp(what, "install") || !strcmp(what, "remove") || !strcmp(what, "local") || !strcmp(what, "swapped") || !strcmp(what, "ordinary")) {
+      press("apply"); wait_for("apply_state", "3");
+      printf("prepared: apply_state=%s status=%s\n", get("apply_state"), get("status"));
+      press("apply"); printf("prompt: |%s|%s| pick=%s\n", get("confirm_txt1"), get("confirm_dest"), get("confirm_pick"));
+    }
+    e->destroy(m); return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "webfiles")) {   /* ROMs into a folder the installed plugin's user_files names, and nowhere else */
     const char *ok = "X-PM: 1\r\nContent-Length: 4\r\n\r\nabcd";   /* the body rides after the headers */
     http_get("/api/state");

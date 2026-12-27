@@ -13,7 +13,7 @@ typedef struct {
     char id[40], name[72], meta[200], ver[24], from[24], tested[40];
     int state;       /* manager.c's S_*: 0 none, 1 install, 2 update, 3 installed, 4 queued install, 5 queued update, 6 queued removal, 7 disabled, 8 menu, 9 register, 10 queued register */
     int chan;        /* 0 none, 1 stable, 2 beta */
-    int cpu, old, closed, app;
+    int cpu, old, closed, devs, app;   /* devs: a controller script with a helper: 1 a program, 2 a library */
     int downloads, likes, works;   /* the catalog's count, and the community's from the signals service (#65) */
 } nrow_t;
 typedef struct { char id[40], title[72], sub[100], badge[24]; int batch; char meta[100]; int downloads, likes, works; } ntile_t;   /* meta: style and tags */
@@ -27,7 +27,7 @@ typedef struct {
     int state;       /* manager.c's S_*: 8 = its menu (REINSTALL, REMOVE) is open */
     int installed;   /* 1: it is installed (the MORE menu is offered) */
     int cpuk;        /* 1 pass, 2 warn, 3 fail, 4 no bench */
-    int tested_ok, closed, wnk;
+    int tested_ok, closed, devs, wnk;   /* closed: a closed-source plugin; devs: a controller script with a helper: closed1 and closed2 say so in a box */
     int ntags; char tag[8][40];
     char dev[32]; int ndev;   /* its developer, and how many of theirs the tab lists */
 } ndet_t;
@@ -42,7 +42,7 @@ typedef struct {
     int theme_can; char theme[32], beta[32], server[32], url[80], cache[64];
     char ver[96], inst[160], mpc[160], net[64];
 } nsheet_t;
-/* what covers a page: the search keyboard, a question before MPC restarts or before closed source, or the download */
+/* what covers a page: the search keyboard, a question before MPC restarts, before closed source or before a controller script with a helper, or the download */
 enum { MODAL_NONE, MODAL_KB, MODAL_CONFIRM, MODAL_CWARN, MODAL_BUSY, MODAL_LOADING, MODAL_FILTER };   /* LOADING: the catalog is not read yet, or cannot be */
 typedef struct {
     int plain;       /* 1: the native screen may draw (no keyboard, menu, details, prompt or busy overlay); 0: the skin page draws */
@@ -57,6 +57,8 @@ typedef struct {
     int light;       /* the light theme */
     int clear;       /* no keyboard, menu, question or download is up: a sheet may be drawn */
     int modal;       /* MODAL_*: drawn over whatever tab is up */
+    int cw_lib;   /* that script's helper is a library, else a program */
+    char cw_name[48], cw_flags[100], cw_os[48];   /* MODAL_CWARN for a controller script with a helper: its name ("": the closed-source question), what it asks the system for, the MPC OS versions it was tested on */
     char typed[32], found[64];   /* the keyboard: what is typed, how many match */
     char ask1[80], ask2[80], dest[200]; int pick;
     struct { int n, state; char title[72], by[100], ver[40], text[600], link[200], note[200]; } app;   /* a listed app or controller script is open (n: its row, 1-based; 0 none) */   /* the restart question: the queued changes, where installs go, whether that can be changed */

@@ -2,6 +2,13 @@
 
 **State:** 3.0.2 is out; see the first section below. Older sections are history.
 
+## 2026-12-27: controller scripts with a helper (merged, not released)
+- Controller scripts that come with a program or a native library (`"layout": "devices"`, mpc-vst-plugins#2118) are on the Controllers shelf:
+  installed, updated and removed. DESIGN.md, "Controller scripts with a helper". Host tests: section `devaddins`. Not run on a device or in the emulator.
+- `TOOLS_REF` moved to a mpc-vst-plugins commit with `tools/release_devices.py`, which the fixture packages its test scripts with.
+- The section is a file of its own, `tests/devaddins.sh`: the script in `tests/run.sh` is one argument of `docker run`, which Linux limits to
+  128 KB, and it is close to that.
+
 ## 2026-12-27: 3.0.2 is released (read this first; what is next is in `ROADMAP.md`)
 - **Released:** `plugin-manager-app-v3.0.2`, marked Latest (PR #120). Listed on the site (mpc-vst-plugins#2146). Notes: `docs/RELEASE_NOTES_3.0.2.md`.
 - **In it:** several Styles, Tags and Developers at once in the filters; downloads, likes and Works for me on Apps and Controllers; the page

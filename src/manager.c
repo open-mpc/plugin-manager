@@ -117,9 +117,14 @@ typedef struct {
     char style[32], tags[96], channel[16], cpu[8], tested[48];   /* the card's badges and meta line */
     char summary[720];    /* the detail view's text */
     char min_os[12];      /* the catalog's "min_os" ("3.10.1"): the author supports only that MPC OS and later (hidden on older unless installed) */
+    int devs;             /* a controller script with a helper (the catalog's "layout": "devices"): the script and the program or library it uses, in one folder of MPC's Devices folder */
+    int helper;           /* devs: 1 every native file in it is a library, which it loads into MPC; 0 it starts a program (or nothing says) */
+    char dfolder[64];     /* devs: that folder's name (the catalog's "folder") */
+    char tested_os[48];   /* the MPC OS versions the release was tested on ("3.11.0.12, 3.11.1") */
+    int os_old;           /* devs: this MPC runs an older MPC OS than min_os, where the installer refuses (set with "installed") */
     int closed;           /* a free closed-source plugin: from catalog-closed.json, or its mpc-plugin.json says "source": "closed" */
-    char flags[100];      /* closed: what the binary asks the system for ("network, runs programs"), "" nothing found */
-    int flagged;          /* closed: the catalog listed flags (a local zip or a missing catalog says nothing about them) */
+    char flags[100];      /* closed, devs: what the binary asks the system for ("network, runs programs"), "" nothing found */
+    int flagged;          /* closed, devs: the catalog listed flags (a local zip or a missing catalog says nothing about them) */
     char devices[96];     /* the catalog's "devices" ("|mpc-sample|"): empty = any device; else only these (hidden elsewhere unless installed) */
     char alltags[200];    /* every tag, as "|a|b|" (tag search, the detail view's tag buttons) */
     char date[12], cpu_pct[12], whatsnew[480];   /* the latest version's release date, CPU p99, What's new */
@@ -131,7 +136,7 @@ typedef struct {
     char *vnotes, *vabout;   /* while parsing only: the same for the version being read */
     long long size;
     char installed[24];   /* "" not installed, "?" installed (version unknown), else the version */
-    char synths[200];     /* the Synths folder it is installed in; an addin: its own folder under ADDINS_DIR */
+    char synths[200];     /* the Synths folder it is installed in; an addin: its own folder under ADDINS_DIR (devs: in Devices) */
     int ufiles;           /* its mpc-plugin.json declares user_files (ROMs the user adds): the web page offers them */
     char folder[256];     /* its plugin folder (the .so's), "" not installed: the web page's ROM upload writes in it */
     char uids[4][16];     /* build-yourself components' VST uids (catalog "components") */
@@ -212,7 +217,7 @@ typedef struct {
     unsigned vis_rev;             /* visible()'s cache: the rev it was worked out at (+1, so 0 = none), its list */
     int vis_n, vis_idx[MAXPKG];
     int confirm;                  /* the restart prompt is open (the second APPLY); only shown while ready */
-    char cwarn[48];               /* the closed-source warning is open for this plugin's id ("" none): INSTALL queues it, CANCEL nothing */
+    char cwarn[48];               /* the closed-source warning (or the one about a program that runs as root) is open for this plugin's id ("" none): INSTALL queues it, CANCEL nothing */
     long long theme_t, tap_t;     /* ms of the last accepted theme press / button press (monotonic) */
     long long wst, wst_seen;   /* the installed state's stamp (watch_stamp): last accepted, and last seen while it differed */
     long long apply_watch; time_t apply_since;   /* after an apply was launched: until when to watch for its result (monotonic ms, 0: not watching), and when it began */
@@ -327,13 +332,29 @@ static void logf_(const char *fmt, ...) {
 static int is_dir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
 static int is_file(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISREG(st.st_mode); }
 static int is_addin(const pkg_t *p) { return !strcmp(p->kind, "addin"); }
+static int installed(const pkg_t *p);
+static int asks_first(const pkg_t *p) { return p->closed || p->devs; }   /* a new install waits for an answer (cwarn) */
+/* What the helper of such a script is, in the catalog site's words. MPC runs as root, and either helper with it */
+static const char *helper_txt(const pkg_t *p) { return p->helper ? "includes a native library" : "runs a program as root"; }
 /* The kind pads and the KIND menu: 1 instruments (a MIDI tool is not one), 2 effects, 3 addins, 4 MIDI (role "midi"), 5 apps (the site's
  * device apps: not parsed yet, so none), 0 anything else */
 static int kind_of(const pkg_t *p) {
-    return is_addin(p) ? 3 : !strcmp(p->kind, "effect") ? 2 : !strcmp(p->kind, "instrument") ? (!strcmp(p->role, "midi") ? 4 : 1) : 0;
+    return p->devs ? 6 : is_addin(p) ? 3 : !strcmp(p->kind, "effect") ? 2 : !strcmp(p->kind, "instrument") ? (!strcmp(p->role, "midi") ? 4 : 1) : 0;
+}
+/* The folder name of a devices add-in, as its installer allows it: one plain name, letters, digits, - _ + */
+static int devs_folder_ok(const char *s) {
+    if (!isalnum((unsigned char)*s) || strlen(s) > 63) return 0;
+    for (; *s; s++) if (!isalnum((unsigned char)*s) && !strchr("-_+", *s)) return 0;
+    return 1;
 }
 /* the addin's folder name: its id, without the "local-" of a local zip's card (the installer refuses any other folder) */
 static const char *addin_id(const pkg_t *p) { return !strncmp(p->id, "local-", 6) ? p->id + 6 : p->id; }
+/* an id or a version as the catalog writes it: one plain word, letters, digits, - _ + . and no path. It goes into folder names and apply.sh */
+static int plain_word(const char *s) {
+    if (!isalnum((unsigned char)*s)) return 0;
+    for (; *s; s++) if (!isalnum((unsigned char)*s) && !strchr("-_+.", *s)) return 0;
+    return 1;
+}
 static int safe(const char *s) { return !strpbrk(s, "'\\\n`$"); }   /* fits in a single-quoted shell word */
 /* s as the inside of a single-quoted shell word ('...'): a ' becomes '\'' (a maker name like L'Cronx). "" if it has a newline or does not fit. */
 static const char *shq(const char *s, char *out, size_t n) {
@@ -558,6 +579,7 @@ static const char *jskip(const char *p) {
 typedef const char *(*member_fn)(const char *key, const char *v, void *ud);
 static const char *jobject(const char *p, member_fn f, void *ud) {
     char key[64];
+    if (!p) return NULL;   /* an empty answer: nothing was read */
     p = ws(p);
     if (*p != '{') return NULL;
     p = ws(p + 1);
@@ -578,11 +600,11 @@ static const char *jobject(const char *p, member_fn f, void *ud) {
 }
 
 #define NOTES_MAX 4096   /* release notes kept per version while parsing (What's new is near the top) */
-typedef struct { char version[24], url[512], sha[72], channel[16], cpu[8], cpu_pct[12], tested[48], date[12];
+typedef struct { char version[24], url[512], sha[72], channel[16], cpu[8], cpu_pct[12], tested[48], tested_os[48], date[12];
                  long long size; int yanked; char *notes, *about; char muid[16], mname[64];   /* muid, mname: the manifest's VST uid and plugin name */
                  struct { char url[512], sha[72]; long long size; } as[2]; int has_assets;
-                 char flags[100]; int flagged; } ver_t;   /* as[0] armv7, as[1] aarch64 */
-typedef struct { char s[48]; } str_t;
+                 char flags[100]; int flagged, native; } ver_t;   /* as[0] armv7, as[1] aarch64 */
+typedef struct { char s[48], os[24]; } tested_t;
 typedef struct { char verdict[8], pct[12]; } cpu_t;
 
 static const char *cpu_member(const char *k, const char *v, void *ud) {
@@ -591,8 +613,22 @@ static const char *cpu_member(const char *k, const char *v, void *ud) {
     if (!strcmp(k, "p99_pct") && ((*v >= '0' && *v <= '9') || *v == '.')) snprintf(c->pct, sizeof c->pct, "%.1f%%", atof(v));
     return NULL;
 }
+/* "native": the ELF files of a script with a helper. *what: 1 all of them libraries, 2 a program among them, 0 none listed */
+static const char *native_list(const char *v, int *what) {
+    const char *q = ws(v + 1);
+    while (q && *q == '"') {
+        char f[128];
+        q = jstr(q, f, sizeof f);
+        size_t l = q ? strlen(f) : 0;
+        if (l < 4 || strcmp(f + l - 3, ".so")) *what = 2; else if (!*what) *what = 1;
+        q = q ? ws(q) : NULL;
+        if (q && *q == ',') q = ws(q + 1);
+    }
+    return q && *q == ']' ? q + 1 : NULL;
+}
 static const char *vmanifest_member(const char *k, const char *v, void *ud) {   /* a version's manifest: the about text, and the uid and name MPC knows the plugin by */
     ver_t *x = ud;
+    if (*v == '[' && !strcmp(k, "native")) return native_list(v, &x->native);
     if (*v != '"') return NULL;
     if (!strcmp(k, "about")) return x->about ? jstr_nl(v, x->about, NOTES_MAX, 1) : NULL;
     if (!strcmp(k, "uid")) return jstr(v, x->muid, sizeof x->muid);
@@ -600,7 +636,9 @@ static const char *vmanifest_member(const char *k, const char *v, void *ud) {   
     return NULL;
 }
 static const char *device_member(const char *k, const char *v, void *ud) {
-    return *v == '"' && !strcmp(k, "device") ? jstr(v, ((str_t *)ud)->s, sizeof ((str_t *)ud)->s) : NULL;
+    tested_t *t = ud;
+    if (*v != '"') return NULL;
+    return !strcmp(k, "device") ? jstr(v, t->s, sizeof t->s) : !strcmp(k, "firmware") ? jstr(v, t->os, sizeof t->os) : NULL;
 }
 
 /* the zip for this device: a Gen2 (aarch64) MPC takes the "aarch64" asset, anything else the "armv7" one */
@@ -629,6 +667,19 @@ static const char *assets_member(const char *k, const char *v, void *ud) {
     return q;
 }
 
+/* "flags" of a devices add-in, as the catalog has them for each file: {"Pad/padhelper": {"network": ["socket"]}}. Shown: each category once */
+static const char *flag_cat_member(const char *k, const char *v, void *ud) {
+    ver_t *x = ud;
+    size_t have = strlen(x->flags);
+    (void)v;
+    if (!strstr(x->flags, k) && have + strlen(k) + 3 < sizeof x->flags)
+        snprintf(x->flags + have, sizeof x->flags - have, "%s%s", have ? ", " : "", k);
+    return NULL;
+}
+static const char *flag_file_member(const char *k, const char *v, void *ud) {
+    (void)k;
+    return *v == '{' ? jobject(v, flag_cat_member, ud) : NULL;
+}
 static const char *ver_member(const char *k, const char *v, void *ud) {
     ver_t *x = ud;
     if (!strcmp(k, "assets") && *v == '{') { x->has_assets = 1; return jobject(v, assets_member, x); }
@@ -644,17 +695,24 @@ static const char *ver_member(const char *k, const char *v, void *ud) {
     if (!strcmp(k, "date") && *v == '"') return jstr(v, x->date, sizeof x->date);
     if (!strcmp(k, "notes") && *v == '"' && x->notes) return jstr_nl(v, x->notes, NOTES_MAX, 1);
     if (!strcmp(k, "manifest") && *v == '{') return jobject(v, vmanifest_member, x);
-    if (!strcmp(k, "tested") && *v == '[') {   /* devices it was tested on: the first one */
+    if (!strcmp(k, "tested") && *v == '[') {   /* devices it was tested on: the first one, and each MPC OS version once */
         const char *q = ws(v + 1);
         while (q && *q == '{') {
-            str_t t = {{0}};
+            tested_t t = {{0}, {0}};
             q = jobject(q, device_member, &t);
             if (q && !x->tested[0]) snprintf(x->tested, sizeof x->tested, "%s", t.s);
+            size_t have = strlen(x->tested_os);
+            char in[60], one[30];
+            snprintf(in, sizeof in, ", %s, ", x->tested_os);
+            snprintf(one, sizeof one, ", %s, ", t.os);
+            if (q && t.os[0] && !strstr(in, one) && have + strlen(t.os) + 3 < sizeof x->tested_os)
+                snprintf(x->tested_os + have, sizeof x->tested_os - have, "%s%s", have ? ", " : "", t.os);
             q = q ? ws(q) : NULL;
             if (q && *q == ',') q = ws(q + 1);
         }
         return q && *q == ']' ? q + 1 : NULL;
     }
+    if (!strcmp(k, "flags") && *v == '{') { x->flagged = 1; return jobject(v, flag_file_member, x); }
     if (!strcmp(k, "flags") && *v == '[') {   /* closed source: ["network", "runs programs"] */
         const char *q = ws(v + 1);
         x->flagged = 1;
@@ -699,6 +757,8 @@ static const char *pkg_member(const char *k, const char *v, void *ud) {
         if (!strcmp(k, "latest")) return x->url[0] ? NULL : jstr(v, x->latest, sizeof x->latest);   /* after "versions": the pick stands */
         if (!strcmp(k, "style")) return jstr(v, x->style, sizeof x->style);
         if (!strcmp(k, "min_os")) return jstr(v, x->min_os, sizeof x->min_os);
+        if (!strcmp(k, "layout")) { x->devs = !strncmp(v, "\"devices\"", 9); return NULL; }
+        if (!strcmp(k, "folder")) return jstr(v, x->dfolder, sizeof x->dfolder);
         if (!strcmp(k, "summary")) return jstr(v, x->summary, sizeof x->summary);
     }
     if (!strcmp(k, "downloads") && *v >= '0' && *v <= '9') { x->downloads = atoi(v); return NULL; }
@@ -771,9 +831,11 @@ static const char *pkg_member(const char *k, const char *v, void *ud) {
                 snprintf(x->channel, sizeof x->channel, "%s", ver.channel);
                 snprintf(x->cpu, sizeof x->cpu, "%s", ver.cpu);
                 snprintf(x->tested, sizeof x->tested, "%s", ver.tested);
+                snprintf(x->tested_os, sizeof x->tested_os, "%s", ver.tested_os);
                 snprintf(x->date, sizeof x->date, "%s", ver.date);
                 snprintf(x->flags, sizeof x->flags, "%s", ver.flags);
                 x->flagged = ver.flagged;
+                x->helper = ver.native == 1 && !strstr(ver.flags, "runs programs");   /* a library that can start programs counts as one */
                 snprintf(x->cpu_pct, sizeof x->cpu_pct, "%s", ver.cpu_pct);
                 x->size = ver.size;
                 snprintf(x->latest, sizeof x->latest, "%s", ver.version);
@@ -894,6 +956,7 @@ static const char *top_member(const char *k, const char *v, void *ud) {
         x.notes = x.about = x.vnotes = x.vabout = NULL;
         if (!strcmp(x.id, "pm-app") && access(APP_DIR "/modeslot.so", F_OK)) {}   /* "Plugin Manager 3", this app's own add-in: never a row (removing it would break the app). The 2.x
                                                              * add-in of that id is listed while installed, so that it can be updated to this one or removed */
+        else if (x.id[0] && (!plain_word(x.id) || (x.latest[0] && !plain_word(x.latest)))) logf_("catalog: an entry with a bad id or version left out");
         else if (x.id[0] && l->n < MAXPKG) l->pkg[l->n++] = x;
         else if (x.id[0]) logf_("catalog: more than %d plugins, %s left out", MAXPKG, x.id);
         p = ws(p);
@@ -904,13 +967,16 @@ static const char *top_member(const char *k, const char *v, void *ud) {
     }
 }
 
-typedef struct { char id[48], version[24], source[8], kind[8]; } manifest_t;
+typedef struct { char id[48], version[24], source[8], kind[8], layout[12], folder[64]; int native; } manifest_t;
 static const char *manifest_member(const char *k, const char *v, void *ud) {
     manifest_t *x = ud;
     if (*v == '"' && !strcmp(k, "id")) return jstr(v, x->id, sizeof x->id);
     if (*v == '"' && !strcmp(k, "version")) return jstr(v, x->version, sizeof x->version);
     if (*v == '"' && !strcmp(k, "source")) return jstr(v, x->source, sizeof x->source);
     if (*v == '"' && !strcmp(k, "kind")) return jstr(v, x->kind, sizeof x->kind);
+    if (*v == '"' && !strcmp(k, "layout")) return jstr(v, x->layout, sizeof x->layout);
+    if (*v == '"' && !strcmp(k, "folder")) return jstr(v, x->folder, sizeof x->folder);
+    if (*v == '[' && !strcmp(k, "native")) return native_list(v, &x->native);
     return NULL;
 }
 
@@ -923,7 +989,7 @@ static const char *manifest_member(const char *k, const char *v, void *ud) {
  * missing tools are reported on screen and in WORK/device.txt, which testers attach to a report. */
 
 typedef struct { char name[64], uid[16], file[256]; } entry_t;
-typedef struct { char id[48], version[24], folder[256]; int removable; } addin_t;   /* an installed addin folder */
+typedef struct { char id[48], version[24], folder[256]; int removable, devs; } addin_t;   /* an installed addin folder (devs: a devices add-in's, in MPC's Devices folder) */
 #define MAXENT 2048   /* installed plugins counted: pluginList entries plus VST2 Plugins folders of all drives (256 was too few: a user has 384) */
 struct device {
     char model_id[48];   /* "mpc-live-iii": /proc/device-tree/model without "Akai Professional", lower case, dashes; "" when unknown (nothing is hidden) */
@@ -938,7 +1004,8 @@ struct device {
     entry_t ent[MAXENT];
     struct { char folder[300], name[64], uid[16], file[320], entry[1500]; int inst; } orphan[8];   /* folders with a plugin-meta.xml and no entry */
     int norphan;
-    addin_t addin[32];
+    addin_t addin[64];
+    char devices[200];     /* MPC's Devices folder on the drive a new devices add-in goes to ("/nvme/MPC Documents/Devices"; it may not be made yet), "" none */
     int enh;               /* Enhancements.Enabled, the master switch: 0 not in MPC.settings, 1 off, 2 on */
     int vst2;              /* MPC OS 3.10.1+: 0 no VST2 Support setting (older OS), 1 off, 2 on (Enhancements.VST2Support in MPC.settings) */
     char vst2dir[220];     /* "<drive of the target>/VST2 Plugins": where 3.10.1 looks for plugins (and where installs go while vst2 == 2) */
@@ -1863,12 +1930,12 @@ static int companions_first(mgr_t *m, const patch_t *p) {
     return 0;
 }
 
-/* An addin queued to install on a Gen2 MPC (MPC OS 3.10: its LD_PRELOAD drop-in sits in /run and is gone after a reboot) needs the Addin
+/* An addin queued to install (not a devices add-in: MPC loads that one itself) on a Gen2 MPC (MPC OS 3.10: its LD_PRELOAD drop-in sits in /run and is gone after a reboot) needs the Addin
  * Restore patch, or it silently stops loading at the next boot. Installed first, like a patch's also_installs, while MPC still runs (it
  * never restarts MPC). 0 to go on. Not being able to install it does not stop the addin: the user is told it will not survive a reboot. */
 static void addin_restore_first(mgr_t *m, const pkg_t *q, int nq) {
     int want = 0;
-    for (int i = 0; i < nq; i++) if (is_addin(&q[i]) && q[i].queued == Q_INSTALL) want = 1;
+    for (int i = 0; i < nq; i++) if (is_addin(&q[i]) && !q[i].devs && q[i].queued == Q_INSTALL) want = 1;
     if (!want || !want_asset()) return;   /* want_asset(): an aarch64 (Gen2) MPC; PM_ARCH lets the tests pretend */
     patch_t c = {0};
     int found = 0;
@@ -2449,6 +2516,7 @@ static void own_synths(char *out, size_t n) {
     for (int i = 0; i < 2; i++) { char *sl = strrchr(out, '/'); if (sl && sl != out) *sl = 0; }
 }
 
+static void probe_devices(device_t *d);
 static void probe_device(device_t *d) {
     memset(d, 0, sizeof *d);
     struct utsname u;
@@ -2728,7 +2796,7 @@ static void probe_device(device_t *d) {
             char pj[540], name[64] = "", uid[24] = "", bin[160] = "", file[256];
             if (d->vst2 != 2) {
                 snprintf(pj, sizeof pj, "%s/%s/mpc-plugin.json", vdir, ve->d_name);
-                manifest_t mf = {{0}, {0}, {0}, {0}};
+                manifest_t mf = {{0}, {0}, {0}, {0}, {0}, {0}, 0};
                 char *mj = slurp(pj, 64 << 10);
                 if (mj) { jobject(mj, manifest_member, &mf); free(mj); }
                 if (strcmp(mf.source, "closed")) continue;
@@ -2805,9 +2873,10 @@ static void probe_device(device_t *d) {
         snprintf(mp, sizeof mp, "%s/uninstall.sh", a->folder);
         a->removable = is_file(mp);
         free(mf);
-        if (a->id[0] && safe(a->id)) d->naddin++;
+        if (plain_word(a->id)) d->naddin++;
     }
     if (ad) closedir(ad);
+    probe_devices(d);
     const char *pb = !d->settings[0] ? "No MPC.settings"
                    : !d->target[0] ? "No install location"
                    : !on_path("systemctl") ? "No systemctl"
@@ -2816,6 +2885,54 @@ static void probe_device(device_t *d) {
                    : !on_path("sha256sum") ? "No sha256sum"
                    : !curl_load() ? "No libcurl" : "";
     snprintf(d->problem, sizeof d->problem, "%s", pb);
+}
+
+/* The devices add-ins in one Devices folder: a folder whose mpc-plugin.json says "layout": "devices" (its installer keeps it there). */
+static void scan_devs(device_t *d, const char *devices) {
+    DIR *dp = opendir(devices);
+    struct dirent *e;
+    while (dp && (e = readdir(dp)) && d->naddin < (int)(sizeof d->addin / sizeof d->addin[0])) {
+        addin_t *a = &d->addin[d->naddin];
+        char p[600];
+        if (!devs_folder_ok(e->d_name) || snprintf(p, sizeof p, "%s/%s/mpc-plugin.json", devices, e->d_name) >= (int)sizeof p) continue;
+        char *js = slurp(p, 64 << 10);
+        if (!js) continue;
+        manifest_t mf = {{0}, {0}, {0}, {0}, {0}, {0}, 0};
+        jobject(js, manifest_member, &mf);
+        free(js);
+        if (strcmp(mf.layout, "devices") || !plain_word(mf.id) || (mf.version[0] && !plain_word(mf.version))) continue;
+        if (strcmp(mf.folder, e->d_name)) continue;   /* a copy someone kept under another name: not the one the installer updates */
+        int dup = 0;   /* a copy on another drive: the first one is the one shown */
+        for (int k = 0; k < d->naddin; k++) dup |= d->addin[k].devs && !strcmp(d->addin[k].id, mf.id);
+        if (dup) continue;
+        snprintf(a->id, sizeof a->id, "%s", mf.id);
+        snprintf(a->version, sizeof a->version, "%s", mf.version);
+        snprintf(a->folder, sizeof a->folder, "%s/%s", devices, e->d_name);
+        snprintf(p, sizeof p, "%s/uninstall.sh", a->folder);
+        a->removable = is_file(p);
+        a->devs = 1;
+        d->naddin++;
+    }
+    if (dp) closedir(dp);
+}
+/* MPC's Devices folder: on the first drive with a documents folder, in the order the Lua-only scripts use (internal_root), so that one
+ * shelf has one place; the package's installer, told with -t, looks at /data/UserData before /storage when run alone. A drive with both documents folders
+ * (a card used in a Force and an MPC) is told apart by the model. PM_DEVICES names the folder, for tests. */
+static void probe_devices(device_t *d) {
+    static const char *const roots[] = {"/nvme", "/sdcard", "/storage", "/data/UserData"};
+    static const char *const docs[] = {"MPC Documents", "Force Documents"};
+    const char *ov = getenv("PM_DEVICES");
+    if (ov && *ov) { snprintf(d->devices, sizeof d->devices, "%s", ov); scan_devs(d, ov); return; }
+    for (int i = 0; i < 4; i++) {
+        char p[2][100];
+        int has[2];
+        for (int k = 0; k < 2; k++) { snprintf(p[k], sizeof p[k], "%s/%s", roots[i], docs[k]); has[k] = is_dir(p[k]); }
+        int force = has[1] && (!has[0] || strstr(d->model_id, "force"));
+        if (!d->devices[0] && (has[0] || has[1]) && access(p[force], W_OK) == 0) snprintf(d->devices, sizeof d->devices, "%s/Devices", p[force]);
+        char dv[120];   /* the other folder on such a drive belongs to the other device: what is in it does not run here */
+        snprintf(dv, sizeof dv, "%s/Devices", p[force]);
+        if (has[0] || has[1]) scan_devs(d, dv);
+    }
 }
 
 /* The device's glibc ("2.39"), asked of the running system; tests: PM_GLIBC. MPC OS 2.x ships 2.32, 3.x 2.39 (docs/NOTES.md), so
@@ -2865,9 +2982,9 @@ static void write_report(const device_t *d) {
     if (d->vst2) fprintf(f, "enhancements: %s\n", d->enh == 2 ? "on" : d->enh == 1 ? "off" : "none");
     if (d->vst2) fprintf(f, "vst2 to move: %d\n", d->nmove);
     for (int i = 0; i < d->nvdrv; i++) fprintf(f, "vst2 drive: %s  (%s)\n", d->vdrv[i], d->vname[i]);
-    fprintf(f, "addins: %s\n", d->addins[0] ? d->addins : "(" ADDINS_DIR " not usable)");
+    fprintf(f, "addins: %s\ndevices folder: %s\n", d->addins[0] ? d->addins : "(" ADDINS_DIR " not usable)", d->devices[0] ? d->devices : "(none)");
     for (int i = 0; i < d->naddin; i++)
-        fprintf(f, "addin: %s %s %s%s\n", d->addin[i].id, d->addin[i].version, d->addin[i].folder, d->addin[i].removable ? "" : "  (no uninstall.sh)");
+        fprintf(f, "%saddin: %s %s %s%s\n", d->addin[i].devs ? "devices " : "", d->addin[i].id, d->addin[i].version, d->addin[i].folder, d->addin[i].removable ? "" : "  (no uninstall.sh)");
     fprintf(f, "tools: systemctl=%d systemd-run=%d cgroup2=%d unzip=%d sha256sum=%d libcurl=%d ca-bundle=%d\n",
             on_path("systemctl"), d->systemd_run, d->cgroup2, on_path("unzip"), on_path("sha256sum"), curl_load(),
             is_file("/etc/ssl/certs/ca-certificates.crt"));
@@ -2979,7 +3096,7 @@ static int add_local(const device_t *d, pkg_t *pkg, int n) {
             snprintf(cmd, sizeof cmd, "unzip -p '%s' '*/mpc-plugin.json' > '" WORK "/local.json' 2>/dev/null; "
                                       "sha256sum '%s' | cut -c1-64 > '" WORK "/local.sha'", path, path);
             if (sh(cmd)) continue;
-            manifest_t mf = {{0}, {0}, {0}, {0}};
+            manifest_t mf = {{0}, {0}, {0}, {0}, {0}, {0}, 0};
             char *js = slurp(WORK "/local.json", 64 << 10), *sha = slurp(WORK "/local.sha", 80);
             if (js) { jobject(js, manifest_member, &mf); free(js); }
             if (!sha || strlen(sha) < 64) { free(sha); continue; }
@@ -2992,12 +3109,15 @@ static int add_local(const device_t *d, pkg_t *pkg, int n) {
             snprintf(p->id, sizeof p->id, "local-%s", mf.id[0] ? mf.id : stem);
             int dup = 0;
             for (int i = 0; i < n; i++) dup |= !strcmp(pkg[i].id, p->id);
-            if (dup || !safe(p->id)) { free(sha); continue; }
+            if (dup || !plain_word(p->id) || (mf.version[0] && !plain_word(mf.version))) { free(sha); continue; }
             snprintf(p->name, sizeof p->name, "%.*s", (int)(l - 4 > 44 ? 44 : l - 4), e->d_name);
             snprintf(p->author, sizeof p->author, "local zip");
             p->closed = !strcmp(mf.source, "closed");
-            /* an addin zip installs into /data/mpc-addins, like its catalog card; anything else is a plugin */
+            /* an addin zip installs where its catalog card would; anything else is a plugin */
             snprintf(p->kind, sizeof p->kind, "%s", !strcmp(mf.kind, "addin") && mf.id[0] ? "addin" : "instrument");
+            p->devs = is_addin(p) && !strcmp(mf.layout, "devices");   /* a controller script with a helper: into MPC's Devices folder */
+            p->helper = p->devs && mf.native == 1;
+            snprintf(p->dfolder, sizeof p->dfolder, "%s", mf.folder);
             snprintf(p->dist, sizeof p->dist, "release");
             snprintf(p->latest, sizeof p->latest, "%s", mf.version[0] ? mf.version : "local");
             {   /* percent-encode: libcurl rejects a raw space, and a drive's name (/media/MPC SD Card) is not the user's to choose */
@@ -3027,7 +3147,7 @@ static int add_local(const device_t *d, pkg_t *pkg, int n) {
 /* Match each catalog plugin to a plugin-list entry: by the mpc-plugin.json id in its folder, else a component uid,
  * else the name. The Synths folder is the entry's file= minus "<vendor> - VST - <name>/<so>"; an entry whose .so is
  * not in such a folder is an old-layout install (synths left empty, shown as "old"). An addin is matched by id to
- * the folders under ADDINS_DIR; one without uninstall.sh is shown as "old" too (it can be updated, not removed). */
+ * the folders under ADDINS_DIR (a devices add-in: in Devices); one without uninstall.sh is shown as "old" too (it can be updated, not removed). */
 /* plugin-history.json (schema 1): what was installed or removed, and when, kept beside the state file so it outlives a lost state file.
  * One entry per line, written atomically (temp file, fsync, rename); a file that is not ours is left alone. */
 typedef struct { char id[48], ver[24]; int inst; long t; } hist_t;
@@ -3086,7 +3206,12 @@ static void hist_record(const device_t *d, const char *id, const char *act, cons
     free(h);
 }
 
+static void mpc_os(char *out, size_t n);
+static int ver_older(const char *a, const char *b);
 static void scan_installed(const device_t *d, pkg_t *pkg, int n) {
+    char os[32];
+    mpc_os(os, sizeof os);
+    for (int i = 0; i < n; i++) pkg[i].os_old = pkg[i].devs && os[0] && pkg[i].min_os[0] && ver_older(os, pkg[i].min_os);
     for (int i = 0; i < n; i++) pkg[i].installed[0] = pkg[i].synths[0] = pkg[i].folder[0] = 0, pkg[i].legacy = 0, pkg[i].ufiles = 0;
     for (int k = 0; k < d->nent; k++) {
         const entry_t *en = &d->ent[k];
@@ -3111,7 +3236,7 @@ static void scan_installed(const device_t *d, pkg_t *pkg, int n) {
             const char *pb = strrchr(folder, '/');
             if (!strstr(pb ? pb : folder, " - VST - ")) *sl = '/';   /* not an SDK layout after all: as it was */
         }
-        manifest_t mf = {{0}, {0}, {0}, {0}};
+        manifest_t mf = {{0}, {0}, {0}, {0}, {0}, {0}, 0};
         snprintf(mpath, sizeof mpath, "%s/mpc-plugin.json", folder);
         char *js = slurp(mpath, 64 << 10);
         int uf = 0;
@@ -3156,7 +3281,7 @@ static void scan_installed(const device_t *d, pkg_t *pkg, int n) {
         pkg_t *p = &pkg[i];
         if (!is_addin(p)) continue;
         for (int k = 0; k < d->naddin; k++)
-            if (!strcmp(d->addin[k].id, addin_id(p)) && !p->installed[0]) {
+            if (d->addin[k].devs == p->devs && !strcmp(d->addin[k].id, addin_id(p)) && !p->installed[0]) {
                 snprintf(p->installed, sizeof p->installed, "%s", d->addin[k].version[0] ? d->addin[k].version : "?");
                 snprintf(p->synths, sizeof p->synths, "%s", d->addin[k].folder);
                 p->legacy = !d->addin[k].removable;
@@ -3217,6 +3342,7 @@ static int prune_backups(const device_t *d) {
     return gone;
 }
 
+#define NO_DEVICES "needs an MPC Documents or Force Documents folder on the MPC's own drive"
 #define NO_SAFE_COPY "no safe copy could be kept"   /* in a result line: this item was not put back as it was */
 
 /* The result of the last apply (apply.sh's per-item lines "id|ok|" or "id|fail|reason"), shown once after MPC is back. */
@@ -3228,7 +3354,7 @@ static void show_result(mgr_t *m, pkg_t *pkg, int n) {
     if (rename(WORK "/result", mine)) return;
     char *s = slurp(mine, 8192);
     if (!s) { unlink(mine); return; }
-    int ok = 0, bad = 0, lost = 0, cut = 0;
+    int ok = 0, bad = 0, lost = 0, cut = 0, devs = 0;
     char first[300] = ""; int room = 0;
     char *sv = NULL;
     for (char *l = strtok_r(s, "\n", &sv); l; l = strtok_r(NULL, "\n", &sv)) {
@@ -3239,7 +3365,9 @@ static void show_result(mgr_t *m, pkg_t *pkg, int n) {
             ok++;
             for (int i = 0; i < n; i++) if (!strcmp(pkg[i].id, l)) pkg[i].queued = 0;   /* done: no longer queued (a restart cleared it in the plugin; the always-on server never restarts) */
             char act[12] = "", ver[24] = "";
-            if (sscanf(b + 1, "%11s %23s", act, ver) >= 1 && strncmp(l, "loc-", 4) && strncmp(l, "enh-", 4)) hist_record(m->dev, l, act, ver);
+            int got = sscanf(b + 1, "%11s %23s", act, ver);
+            for (int i = 0; i < n; i++) devs |= pkg[i].devs && !strcmp(pkg[i].id, l) && !strcmp(act, "install");
+            if (got >= 1 && strncmp(l, "loc-", 4) && strncmp(l, "enh-", 4)) hist_record(m->dev, l, act, ver);
         }
         else {
             if (strstr(b + 1, NO_SAFE_COPY)) lost = 1;
@@ -3261,9 +3389,14 @@ static void show_result(mgr_t *m, pkg_t *pkg, int n) {
     rename(mine, WORK "/result.seen");
     if (!ok && !bad) return;
     if (ok) prune_backups(m->dev);
+    char fs[32];
+    int rw, ex = 1;
     if (cut) say_locked(m, ERR, "The last update did not finish. %s", first);
     else if (bad && room && bad == 1 && !lost) say_locked(m, ERR, "%s", first);
     else if (bad) say_locked(m, ERR, "Last apply: %d done, %d failed%s. %s", ok, bad, lost ? "" : " and put back as they were", first);
+    else if (devs && m->dev->devices[0] && mount_of(m->dev->devices, fs, sizeof fs, &rw, &ex) && !ex)   /* its installer only warns, in apply.log */
+        say_locked(m, WARN, "Last apply: %d done. MPC may not run programs from that drive (noexec).", ok);
+    else if (devs) say_locked(m, OK, "Last apply: %d done. Check that UNVERIFIED CONTROLLER SCRIPTS is on in MPC.", ok);
     else say_locked(m, OK, "Last apply: %d done.", ok);
 }
 
@@ -3284,13 +3417,14 @@ static void recover_cut_off(mgr_t *m) {
     probe_device(m->dev);
 }
 
-/* The free closed-source plugins: catalog-closed.json beside the catalog that was read, a file of its own so that nothing else that reads
- * catalog.json sees them. Missing or unreadable: the open plugins alone. An id the open catalog has is left out. */
-static void load_closed(mgr_t *m, const char *catalog_url, list_t *l) {
+/* A feed of its own beside the catalog that was read, so that nothing else that reads catalog.json sees what is in it: the free closed-source plugins
+ * (catalog-closed.json) and the devices add-ins (catalog-devices.json, devs = 1). Missing or unreadable: what was read before it. An id already
+ * listed is left out, and so is an entry of the other kind. */
+static void load_feed(mgr_t *m, const char *catalog_url, const char *file, int devs, list_t *l) {
     char url[600];
     const char *slash = strrchr(catalog_url, '/');
     if (!slash) return;
-    snprintf(url, sizeof url, "%.*s/catalog-closed.json", (int)(slash - catalog_url), catalog_url);
+    snprintf(url, sizeof url, "%.*s/%s", (int)(slash - catalog_url), catalog_url, file);
     sink_t s = {0};
     int open = l->n;
     int ok = fetch(m, url, &s) == 0 && jobject(s.buf, top_member, l);
@@ -3298,16 +3432,17 @@ static void load_closed(mgr_t *m, const char *catalog_url, list_t *l) {
     if (!ok) {
         memset(l->pkg + open, 0, (l->n - open) * sizeof *l->pkg);
         l->n = open;
-        logf_("catalog: %s not read: no closed-source plugins listed", url);
+        logf_("catalog: %s not read: no %s listed", url, devs ? "controller scripts with a helper" : "closed-source plugins");
         return;
     }
     int n = open;
     for (int i = open; i < l->n; i++) {
         int dup = 0;
         for (int k = 0; k < open && !dup; k++) dup = !strcmp(l->pkg[k].id, l->pkg[i].id);
-        if (dup) continue;
+        const pkg_t *p = &l->pkg[i];
+        if (dup || p->devs != devs || (devs && (!is_addin(p) || !devs_folder_ok(p->dfolder)))) continue;
         l->pkg[n] = l->pkg[i];
-        l->pkg[n++].closed = 1;
+        l->pkg[n++].closed = !devs;
     }
     memset(l->pkg + n, 0, (l->n - n) * sizeof *l->pkg);
     l->n = n;
@@ -3352,7 +3487,10 @@ static void do_refresh(mgr_t *m) {
         memset(tmp, 0, MAXPKG * sizeof *tmp);
     }
     free(s.buf);
-    if (parsed) load_closed(m, from, &l);
+    if (parsed) {
+        load_feed(m, from, "catalog-closed.json", 0, &l);
+        load_feed(m, from, "catalog-devices.json", 1, &l);
+    }
     probe_device(m->dev);
     recover_cut_off(m);
     l.n = add_local(m->dev, tmp, l.n);
@@ -3394,7 +3532,11 @@ static void do_refresh(mgr_t *m) {
     if (m->sel >= 0 && m->sel < m->npkg) snprintf(sel, sizeof sel, "%s", m->pkg[m->sel].id);
     for (int i = 0; i < l.n; i++)   /* keep what was queued and selected */
         for (int j = 0; j < m->npkg; j++)
-            if (!strcmp(tmp[i].id, m->pkg[j].id)) tmp[i].queued = m->pkg[j].queued;
+            if (!strcmp(tmp[i].id, m->pkg[j].id)) {
+                tmp[i].queued = m->pkg[j].queued;
+                /* its update was queued without the question, and its folder or drive has gone since: it would be a new install now */
+                if (tmp[i].queued == Q_INSTALL && asks_first(&tmp[i]) && installed(&m->pkg[j]) && !installed(&tmp[i])) tmp[i].queued = m->ready = 0;
+            }
     memcpy(m->pkg, tmp, sizeof(pkg_t) * l.n);
     m->npkg = l.n;
     m->sel = m->menu = -1;
@@ -3542,7 +3684,7 @@ static void prepare(mgr_t *m, pkg_t *q) {
     for (int i = 0; i < m->npkg; i++) if (m->pkg[i].queued) q[nq++] = m->pkg[i];
     m->failed = 0;
     for (int i = 0; i < m->npkg; i++)
-        if (gone && !m->pkg[i].queued && safe(m->pkg[i].id) && strlen(m->pkg[i].id) < sizeof gone[0]) snprintf(gone[ngone++], sizeof gone[0], "%s", m->pkg[i].id);
+        if (gone && !m->pkg[i].queued && plain_word(m->pkg[i].id) && strlen(m->pkg[i].id) < sizeof gone[0]) snprintf(gone[ngone++], sizeof gone[0], "%s", m->pkg[i].id);
     m->downloading = 1;
     m->progress = 0;
     pthread_mutex_unlock(&m->mu);
@@ -3643,6 +3785,16 @@ static void prepare(mgr_t *m, pkg_t *q) {
             }
         }
         if (err) break;
+        if (p->queued == Q_INSTALL) {   /* a devices add-in's zip under its own entry, and only there: each kind has its own installer and place */
+            char lay[16], fo[80], id[64];
+            manifest_str(p->dir, "layout", lay, sizeof lay);
+            manifest_str(p->dir, "folder", fo, sizeof fo);
+            manifest_str(p->dir, "id", id, sizeof id);
+            if ((strcmp(lay, "devices") == 0) != p->devs || (p->devs && (strcmp(fo, p->dfolder) || !devs_folder_ok(fo) || strcmp(id, addin_id(p))))) {
+                err = "is not the package its entry describes";
+                break;
+            }
+        }
         if (!is_addin(p) && p->queued == Q_INSTALL && needs_links(p->dir)) {
             const char *t = p->synths[0] && good_target(p->synths) ? p->synths : dest(m);
             if (t[0] && !can_link(t)) {
@@ -3723,8 +3875,9 @@ static void prepare(mgr_t *m, pkg_t *q) {
                    "    else echo \"$id|fail|could not put back the safety copy at $old\" >> \"$RES\"; return 1; fi\n"
                    "  elif [ -e \"$old\" ]; then echo \"$id|fail|an earlier update was cut off and left an incomplete safety copy at $old\" >> \"$RES\"; return 1\n"
                    "  else rm -f \"$old.done\"; fi\n}\n"
-                   "item_run() {\n  id=$1; dir=$2; act=$3; ver=$4; shift 4; snap=''; side=''; nocopy=''; keep=0\n"
+                   "item_run() {\n  id=$1; dir=$2; act=$3; ver=$4; shift 4; snap=''; side=''; nocopy=''; keep=0; had=0\n"
                    "  if [ -n \"$dir\" ]; then heal \"$(dirname \"$dir\")\" \"$id\" \"$dir\" || return 1; fi\n"
+                   "  if [ -e \"$dir\" ] || [ -L \"$dir\" ]; then had=1; fi   # a file or a link counts: a rollback never deletes what was there\n"
                    /* A small folder is copied to RAM (WORK); a big one to a hidden sibling on its own drive, after a free-space check.
                     * "Small" is by what the files hold (ls), not by what the drive says they take (du): on an exFAT card with big clusters
                     * the Manager's 70 MB read as 932 MB, and copying that on the card took minutes with a dark screen (#46). The room needed
@@ -3738,9 +3891,9 @@ static void prepare(mgr_t *m, pkg_t *q) {
                    "    if [ \"$act\" = remove ] && { [ \"$sz\" -gt \"$cap\" ] || [ \"${wfree:-0}\" -lt $((sz + 65536)) ]; }; then\n"
                    "      nocopy=1; echo \"-- $id: removed without a safe copy (too big to copy, or no room for one)\"\n"
                    /* A big folder is not copied when its installer stages the new version beside it and swaps it in at the end (every
-                    * install.sh since 2026-09-29: the old folder stays in place until then). Its rollback keeps what is in place and puts
+                    * install.sh since 2026-09-29, and a devices add-in's: the old folder stays in place until then). Its rollback keeps what is in place and puts
                     * MPC.settings back. The drive needs room for the installer's staged copy (by du: what it takes there). */
-                   "    elif [ \"$sz\" -gt \"$cap\" ] && [ \"$act\" = install ] && grep -q 'STAGE=' \"$2\" 2>/dev/null; then keep=1\n"
+                   "    elif [ \"$sz\" -gt \"$cap\" ] && [ \"$act\" = install ] && grep -q -e 'STAGE=' -e 'find_devices' \"$2\" 2>/dev/null; then keep=1\n"
                    "      copy=$(du -sk \"$dir\" 2>/dev/null | cut -f1); free=$(df -Pk \"$(dirname \"$dir\")\" 2>/dev/null | awk 'NR==2 {print $4}')\n"
                    "      if [ \"${free:-0}\" -lt $((${copy:-$sz} + 65536)) ]; then echo \"$id|fail|not enough free space for the update\" >> \"$RES\"; return 1; fi\n"
                    "      echo \"-- $id: no copy kept ($((sz / 1024)) MB): its installer keeps the old folder until the new one is in place\"\n"
@@ -3798,7 +3951,7 @@ static void prepare(mgr_t *m, pkg_t *q) {
                    "    p=$(dirname \"$dir\"); b=$(basename \"$dir\")\n"
                    "    [ ! -d \"$dir\" ] && [ -d \"$p/.$b.old\" ] && mv \"$p/.$b.old\" \"$dir\"\n"
                    "    rm -rf \"$p/.$b.new\"; [ -d \"$dir\" ] && rm -rf \"$p/.$b.old\"\n"
-                   "  elif [ -n \"$dir\" ] && [ -z \"$snap\" ]; then rm -rf \"$dir\"   # a new install: nothing was there before\n"
+                   "  elif [ -n \"$dir\" ] && [ -z \"$snap\" ] && [ $had = 0 ]; then rm -rf \"$dir\"   # a new install: nothing was there before\n"
                    "  fi\n"
                    "  [ -f \"$SNAP/$id.settings\" ] && cp -p \"$SNAP/$id.settings\" \"$SETTINGS\"\n"
                    "  kept=''; [ $keep = 1 ] && kept=' (its files in place were kept; MPC.settings was put back)'\n"
@@ -3852,7 +4005,8 @@ static void prepare(mgr_t *m, pkg_t *q) {
             /* a remove goes where it is; an update stays where it is if that folder can hold a plugin, else it (and a new
              * install) goes to the first good SynthContentLocations entry. The installer moves the entry by uid.
              * An addin's folder is ADDINS_DIR/<id>: its installer is told that folder, and its removal runs the
-             * uninstall.sh kept there (-n: MPC is already stopped; no STATE record, the folder's manifest has it). */
+             * uninstall.sh kept there (-n: MPC is already stopped; no STATE record, the folder's manifest has it). A devices add-in is the
+             * same with its folder in MPC's Devices folder, except that its installer is told that Devices folder. */
             if (p->queued == Q_REGISTER) {
                 const char *key = !strcmp(m->dev->arch, "aarch64") ? "pluginList-arm-64bit" : "pluginList-arm";
                 char ef[300];
@@ -3869,6 +4023,7 @@ static void prepare(mgr_t *m, pkg_t *q) {
             }
             char target[280];
             if (is_addin(p) && p->queued == Q_REMOVE) snprintf(target, sizeof target, "%s", p->synths);
+            else if (p->devs) snprintf(target, sizeof target, "%s", p->installed[0] && p->synths[0] ? p->synths : "");
             else if (is_addin(p)) snprintf(target, sizeof target, "%s/%s", m->dev->addins, addin_id(p));
             else snprintf(target, sizeof target, "%s", p->queued == Q_REMOVE ? p->synths
                           : m->dev->vst2 == 2 || (p->closed && p->installed[0]) ? vst2_target(m, p)   /* 3.10.1: VST2 Plugins; an update on the drive it is already on (install.sh keeps user files) */
@@ -3909,7 +4064,12 @@ static void prepare(mgr_t *m, pkg_t *q) {
             }
             const char *synths = target;
             char fo[200] = "", dirp[560] = "";   /* the folder the installer writes (the package's "folder"), snapshotted for a rollback */
-            if (is_addin(p)) snprintf(dirp, sizeof dirp, "%s", target);
+            if (p->devs && p->queued == Q_INSTALL) {   /* an update stays in the Devices folder it is in */
+                char *sl = strrchr(target, '/');
+                if (sl) *sl = 0; else snprintf(target, sizeof target, "%s", m->dev->devices);
+                if (!target[0]) { err = NO_DEVICES; break; }
+                snprintf(dirp, sizeof dirp, "%s/%s", target, p->dfolder);
+            } else if (is_addin(p)) snprintf(dirp, sizeof dirp, "%s", target);
             else if (manifest_str(p->dir, "folder", fo, sizeof fo), (fo[0] || (manifest_str(p->dir, "skin", fo, sizeof fo), fo[0])) && !strchr(fo, '\n'))
                 snprintf(dirp, sizeof dirp, "%s/%s", target, strrchr(fo, '/') ? strrchr(fo, '/') + 1 : fo);   /* quoted below (shq): L'Cronx - VST - ... */
             char dq[1200];
@@ -3924,9 +4084,14 @@ static void prepare(mgr_t *m, pkg_t *q) {
                     fprintf(f, "[ -e '%s' ] || { mv '%s' '%s' && echo 'renamed %s to %s'; }\n", dq, oq, dq, oq, dq);
                 }
             }
-            if (is_addin(p) && !m->dev->addins[0]) { err = "cannot be installed: this MPC has no writable " ADDINS_DIR " for addins"; break; }
+            if (is_addin(p) && !p->devs && !m->dev->addins[0]) { err = "cannot be installed: this MPC has no writable " ADDINS_DIR " for addins"; break; }
             if (!synths[0] || !safe(synths)) { err = "has no install location"; break; }
-            if (is_addin(p) && p->queued == Q_INSTALL)
+            if (p->devs && p->queued == Q_INSTALL)
+                fprintf(f, "echo '-- install %s %s'\nitem '%s' '%s' install '%s' sh '%s/install.sh' -y -n -t '%s' && rm -rf '%s' '" WORK "/%s.zip'\n",
+                        p->id, p->latest, p->id, dq, p->latest, p->dir, synths, pkroot(p, pr, sizeof pr), p->id);
+            else if (p->devs)
+                fprintf(f, "echo '-- remove %s'\nitem '%s' '%s' remove '' sh '%s/uninstall.sh' -y -n\n", p->id, p->id, dq, synths);
+            else if (is_addin(p) && p->queued == Q_INSTALL)
                 /* An addin release can carry an older copy of the shared installer library than the Plugin Manager app's: from before it
                  * could edit a later-sorting LD_PRELOAD drop-in (hwremap.conf on a Force), where it then fails and rolls back (Commander 1.3.2,
                  * Skipback 0.6.4, device 2026-12-21). The library is the same file in every release, so the newer one replaces it first. */
@@ -4514,7 +4679,7 @@ static int ver_older(const char *a, const char *b) {
     return strcmp(a, b) && (!*b ? *a != 0 : *a && strcmp(a, b) < 0);
 }
 static int has_update(const pkg_t *p) {   /* a known older version, or an old-layout install; one newer than the catalog's is not an update */
-    return p->url[0] && installed(p) && (p->legacy || (strcmp(p->installed, "?") && ver_older(p->installed, p->latest)));
+    return p->url[0] && installed(p) && !p->os_old && (p->legacy || (strcmp(p->installed, "?") && ver_older(p->installed, p->latest)));
 }
 
 /* the cards of the current tab and filter; build-yourself plugins (no download) are left out: not plug and play */
@@ -4566,13 +4731,14 @@ static int matches(const pkg_t *p, const char *q) {   /* the search: name, autho
 }
 
 /* not offered on this MPC: the catalog's "devices" does not list this model (an unknown model hides nothing), its author supports only MPC OS
- * 3.10.1+ ("min_os") and this MPC OS is older (no VST2 Support setting in MPC.settings), it is closed source and External Plugin Support is
+ * 3.10.1+ ("min_os") and this MPC OS is older (no VST2 Support setting in MPC.settings), it is a devices add-in for a newer MPC OS, it is closed source and External Plugin Support is
  * not on, or it is a beta and SETTINGS hides betas, or it is one of the Manager's own older forms (the 2.x plugin, the 3.10.1 add-in: this app
  * replaces them). Something installed always shows. The screen and the web page both use this. */
 static int hidden_here(const mgr_t *m, const pkg_t *p) {
     if (installed(p)) return 0;
     if (!strcmp(p->id, "pm-app") || !strcmp(p->id, "plugin-manager-g2")) return 1;
     if (!strcmp(p->min_os, "3.10.1") && m->dev->vst2 == 0) return 1;
+    if (p->os_old) return 1;
     if (p->closed && m->dev->vst2 != 2) return 1;
     if (p->devices[0] && m->dev->model_id[0]) {
         char tag[64];
@@ -4630,6 +4796,11 @@ static void spread(const mgr_t *m, int *idx, int n) {
     }
 }
 
+/* DISCOVER shows a controller script with a helper as it shows the others (tool_rows): on the Controllers shelf, installed or not. A search
+ * finds it from anywhere, and a zip in local-plugins is with the other zips too. */
+static int shelf_devs(const mgr_t *m, const pkg_t *p) {
+    return m->kindf == 6 || (!installed(p) && (m->q[0] || !strncmp(p->id, "local-", 6)));
+}
 static int visible_ex(const mgr_t *m, int *idx, int nostyle, int notag, int nodev) {   /* nostyle: ignore the STYLE choice (the menu counts what each style would show); notag, nodev: ignore the tag or the developer choice (the chips count what each would show) */
     int n = 0;
     for (int i = 0; i < m->npkg; i++) {
@@ -4640,7 +4811,7 @@ static int visible_ex(const mgr_t *m, int *idx, int nostyle, int notag, int node
         if (m->srcf && p->closed != (m->srcf == 2)) continue;   /* OPEN / CLOSED */
         if (hidden_here(m, p)) continue;   /* made for other MPCs, or a beta with beta hidden */
         if (m->azf && name_initial(p) != m->azf) continue;
-        if (m->tab == 0 && installed(p)) continue;   /* DISCOVER: what isn't on this MPC yet */
+        if (m->tab == 0 && (p->devs ? !shelf_devs(m, p) : installed(p))) continue;   /* DISCOVER: what isn't on this MPC yet */
         if (!notag && m->tag[0] && !has_any_tag(p, m->tag)) continue;
         if (!nodev && m->devf[0] && !in_set(m->devf, p->author)) continue;
         if (m->q[0] && !matches(p, m->q)) continue;
@@ -4726,7 +4897,7 @@ static int dev_count(const mgr_t *m, const pkg_t *p) {
     for (int i = 0; p->author[0] && i < m->npkg; i++) {
         const pkg_t *q = &m->pkg[i];
         if (!q->url[0] || strcmp(q->author, p->author) || hidden_here(m, q)) continue;
-        if (m->tab == 0 ? installed(q) : m->tab == 1 ? !installed(q) || local_twin(m, q) : !has_update(q)) continue;
+        if (m->tab == 0 ? installed(q) || q->devs : m->tab == 1 ? !installed(q) || local_twin(m, q) : !has_update(q)) continue;
         n++;
     }
     return n;
@@ -4780,6 +4951,10 @@ static int pkg_state(const mgr_t *m, int i) {   /* card_state() without the card
 
 static int card_state(const mgr_t *m, int i) { return m->menu == i ? S_MENU : pkg_state(m, i); }
 
+static int by_id(const mgr_t *m, const char *id) {   /* its pkg index, -1 not listed */
+    for (int i = 0; i < m->npkg; i++) if (!strcmp(m->pkg[i].id, id)) return i;
+    return -1;
+}
 static int detail_of(const mgr_t *m) {   /* the detail view's pkg index, -1 when the list shows */
     for (int i = 0; m->detail[0] && i < m->npkg; i++)
         if (!strcmp(m->pkg[i].id, m->detail)) return i;
@@ -4794,6 +4969,11 @@ static int count_updates(const mgr_t *m) {
 
 static int installs_queued(const mgr_t *m) {   /* a plugin or addin will be written to a drive */
     for (int i = 0; i < m->npkg; i++) if (m->pkg[i].queued == Q_INSTALL) return 1;
+    return 0;
+}
+
+static int picks_drive(const mgr_t *m) {   /* one of those goes to the drive picked for plugins (a devices add-in has its own place) */
+    for (int i = 0; i < m->npkg; i++) if (m->pkg[i].queued == Q_INSTALL && !m->pkg[i].devs) return 1;
     return 0;
 }
 
@@ -4975,13 +5155,14 @@ static void card_field_any(const mgr_t *m, int i, const char *f, char *b, int n)
     else if (!strcmp(f, "inst")) snprintf(b, n, "%d", installed(p) && !p->orphan);
     else if (!strcmp(f, "init")) initials(p->name, b);
     else if (!strcmp(f, "shot")) snprintf(b, n, "%d", shot(p->id));
-    else if (!strcmp(f, "kindtxt")) snprintf(b, n, "%s", is_addin(p) ? "ADDIN" : !strcmp(p->kind, "effect") ? "FX" : "INST");
+    else if (!strcmp(f, "kindtxt")) snprintf(b, n, "%s", p->devs ? "SCRIPT" : is_addin(p) ? "ADDIN" : !strcmp(p->kind, "effect") ? "FX" : "INST");
     else if (!strcmp(f, "src")) snprintf(b, n, "%d", p->closed);
     else if (!strcmp(f, "meta")) {
         char st[32], tg[96];
         spaced(p->style, st, sizeof st);
         spaced(p->tags, tg, sizeof tg);
-        snprintf(b, n, "%sby %s%s%s%s%s", p->closed ? "Closed source  \xc2\xb7  " : "", p->author, st[0] ? "  \xc2\xb7  " : "", st, tg[0] ? "  \xc2\xb7  " : "", tg);
+        if (p->devs) snprintf(b, n, "%s%c%s  \xc2\xb7  by %s", !m->kindf ? "Controller  \xc2\xb7  " : "", toupper(helper_txt(p)[0]), helper_txt(p) + 1, p->author);
+        else snprintf(b, n, "%sby %s%s%s%s%s", p->closed ? "Closed source  \xc2\xb7  " : "", p->author, st[0] ? "  \xc2\xb7  " : "", st, tg[0] ? "  \xc2\xb7  " : "", tg);
     }
     else if (!strcmp(f, "chan")) snprintf(b, n, "%d", !strcmp(p->channel, "beta") ? 2 : 1);   /* 0: no card */
     else if (!strcmp(f, "cpu")) snprintf(b, n, "%d", !strcmp(p->cpu, "WARN") || !strcmp(p->cpu, "FAIL"));
@@ -5010,7 +5191,7 @@ static void app_card_field(const mgr_t *m, int ref, const char *f, char *b, int 
                            !strcmp(f, "old") || !strcmp(f, "tested") || !strcmp(f, "shot") || !strcmp(f, "src") ? "0" : " ");
     else if (!strcmp(f, "vis")) snprintf(b, n, "1");
     else if (!strcmp(f, "init")) { pkg_t t; memset(&t, 0, sizeof t); snprintf(t.name, sizeof t.name, "%s", p->title); initials(t.name, b); }
-    else if (!strcmp(f, "meta")) snprintf(b, n, "%sby %s%s%s", !m->kindf ? (ref >> 8 ? "Controller  \xc2\xb7  " : "Launcher app  \xc2\xb7  ") : "", p->author[0] ? p->author : "unknown", p->version[0] ? "  \xc2\xb7  v" : "", p->version);
+    else if (!strcmp(f, "meta")) snprintf(b, n, "%s%sby %s%s%s", !m->kindf ? (ref >> 8 ? "Controller  \xc2\xb7  " : "Launcher app  \xc2\xb7  ") : "", ref >> 8 ? "Lua only  \xc2\xb7  " : "", p->author[0] ? p->author : "unknown", p->version[0] ? "  \xc2\xb7  v" : "", p->version);
     else if (!strcmp(f, "info")) snprintf(b, n, "%s", p->summary[0] ? p->summary : " ");
     else if (!strcmp(f, "ver")) snprintf(b, n, "%s%s", p->version[0] ? "v" : " ", p->version);
     else if (!strcmp(f, "state")) snprintf(b, n, "%d", tool_state(m, ref));
@@ -5281,42 +5462,83 @@ static void requeue(mgr_t *m, pkg_t *p, int q) {   /* any change to the queue dr
 /* A new addin goes into ADDINS_DIR on the unit's own drive (/data), which on a One G2 or Key G2 can be full: its user-storage image takes
  * nearly all of it (#99: 24 MB free, the app is 36 MB). The addin's installer refuses then, but only after the queue and APPLY, with a message
  * the one-line status cuts off. Asked at the tap instead. Returns 1 when it fits (or the size or the drive is unknown); else 0 and the MB
- * it needs and the drive has. Tests set PM_ADDINS_FREE_MB. */
-static int addin_room(const pkg_t *p, long long *need_mb, long long *free_mb) {
+ * it needs and the drive has. A devices add-in goes to the drive of MPC's Devices folder. *where: that drive. Tests set PM_ADDINS_FREE_MB. */
+static int addin_room(const mgr_t *m, const pkg_t *p, char *where, size_t n, long long *need_mb, long long *free_mb) {
     struct statvfs sv;
+    snprintf(where, n, "%s", p->devs ? m->dev->devices : "/data");
+    for (int i = 0; p->devs && i < 2; i++) { char *sl = strrchr(where, '/'); if (sl && sl != where) *sl = 0; }   /* "/nvme/MPC Documents/Devices": /nvme */
     *need_mb = (p->size + (1 << 20) - 1) / (1 << 20) + 1;   /* the zip's size, rounded up, and the installer's own 1 MB */
     if (p->size <= 0) return 1;
 #ifdef FS_ANY
     if (getenv("PM_ADDINS_FREE_MB")) { *free_mb = atoll(getenv("PM_ADDINS_FREE_MB")); return *free_mb >= *need_mb; }
 #endif
-    if (statvfs(is_dir(ADDINS_DIR) ? ADDINS_DIR : "/data", &sv) || !sv.f_blocks) return 1;
+    if (statvfs(!p->devs && is_dir(ADDINS_DIR) ? ADDINS_DIR : where, &sv) || !sv.f_blocks) return 1;
     *free_mb = (long long)((unsigned long long)sv.f_bavail * sv.f_frsize >> 20);
     return *free_mb >= *need_mb;
 }
 
+/* A script's folder that its installer did not make (copied into Devices by hand, or an earlier Lua-only version): no mpc-plugin.json, which the installer leaves, but
+ * scripts or native files. The installer refuses that folder. What an uninstall leaves (edited copies, the user's own files) is not one. */
+static int by_hand(const device_t *d, const pkg_t *p) {
+    char dir[300], f[320];
+    snprintf(dir, sizeof dir, "%s/%s", d->devices, p->dfolder);
+    snprintf(f, sizeof f, "%s/mpc-plugin.json", dir);
+    if (is_file(f)) return 0;
+    DIR *dp = opendir(dir);
+    struct dirent *e;
+    int hit = 0;
+    while (dp && !hit && (e = readdir(dp))) { const char *x = strrchr(e->d_name, '.'); hit = x && (!strcmp(x, ".lua") || !strcmp(x, ".ini") || !strcmp(x, ".so")); }
+    if (dp) closedir(dp);
+    return hit;
+}
+/* A file of an installed script that is no longer what its installer put there: an uninstall deletes it (an update keeps a copy) */
+static int edited_file(const pkg_t *p, char *f, size_t n) {
+    char cmd[600];
+    *f = 0;
+    if (!safe(p->synths) || snprintf(cmd, sizeof cmd, "cd '%s' && sha256sum -c SHA256SUMS 2>/dev/null | sed -n 's/: FAILED$//p' | head -n 1 > " WORK "/edited", p->synths) >= (int)sizeof cmd || sh(cmd)) return 0;
+    char *s = slurp(WORK "/edited", 200);
+    if (s) snprintf(f, n, "%.*s", (int)strcspn(s, "\r\n"), s);
+    free(s);
+    return f[0] != 0;
+}
+/* A new add-in that cannot be installed now: the status line says why, and it is not queued */
+static int addin_blocked(mgr_t *m, const pkg_t *p) {
+    long long need = 0, have = 0;
+    char where[200];
+    if (p->os_old) { say_locked(m, ERR, "%s needs MPC OS %s or later", p->name, p->min_os); return 1; }
+    if (!is_addin(p) || installed(p)) return 0;
+    if (p->devs && !m->dev->devices[0]) { say_locked(m, ERR, "%s " NO_DEVICES, p->name); return 1; }
+    if (p->devs && by_hand(m->dev, p)) { say_locked(m, ERR, "Devices/%s is already there, not from this installer: move it away first", p->dfolder); return 1; }
+    if (addin_room(m, p, where, sizeof where, &need, &have)) return 0;
+    say_locked(m, WARN, "Not enough room on %s: needs %lld MB, %lld MB free", where, need, have);
+    return 1;
+}
 static void act(mgr_t *m, int i, const char *f) {   /* act, reinstall or remove on pkg i (mu held, not busy) */
-    /* A new install of a closed-source plugin asks first, every time (an update, a reinstall or a removal of an installed one does not) */
+    /* A new install of a closed-source plugin, or of an add-in whose programs run as root, asks first, every time (an update, a reinstall or a
+     * removal of an installed one does not) */
     pkg_t *p = &m->pkg[i];
     int st = pkg_state(m, i);
-    long long need = 0, have = 0;
     m->sel = i;
     if (!strcmp(f, "act")) {
         if (st == S_REGISTER) requeue(m, p, Q_REGISTER);
         else if (st == S_Q_REGISTER) requeue(m, p, 0);
-        else if (st == S_INSTALL && p->closed) { snprintf(m->cwarn, sizeof m->cwarn, "%s", p->id); m->menu_open = 0; m->menu = -1; }
-        else if (st == S_INSTALL && is_addin(p) && !installed(p) && !addin_room(p, &need, &have))
-            say_locked(m, WARN, "Not enough room on /data: needs %lld MB, %lld MB free", need, have);
+        else if (st == S_INSTALL && addin_blocked(m, p)) ;
+        else if (st == S_INSTALL && asks_first(p)) { snprintf(m->cwarn, sizeof m->cwarn, "%s", p->id); m->menu_open = 0; m->menu = -1; }
         else if (st == S_INSTALL || st == S_UPDATE) requeue(m, p, Q_INSTALL);
         else if (st == S_Q_INSTALL || st == S_Q_UPDATE || st == S_Q_REMOVE) requeue(m, p, 0);
         else if (st == S_DISABLED) say_locked(m, ERR, "Installing is turned off on this MPC (%s)", m->dev->problem);
     } else if (!installed(p) || p->orphan) {
         /* the menu (Reinstall, Remove) is only on installed plugins (not on a folder MPC does not list) */
     } else if (!strcmp(f, "more")) m->menu = m->menu == i ? -1 : i;
-    else if (!strcmp(f, "reinstall")) requeue(m, p, Q_INSTALL);
+    else if (!strcmp(f, "reinstall")) { if (!p->os_old || !addin_blocked(m, p)) requeue(m, p, Q_INSTALL); }
     else if (!strcmp(f, "remove")) {
         if (p->legacy && is_addin(p)) { m->menu = -1; say_locked(m, ERR, "%s was installed by hand: update it first, then remove it", p->name); }
         else if (p->legacy) { m->menu = -1; say_locked(m, ERR, "%s is an old-style install: update it first, then remove it", p->name); }
-        else requeue(m, p, Q_REMOVE);
+        else {
+            char f[80];
+            requeue(m, p, Q_REMOVE);
+            if (p->devs && edited_file(p, f, sizeof f)) say_locked(m, WARN, "You changed %s: removing %s deletes your changes", f, p->name);
+        }
     }
 }
 
@@ -5437,7 +5659,7 @@ static int shelf_on(const mgr_t *m) {   /* the shelf home is up: DISCOVER with n
 }
 
 static int home_ok(const mgr_t *m, const pkg_t *p) {   /* a plugin the shelves may offer */
-    return p->url[0] && !installed(p) && strncmp(p->id, "local-", 6) && !hidden_here(m, p);
+    return p->url[0] && !installed(p) && !p->devs && strncmp(p->id, "local-", 6) && !hidden_here(m, p);   /* controller scripts have their own shelf */
 }
 
 /* New this week: what joined the catalog in the 7 days up to the newest "added" day, a developer's plugins of the week as one tile
@@ -5753,7 +5975,7 @@ static void mgr_set_param(void *inst, const char *key, const char *val) {
         pthread_mutex_unlock(&m->mu);
         return;
     }
-    if (m->cwarn[0] && !m->confirm) {   /* so does the closed-source warning */
+    if (m->cwarn[0] && !m->confirm) {   /* so does the warning before an install (closed source, runs as root) */
         if (v >= 0.5 && !strcmp(key, "cwarn_go")) {
             for (int i = 0; i < m->npkg && !busy; i++)
                 if (!strcmp(m->pkg[i].id, m->cwarn)) {
@@ -6186,6 +6408,16 @@ static void nview_fill(mgr_t *m, nview_t *v) {
     v->modal = !m->loaded ? MODAL_LOADING : m->confirm && m->ready && !busy ? MODAL_CONFIRM : m->cwarn[0] ? MODAL_CWARN : busy ? MODAL_BUSY : m->kb ? MODAL_KB : m->flt ? MODAL_FILTER : MODAL_NONE;
     v->clear = m->loaded && !m->kb && !m->flt && !m->confirm && !m->cwarn[0] && !busy;
     v->plain = m->loaded && m->tab >= 0 && m->tab <= 2 && !m->detail[0] && !m->kb && !m->flt && !m->confirm && !m->cwarn[0] && !busy;
+    if (v->modal == MODAL_CWARN) {   /* which warning it is, and what it says of this add-in */
+        int c = by_id(m, m->cwarn);
+        const pkg_t *p = c >= 0 && m->pkg[c].devs ? &m->pkg[c] : NULL;
+        if (p) {
+            snprintf(v->cw_name, sizeof v->cw_name, "%s", p->name);
+            v->cw_lib = p->helper;
+            snprintf(v->cw_flags, sizeof v->cw_flags, "%s", p->flags);
+            snprintf(v->cw_os, sizeof v->cw_os, "%s", p->tested_os);
+        }
+    }
     int di = detail_of(m);
     v->det = m->loaded && m->tab >= 0 && m->tab <= 2 && di >= 0 && !m->kb && !m->flt && !m->confirm && !m->cwarn[0] && !busy;
     if (v->det) {   /* the details of pkg di: what is not a ready string is copied here, the rest is asked below with the skin page's own d_* params */
@@ -6205,6 +6437,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         d->state = card_state(m, di);
         d->installed = installed(p) && !p->orphan;
         d->closed = p->closed;
+        d->devs = p->devs;
         snprintf(d->dev, sizeof d->dev, "%s", p->author);
         d->ndev = dev_count(m, p);
         d->tested_ok = p->tested[0] != 0;
@@ -6237,8 +6470,13 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         }
         v->kind_n[0] += v->kind_n[k];
     }
+    int helpers = 0;   /* the controller scripts with a helper: packages, listed on the Controllers shelf */
+    for (int i = 0; i < m->npkg; i++) {
+        const pkg_t *q = &m->pkg[i];
+        helpers += q->devs && q->url[0] && !hidden_here(m, q) && (m->tab == 0 || (installed(q) && !local_twin(m, q) && (m->tab == 1 || has_update(q))));
+    }
     for (int ctl = 0; ctl < 2; ctl++) {
-        v->kind_n[5 + ctl] = m->tab == 0 ? tool_count(m, ctl) : tools_installed(m, ctl, m->tab == 2);
+        v->kind_n[5 + ctl] = (m->tab == 0 ? tool_count(m, ctl) : tools_installed(m, ctl, m->tab == 2)) + (ctl ? helpers : 0);
         if (m->tab != 0) v->kind_n[0] += v->kind_n[5 + ctl];
         v->installed += tools_installed(m, ctl, 0);
     }
@@ -6306,6 +6544,7 @@ static void nview_fill(mgr_t *m, nview_t *v) {
                 r->chan = !strcmp(p->channel, "beta") ? 2 : 1;
                 r->cpu = !strcmp(p->cpu, "WARN") || !strcmp(p->cpu, "FAIL");
                 r->closed = p->closed;
+                r->devs = p->devs ? 1 + p->helper : 0;
                 r->downloads = p->downloads;
                 const struct count *c = count_of(m, p->id);
                 if (c) { r->likes = c->likes; r->works = c->works; }
@@ -6468,7 +6707,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     if (kl > 3 && !strcmp(key + kl - 3, "_on") && !(!strncmp(key, "card", 4) && key[4] >= '1' && key[4] <= '0' + m->rows)) return 0;
     pthread_mutex_lock(&m->mu);
     int idx[MAXPKG], nv = visible(m, idx), pages = nv ? (nv + m->rows - 1) / m->rows : 1, ok = 1;
-    int tr[2 * APP_MAX], nt = tool_rows(m, tr), np = nv, shelf_n = m->kindf == 6 ? m->nctl : m->napp;
+    int tr[2 * APP_MAX], nt = tool_rows(m, tr), np = nv, shelf_n = m->kindf == 6 ? m->nctl + nv : m->napp;
     nv += nt;   /* the list is its plugins (the first np), then its apps and controllers */
     pages = nv ? (nv + m->rows - 1) / m->rows : 1;
     if (m->page >= pages) m->page = pages - 1;
@@ -6516,7 +6755,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     }
     else if (!strcmp(key, "src_hl")) snprintf(b, n, "%d", m->menu_open == 5 ? 1 + m->srcf : 0);
     else if (!strcmp(key, "src_txt")) snprintf(b, n, "%s", (const char *[]){"ALL", "OPEN", "CLOSED"}[m->srcf % 3]);
-    else if (!strcmp(key, "cwarn")) snprintf(b, n, "%d", m->cwarn[0] != 0);
+    else if (!strcmp(key, "cwarn")) { int c = by_id(m, m->cwarn); snprintf(b, n, "%d", !m->cwarn[0] ? 0 : c >= 0 && m->pkg[c].devs ? 2 : 1); }   /* 1 closed source, 2 runs as root */
     else if (!strcmp(key, "kind_hl")) snprintf(b, n, "%d", m->menu_open == 1 ? 1 + m->kindf : 0);   /* the open menu's current row */
     else if (!strcmp(key, "sort_hl")) snprintf(b, n, "%d", m->menu_open == 2 ? 1 + (m->sort & 3) : 0);
     else if (!strcmp(key, "kind_txt")) snprintf(b, n, "%s", (const char *[]){"ALL", "INSTRUMENTS", "EFFECTS", "ADDINS", "MIDI", "APPS", "CONTROLLERS"}[m->kindf % 7]);
@@ -6716,9 +6955,10 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     else if (!strcmp(key, "theme_can")) snprintf(b, n, "%d", m->theme_can);
     else if (!strcmp(key, "theme")) snprintf(b, n, "%d", m->theme);
     else if (!strcmp(key, "theme_txt")) snprintf(b, n, "%s%s", m->theme ? "LIGHT" : "DARK", theme_dirty(m) ? "  after restart" : "");
-    else if (!strcmp(key, "confirm_pick")) snprintf(b, n, "%d", m->confirm && m->ready && !busy && ntargets(m) > 1 && installs_queued(m));
+    else if (!strcmp(key, "confirm_pick")) snprintf(b, n, "%d", m->confirm && m->ready && !busy && ntargets(m) > 1 && picks_drive(m));
     else if (!strcmp(key, "confirm_dest")) {
         if (!installs_queued(m)) snprintf(b, n, " ");   /* only a register, a move or a theme: nothing is installed */
+        else if (!picks_drive(m)) snprintf(b, n, "Install to: %s", m->dev->devices);
         else if (ntargets(m) > 1) snprintf(b, n, "Install to: %s  (%d of %d)", dest(m), m->tsel % ntargets(m) + 1, ntargets(m));
         else snprintf(b, n, "Install to: %s", dest(m));
     }
@@ -6764,7 +7004,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
         const pkg_t *p = &m->pkg[d];
         char st[32];
         spaced(p->style, st, sizeof st);
-        snprintf(b, n, "by %s  \xc2\xb7  %s%s%s", p->author, is_addin(p) ? "Addin" : !strcmp(p->kind, "effect") ? "Effect" : "Instrument",
+        snprintf(b, n, "by %s  \xc2\xb7  %s%s%s", p->author, p->devs ? "Controller script" : is_addin(p) ? "Addin" : !strcmp(p->kind, "effect") ? "Effect" : "Instrument",
                  st[0] ? "  \xc2\xb7  " : "", st);
     }
     else if (!strcmp(key, "d_f_version")) snprintf(b, n, "%s", m->pkg[d].latest);
@@ -6789,7 +7029,8 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     } else if (!strcmp(key, "d_testk")) snprintf(b, n, "%d", m->pkg[d].tested[0] ? 1 : 2);   /* 0 hidden, 1 yes, 2 not yet */
     else if (!strcmp(key, "d_f_tested")) {
         const char *t = m->pkg[d].tested;
-        snprintf(b, n, "%s", !t[0] ? "not yet" : !strncmp(t, "Akai ", 5) ? t + 5 : t);
+        const char *os = m->pkg[d].devs && t[0] ? m->pkg[d].tested_os : "";
+        snprintf(b, n, "%s%s%s", !t[0] ? "not yet" : !strncmp(t, "Akai ", 5) ? t + 5 : t, os[0] ? "  \xc2\xb7  MPC OS " : "", os);
     } else if (!strcmp(key, "d_src")) snprintf(b, n, "%d", m->pkg[d].closed);
     else if (!strncmp(key, "d_sum", 5) && key[5] >= '1' && key[5] <= '4') {
         if (m->pkg[d].closed) snprintf(b, n, " ");
@@ -6798,10 +7039,12 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
         if (!m->pkg[d].closed) snprintf(b, n, " ");
         else wrap_line(m->pkg[d].summary, key[6] - '1', 2, 100, b, n);
     } else if (!strcmp(key, "d_closed1"))
-        snprintf(b, n, "%s", m->pkg[d].closed ? "CLOSED SOURCE  \xc2\xb7  Private code, not reviewed. Only install from developers you trust." : " ");
+        snprintf(b, n, "%s", m->pkg[d].closed ? "CLOSED SOURCE  \xc2\xb7  Private code, not reviewed. Only install from developers you trust."
+                             : m->pkg[d].devs ? (m->pkg[d].helper ? "INCLUDES A NATIVE LIBRARY  \xc2\xb7  It works while UNVERIFIED CONTROLLER SCRIPTS is on (Preferences > Enhancements)."
+                                                    : "RUNS A PROGRAM AS ROOT  \xc2\xb7  It works while UNVERIFIED CONTROLLER SCRIPTS is on (Preferences > Enhancements).") : " ");
     else if (!strcmp(key, "d_closed2")) {
         const pkg_t *p = &m->pkg[d];
-        if (!p->closed || !p->flagged) snprintf(b, n, " ");
+        if (!asks_first(p) || !p->flagged) snprintf(b, n, " ");
         else if (p->flags[0]) snprintf(b, n, "It asks the system for: %s", p->flags);
         else snprintf(b, n, "Found in it: no network use, running programs or system changes");
     }

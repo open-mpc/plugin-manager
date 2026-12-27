@@ -105,13 +105,15 @@ static void web_state(mgr_t *m, wbuf_t *w) {
         wput(w, "\",\"author\":\"");
         wesc(w, p->author, 0);
         wput(w, "\",\"kind\":\"");
-        wesc(w, p->kind, 0);
+        wesc(w, p->devs ? "controller" : p->kind, 0);
         wput(w, "\",\"installed\":\"");
         wesc(w, p->installed, 0);
         wput(w, "\",\"latest\":\"");
         wesc(w, p->latest, 0);
-        wput(w, "\",\"closed\":%d,\"flagged\":%d,\"flags\":\"", p->closed, p->flagged);
+        wput(w, "\",\"closed\":%d,\"root\":%d,\"flagged\":%d,\"flags\":\"", p->closed, p->devs ? 1 + p->helper : 0, p->flagged);   /* root: 1 it runs a program as root, 2 it includes a native library */
         wesc(w, p->flags, 0);
+        wput(w, "\",\"tested_os\":\"");
+        wesc(w, p->devs ? p->tested_os : "", 0);
         wput(w, "\",\"files\":%d,\"state\":\"%s\"}", p->ufiles, WEB_ST[pkg_state(m, i)]);
     }
     wput(w, "],\"regok\":%d,\"locations\":[", m->dev->hasloclist);
@@ -171,10 +173,13 @@ static const char *web_post(mgr_t *m, const char *path) {   /* "" done, else why
         if (i == m->npkg) err = "unknown plugin";
         else {
             int st = pkg_state(m, i);
+            const pkg_t *p = &m->pkg[i];
             char acc[8];
-            if (!strcmp(d, "install") && st == S_INSTALL && m->pkg[i].closed) {   /* the page asked first (accept=closed): no prompt on the MPC */
-                if (web_arg(path + 10, "accept", acc, sizeof acc) && !strcmp(acc, "closed")) requeue(m, &m->pkg[i], Q_INSTALL);
-                else err = "closed source: accept the warning first";
+            if (!strcmp(d, "install") && st == S_INSTALL && asks_first(p)) {   /* the page asked first (accept=closed, accept=root): no prompt on the MPC */
+                if (!web_arg(path + 10, "accept", acc, sizeof acc) || strcmp(acc, p->devs ? "root" : "closed"))
+                    err = !p->devs ? "closed source: accept the warning first" : p->helper ? "it includes a native library: accept the warning first" : "it runs a program as root: accept the warning first";
+                else if (addin_blocked(m, p)) err = "not possible now: see the status line";
+                else requeue(m, &m->pkg[i], Q_INSTALL);
             } else if (!strcmp(d, "install") && (st == S_INSTALL || st == S_UPDATE)) act(m, i, "act");
             else if (!strcmp(d, "reinstall") && st == S_INSTALLED) act(m, i, "reinstall");
             else if (!strcmp(d, "remove") && (st == S_INSTALLED || st == S_UPDATE)) act(m, i, "remove");

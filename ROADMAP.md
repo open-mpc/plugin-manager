@@ -8,6 +8,9 @@ The list for the next revision. Add fixes and changes here as they come up; `HAN
 - [ ] **Unchecked: the old Manager's add-in upgrade on a Gen1 MPC.** `pm-shim-start.sh` and `internal_root()` do not look in
   `/media/az01-internal`, where Gen1 MPCs keep internal storage. From reading the code only.
 
+### Changes
+- [x] **Controller scripts with a helper** (mpc-vst-plugins#1996, `catalog-devices.json`): host tests only; try one on a device before a release.
+
 ### Seen, no fix planned
 - Force on 3.11: screen blanks about 10 s, then back to MPC: dropped by the maintainer, 2026-12-27.
 - SynthyBoy offers an update that never clears: dropped by the maintainer, 2026-12-27.

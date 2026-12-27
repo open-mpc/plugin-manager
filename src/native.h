@@ -378,12 +378,13 @@ static void native_draw_detail(ui_t *u, native_t *n, const nview_t *v, int Hc) {
     /* right: the text */
     int rx = 572, rw = NAT_LISTR - 572;
     y = top;
-    if (d->closed) {   /* the box is as tall as its lines: measured first (draw 0), then drawn */
+    if (d->closed || d->devs) {   /* the box is as tall as its lines: measured first (draw 0), then drawn */
         int h1 = nat_para_h(u, rw - 32, FS_SMALL, 1, d->closed1, 4, 34), h2 = d->closed2[0] ? nat_para_h(u, rw - 32, FS_SMALL, 0, d->closed2, 4, 34) + 2 : 0;
         int bh = 10 + h1 + h2 + 8;
+        uint32_t col = d->closed ? C_PURPLE : C_WARN;
         ui_rrect(u, rx, y, rw, bh, 10, C_PANEL, 0);
-        ui_rrect(u, rx, y, rw, bh, 10, C_PURPLE, 2);
-        int ty = nat_para(u, rx + 16, y + 10, rw - 32, FS_SMALL, 1, C_PURPLE, d->closed1, 4, 34);
+        ui_rrect(u, rx, y, rw, bh, 10, col, 2);
+        int ty = nat_para(u, rx + 16, y + 10, rw - 32, FS_SMALL, 1, col, d->closed1, 4, 34);
         if (d->closed2[0]) nat_para(u, rx + 16, ty + 2, rw - 32, FS_SMALL, 0, C_MUTED, d->closed2, 4, 34);
         y += bh + 14;
     }
@@ -656,8 +657,8 @@ static void native_draw(ui_t *u, native_t *n, const nview_t *v, int Hc) {
             if (v->manage && r->state == 3) { lab = "REMOVE"; bg = C_ACCENT; ink = C_ACCTXT; ring = 1; actkey = rm; }   /* MANAGE: removed from the card (queued; APPLY does it) */
             int also_rm = r->state == 2 && (v->manage || r->app);   /* one with an update offers both */
             snprintf(ver, sizeof ver, "%s%s%s", r->from[0] && r->from[0] != ' ' ? r->from : "", r->from[0] && r->from[0] != ' ' ? "  \xe2\x86\x92  " : "", r->ver);
-            const char *flag = r->closed ? "CLOSED" : r->chan == 2 ? "BETA" : r->cpu ? "CPU" : NULL;
-            uint32_t flagc = r->closed ? C_PURPLE : r->chan == 2 ? C_WARN : C_RED;
+            const char *flag = r->closed ? "CLOSED" : r->devs ? (r->devs == 2 ? "NATIVE" : "ROOT") : r->chan == 2 ? "BETA" : r->cpu ? "CPU" : NULL;
+            uint32_t flagc = r->closed ? C_PURPLE : r->devs || r->chan == 2 ? C_WARN : C_RED;
             const char *meta = r->meta;   /* the CLOSED tag says it once: the line under the name need not say it again */
             if (r->closed && !strncmp(meta, "Closed source  \xc2\xb7  ", 19)) meta += 19;
             int ch = ih - 10, cw = (NAT_LISTR - 24 - 2 * 12) / 3, gx = cols == 1 ? 24 : 24 + (at % 3) * (cw + 12);
@@ -1024,6 +1025,18 @@ static void native_draw_modal(ui_t *u, native_t *n, const nview_t *v, int Hc) {
         if (v->pick) nat_button(u, n, cx + cw - 40 - 170, cy + 322, 170, 60, "CHANGE", C_MUTED, C_INK, 1, "target_next", "1", 1);
         nat_button(u, n, x, cy + ch - 104, 440, 72, "CANCEL", C_MUTED, C_INK, 1, "confirm_cancel", "1", 1);
         nat_button(u, n, cx + cw - 40 - 440, cy + ch - 104, 440, 72, "RESTART MPC", C_ACCENT, 0xffffff, 0, "confirm_go", "1", 1);
+    } else if (v->modal == MODAL_CWARN && v->cw_name[0]) {
+        char what[600], need[200];
+        snprintf(what, sizeof what, "%s %s, so it can read and change anything on this MPC, your projects included.%s%s%s", v->cw_name,
+                 v->cw_lib ? "loads a native library into MPC, which runs as root" : "runs a program as root",
+                 v->cw_flags[0] ? " It asks the system for: " : "", v->cw_flags, v->cw_flags[0] ? "." : "");
+        snprintf(need, sizeof need, "Tested on: %s%s", v->cw_os[0] ? "MPC OS " : "not reported", v->cw_os);
+        ui_text(u, x, cy + 30, 42, 1, C_INK, v->cw_lib ? "This script includes a native library" : "This script runs a program as root", (float)w, 0);
+        int py = nat_para(u, x, cy + 100, w, FS_BODY, 0, C_MUTED, what, 5, 40);
+        py = nat_para(u, x, py + 20, w, FS_BODY, 0, C_INK, "MPC loads it while UNVERIFIED CONTROLLER SCRIPTS is on (Preferences > Enhancements). Only install scripts from developers you trust.", 4, 40);
+        nat_para(u, x, py + 20, w, FS_SMALL, 0, C_MUTED, need, 1, 34);
+        nat_button(u, n, x, cy + ch - 104, 440, 72, "CANCEL", C_MUTED, C_INK, 1, "cwarn_cancel", "1", 1);
+        nat_button(u, n, cx + cw - 40 - 440, cy + ch - 104, 440, 72, "I UNDERSTAND", C_ACCENT, 0xffffff, 0, "cwarn_go", "1", 1);
     } else if (v->modal == MODAL_CWARN) {
         ui_text(u, x, cy + 30, 42, 1, C_INK, "Closed-source plugins", (float)w, 0);
         int py = nat_para(u, x, cy + 100, w, FS_BODY, 0, C_MUTED, "The code of these plugins is private: nobody outside the developer can read or rebuild it. OpenMPC checks the file's checksum and the plugin's branding, and lists the risky system calls it finds, but has not reviewed what the plugin does.", 6, 40);

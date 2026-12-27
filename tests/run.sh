@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline tests in the gcc:12 Docker image, which runs on a network with no route out: the catalog the fake devices browse is tests/catalog-snapshot.json
 # (a frozen extract of the live one; tests/snapshot_catalog.py refreshes it) and every download is a local stand-in (tests/fixture.py).
-#   ONLY=<section> tests/run.sh   one section (ONLY=devices:2/4: a quarter of the fake devices, as CI runs them) (devices addins links regress vst2 pick closed theme safety arch web splash) in a minute or two; no ONLY: everything (about 9 minutes)
+#   ONLY=<section> tests/run.sh   one section (ONLY=devices:2/4: a quarter of the fake devices, as CI runs them) (devices addins links regress vst2 pick closed devaddins theme safety arch web splash) in a minute or two; no ONLY: everything (about 9 minutes)
 #   ONLY=quick tests/run.sh       no section of that name: the builds and the screen, shim and drawing tests only (half a minute)
 #   tests/run_parallel.sh         every section side by side (about 5 minutes on 8 cores)
 #   tests/run.sh            the wrapper host test, each fake device in tests/devices/, then the addin flow against
@@ -436,6 +436,7 @@ line DISCOVER | grep -qF "[Openy src=0 " && ! line DISCOVER | grep -q Closed || 
 grep -qF "no closed-source plugins listed" /tmp/openmpc-pm/manager.log || { echo "FAIL closed: no log line"; exit 1; }
 echo "closed OK"
 fi # closed
+if want devaddins; then . tests/devaddins.sh; fi   # a file of its own: this script is one argument of docker run, and Linux allows an argument 128 KB
 if want pick; then
 echo "== pick (offline fixture): two usable locations, CHANGE on the restart prompt"
 rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts

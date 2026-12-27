@@ -63,6 +63,10 @@ folder and MPC's settings are put back. If the power goes in the middle, a journ
 Launcher apps and controller scripts install and uninstall straight away. Controller scripts need MPC's setting for unverified controller
 scripts.
 
+Some controller scripts come with a program or a native library. They are under **Controllers** too, with a ROOT or NATIVE tag, and go through
+**APPLY**. A new install asks you to confirm. It says what the script includes, what that asks the system for and which MPC OS versions it was
+tested on. They also need MPC's setting for unverified controller scripts.
+
 You can also install a plugin without a network. Put its package zip in `local-plugins` on a drive and it is listed with the rest.
 
 ### Manage

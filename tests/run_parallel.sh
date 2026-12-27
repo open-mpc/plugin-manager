@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 jobs="${1:-$(nproc)}"
 out="$(mktemp -d /tmp/pm-par.XXXXXX)"
 docker network inspect pm-tests-offline >/dev/null 2>&1 || docker network create --internal pm-tests-offline >/dev/null
-sections="safety vst2 devices:1/4 devices:2/4 devices:3/4 devices:4/4 web pick theme addins closed links regress arch splash"   # the slowest first
+sections="safety vst2 devices:1/4 devices:2/4 devices:3/4 devices:4/4 web pick theme addins closed devaddins links regress arch splash"   # the slowest first
 start=$(date +%s)
 printf '%s\n' $sections | xargs -P "$jobs" -I{} bash -c '
     s="$1"; here="$2"; out="$3"; n=$(echo "$s" | tr ":/" "__"); t=$(date +%s)

@@ -49,6 +49,8 @@ button.p { background:var(--a); border-color:var(--a); color:var(--on); } button
 #srcs[hidden] { display:none; } #srcs button { padding:7px 10px; font-size:12px; }
 .tag.closed { color:#8a5cf6; border-color:#8a5cf6; }
 .closedwarn { border-left:4px solid #8a5cf6; padding:6px 10px; margin:0; font-size:13px; }
+.tag.root { color:var(--warn, #b45309); border-color:currentColor; }
+.closedwarn.root { border-color:#d97706; }
 #kinds button { padding:7px 10px; font-size:12px; } #kinds .n { opacity:.6; margin-left:4px; }
 .top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; } .top select { font:14px system-ui; padding:8px; border-radius:6px; border:1px solid var(--l); background:var(--p); }
 .pg { height:6px; background:var(--l); border-radius:3px; overflow:hidden; margin:4px 0 0; } .pg i { display:block; height:100%; background:var(--a); }
@@ -94,6 +96,10 @@ async function loadCat() {   // the browser's own copy (pictures, badges, notes,
       for (const p of (c.plugins || c)) CAT[p.id] = p;
       try {   // the free closed-source plugins: a file of their own beside the catalog
         const x = await (await fetch(SITE + 'catalog-closed.json', {cache: 'no-store'})).json();
+        for (const p of x.plugins || []) if (!CAT[p.id]) CAT[p.id] = p;
+      } catch (e) {}
+      try {   // the controller scripts with a helper, also a file of their own
+        const x = await (await fetch(SITE + 'catalog-devices.json', {cache: 'no-store'})).json();
         for (const p of x.plugins || []) if (!CAT[p.id]) CAT[p.id] = p;
       } catch (e) {}
       const st = [...new Set(Object.values(CAT).map(x => x.style).filter(Boolean))].sort();
@@ -157,9 +163,17 @@ const L = {install: ['Install', 'p', 'install'], update: ['Update', 'p', 'instal
 const CLOSED_WARNING = 'Closed-source plugins\n\nThe code of these plugins is private: nobody outside the developer can read or rebuild it. OpenMPC checks the file\'s checksum and the plugin\'s branding, and lists the risky system calls it finds, but has not reviewed what the plugin does. ' +
   'A plugin runs inside MPC with full access to the device and your projects. Only install plugins from developers you trust.\n\nInstall it?';
 function installClosed(id) { if (confirm(CLOSED_WARNING)) api('api/queue?id=' + id + '&do=install&accept=closed'); }
+const ROOT_NEEDS = 'MPC loads it while UNVERIFIED CONTROLLER SCRIPTS is on (Preferences > Enhancements).';
+const rootTxt = p => p.root == 2 ? 'includes a native library' : 'runs a program as root';
+function installRoot(id) {   // a controller script with a helper: a program (p.root 1) or a library (2)
+  const p = S.plugins.find(x => x.id == id), os = p.tested_os;
+  if (confirm('This script ' + rootTxt(p) + '\n\n' + p.name + (p.root == 2 ? ' loads a native library into MPC, which runs as root' : ' runs a program as root') + ', so it can read and change anything on this MPC, your projects included.' +
+    (p.flags ? ' It asks the system for: ' + p.flags + '.' : '') + '\n\n' + ROOT_NEEDS + ' Only install scripts from developers you trust.\n\nTested on: ' +
+    (os ? 'MPC OS ' + os : 'not reported') + '\n\nInstall it?')) api('api/queue?id=' + id + '&do=install&accept=root');
+}
 const SRCS = {all: 'All', open: 'Open', closed: 'Closed'};
 const srcOk = (p, k) => k == 'all' || (k == 'closed') == !!p.closed;
-const KN = {all: 'All', instrument: 'Instruments', midi: 'MIDI', effect: 'Effects', addin: 'Addins'};
+const KN = {all: 'All', instrument: 'Instruments', midi: 'MIDI', effect: 'Effects', addin: 'Addins', controller: 'Controllers'};
 const kindOf = p => { const c = CAT[p.id] || {}; return p.kind == 'instrument' && c.role == 'midi' ? 'midi' : p.kind; };   // as the catalog site
 const stable = c => (c.versions || []).find(v => !v.yanked && v.channel == 'stable') || (c.versions || [])[0] || {};
 function badges(p, c) {   // the catalog site's: Verified Gen1/Gen2 (tier verified), Experimental, kind, style, Gen2 build; plus this MPC's state
@@ -169,6 +183,7 @@ function badges(p, c) {   // the catalog site's: Verified Gen1/Gen2 (tier verifi
   if (c.tier == 'verified') (Array.isArray(c.verified_on) ? c.verified_on : ['gen1']).forEach(g => t.push(`<span class="tag v">Verified ${g == 'gen2' ? 'Gen2' : 'Gen1'}</span>`));
   if (c.tier == 'experimental') t.push('<span class="tag x">Experimental</span>');
   if (p.closed) t.push('<span class="tag closed">Closed source</span>');
+  if (p.root) t.push('<span class="tag root">' + rootTxt(p)[0].toUpperCase() + rootTxt(p).slice(1) + '</span>');
   t.push(`<span class="tag">${esc((KN[kindOf(p)] || p.kind).replace(/s$/, ''))}</span>`);
   if (c.style) t.push(`<span class="tag">${esc(c.style)}</span>`);
   if (v.gen2) t.push(`<span class="tag g">${v.gen2_only ? 'Gen2 only' : 'Gen2 build'}</span>`);
@@ -176,7 +191,7 @@ function badges(p, c) {   // the catalog site's: Verified Gen1/Gen2 (tier verifi
 }
 function card(p, big) {
   const c = CAT[p.id] || {}, v = stable(c), a = L[p.state], dis = S.busy == 2 || S.busy == 3 ? 'disabled' : '';
-  let b = a ? `<button class="${a[1]}" ${dis} onclick="${p.closed && p.state == 'install' ? `installClosed('${p.id}')` : `api('api/queue?id=${p.id}&do=${a[2]}')`}">${a[0]}</button>` : '';
+  let b = a ? `<button class="${a[1]}" ${dis} onclick="${p.root && p.state == 'install' ? `installRoot('${p.id}')` : p.closed && p.state == 'install' ? `installClosed('${p.id}')` : `api('api/queue?id=${p.id}&do=${a[2]}')`}">${a[0]}</button>` : '';
   if (p.state == 'installed' || p.state == 'update') b += `<button ${dis} onclick="api('api/queue?id=${p.id}&do=remove')">Remove</button>`;
   if (p.files) b += `<button onclick="files('${p.id}')">${open[p.id] ? 'Hide files' : 'Your files'}</button>`;
   if (p.installed && CAT[p.id]) b += `<a class="linkbtn" href="${esc(worksLink(p))}" target="_blank" rel="noopener" title="Opens the catalog site with this plugin, its version and this MPC filled in">Works for me</a>`;
@@ -187,6 +202,7 @@ function card(p, big) {
     `<span class="ver">${esc(p.latest || p.installed || '')}</span></header>` +
     (big && p.closed ? `<p class="closedwarn">Private code, not reviewed. Only install from developers you trust.` +
       (p.flagged ? `<br>${p.flags ? 'It asks the system for: ' + esc(p.flags) : 'Found in it: no network use, running programs or system changes'}` : '') + `</p>` : '') +
+    (big && p.root ? `<p class="closedwarn root">This script ${rootTxt(p)}. ${esc(ROOT_NEEDS)}${p.flags ? '<br>It asks the system for: ' + esc(p.flags) : ''}</p>` : '') +
     (c.summary ? `<p>${esc(big ? c.summary : c.summary.length > 160 ? c.summary.slice(0, 157) + '…' : c.summary)}</p>` : '') +
     `<div class="tags">${badges(p, c)}</div>` +
     (big && v.notes ? `<div><b>What's new in ${esc(v.version)}</b><div class="notes">${esc(v.notes)}</div></div>` : '') +

@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 env:
-  TOOLS_REF: f7b7829c2b46be0f1db7c346cad9854821646614
+  TOOLS_REF: 30693e386f07b4805c1d74560bddd75d45ba79ba
 jobs:
   # A release of a commit whose push run already passed the tests reuses that result instead of testing again.
   tested:
@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:   # one section per job, in parallel (tests/run.sh ONLY=<section>)
-        section: ['devices:1/4', 'devices:2/4', 'devices:3/4', 'devices:4/4', addins, links, regress, vst2, pick, closed, theme, safety, arch, web, splash]   # devices split: 18 fake devices took 8 min in one job
+        section: ['devices:1/4', 'devices:2/4', 'devices:3/4', 'devices:4/4', addins, links, regress, vst2, pick, closed, devaddins, theme, safety, arch, web, splash]   # devices split: 18 fake devices took 8 min in one job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -75,11 +75,11 @@ jobs:
     if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.version.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.tested.outputs.ok == 'true')) }}
     permissions:
       contents: write
-    uses: open-mpc/mpc-vst-plugins/.github/workflows/vst-release.yml@f7b7829c2b46be0f1db7c346cad9854821646614
+    uses: open-mpc/mpc-vst-plugins/.github/workflows/vst-release.yml@30693e386f07b4805c1d74560bddd75d45ba79ba
     with:
       tag: plugin-manager-g2-v${{ inputs.version }}
       version: ${{ inputs.version }}
-      tools_ref: f7b7829c2b46be0f1db7c346cad9854821646614
+      tools_ref: 30693e386f07b4805c1d74560bddd75d45ba79ba
       vst_dir: vst
       build: vst/build_themes.sh all
       extra: vst/build/bgserver-gen1:bgserver-gen1   # Gen1: the armv7 daemon alone; the plugin writes its systemd unit (daemon/install.sh install_force)
