@@ -168,6 +168,9 @@ The behaviour and the warning's wording are agreed in mpc-vst-plugins `docs/CLOS
 ### Controller scripts with a helper (2026-12-27; offline: `tests/run.sh` section `devaddins`; no device run)
 The helper is a program the script starts or a native library it loads. The package (`"layout": "devices"`) and its installer are described in
 mpc-vst-plugins `docs/ADDINS.md`. Specific to the Manager:
+- **Shelf (2026-12-28; offline: section `devaddins`; no device run).** As on the catalog site: an entry that says `"controller": false` (Step Lock) is
+  no controller mapping and is listed, counted, searched and filtered as an add-in, under **Addins**; what follows about the Controllers shelf is for
+  the others. A Lua-only script of `controllers.json` with `"kind": "script"` (DupeTrack) is under Addins too. Either still installs into `Devices`.
 - **Feed.** `catalog-devices.json`, read like `catalog-closed.json`. Only entries with `"layout": "devices"` and a plain folder name are listed,
   with the Lua-only scripts of `controllers.json` on the **Controllers** shelf, installed or not. A search finds them from anywhere; All, Addins
   and the home page's new and popular rows leave them out. In every feed, an entry whose id or version is not one plain word (letters, digits,

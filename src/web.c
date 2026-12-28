@@ -105,7 +105,7 @@ static void web_state(mgr_t *m, wbuf_t *w) {
         wput(w, "\",\"author\":\"");
         wesc(w, p->author, 0);
         wput(w, "\",\"kind\":\"");
-        wesc(w, p->devs ? "controller" : p->kind, 0);
+        wesc(w, on_controllers(p) ? "controller" : p->kind, 0);
         wput(w, "\",\"installed\":\"");
         wesc(w, p->installed, 0);
         wput(w, "\",\"latest\":\"");

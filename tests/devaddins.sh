@@ -25,6 +25,10 @@ for s in "[Pad One src=0 Runs a program as root  ·  by acme]" "[Lib Pad src=0 I
   line DISCOVER | grep -qF "$s" || fail "not on the Controllers shelf: $s"
 done
 line ADDINS | grep -q "Pad" && fail "listed with the add-ins"
+for s in "[Step Thing src=0 Includes a native library  ·  by acme]" "[Dupe Thing src=0 Lua only  ·  by Fixture"; do
+  line ADDINS | grep -qF "$s" || fail "not with the add-ins: $s"
+done
+line DISCOVER | grep -q "Thing" && fail "a script that maps no controller is on the Controllers shelf"
 line ALL | grep -qF "[Openy " || fail "All is empty"; line ALL | grep -q "Pad" && fail "All lists what the shelf has"
 line SEARCH | grep -qF "[Pad One src=0 Controller  ·  Runs a program as root" || fail "a search does not find it"
 has "shelf: 5 controller scripts "
@@ -86,6 +90,13 @@ rm -rf "$D/Old-Pad"; go tabs; ! grep -q "^devices addin: " /tmp/openmpc-pm/devic
 # a big folder: no copy beside it, where the installer would find a second script of each name
 devaddins_device; go install; PM_SNAP_KB=1 applied
 grep -q "^old-pad|ok|install" /tmp/openmpc-pm/result && ! ls -A "$D" | grep -q "^\." || { cat /tmp/openmpc-pm/result; ls -A "$D"; fail "a big folder"; }
+# a script that maps no controller installs from the Addins list, into Devices like the others; then it is under MANAGE, not offered again
+devaddins_device; go addinscript
+has "detail: by acme  ·  MPC script  ·  control"; has "INSTALL: cwarn=2"; has "accepted: state=4"
+grep -qE "\"id\":\"step-thing\",[^}]*\"kind\":\"addin\"[^}]*\"root\":2," /tmp/devaddins.out || fail "not an addin on the web page"
+applied; [ -f "$D/Step-Thing/stepThing.lua" ] || { cat /tmp/openmpc-pm/result /tmp/openmpc-pm/apply.log; fail "not installed from the Addins list"; }
+go tabs; line ADDINS | grep -q "Step Thing" && fail "still offered once installed"; line MYADDINS | grep -qF "[Step Thing " || fail "not under MANAGE, Addins"
+line INSTALLED | grep -q "Step Thing" && fail "installed, it is on the Controllers shelf"
 # an update stays on the drive it is on
 devaddins_device; mkdir -p "/sdcard/MPC Documents/Devices"; mv "$D/Old-Pad" "/sdcard/MPC Documents/Devices/"; go install
 grep -F "/old-pad/" /tmp/openmpc-pm/apply.sh | grep -qF -- "-t '/sdcard/MPC Documents/Devices'" || { grep install.sh /tmp/openmpc-pm/apply.sh; fail "an update moved to another drive"; }

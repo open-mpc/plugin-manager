@@ -14,7 +14,7 @@ int main(void) {
     if (!M) return 1;
     for (int i = 0; i < 300 && !(M->nctl && M->loaded); i++) usleep(100000);
     M->home = 1; nview_fill(M, &V);
-    CHECK(V.home && V.kind_n[6] == 5 && V.kind_n[3] == 0, "the pads: Controllers 5, Addins 0 (%d %d)", V.kind_n[6], V.kind_n[3]);
+    CHECK(V.home && V.kind_n[6] == 5 && V.kind_n[3] == 2, "the pads: Controllers 5, Addins 2 (%d %d)", V.kind_n[6], V.kind_n[3]);
     for (int i = 0; i < V.nnews; i++) CHECK(!strstr(V.news[i].id, "pad"), "New this week offers %s", V.news[i].id);
     press("nv_kind6"); nview_fill(M, &V);
     const nrow_t *a = row("pad-one"), *b = row("lib-pad"), *c = row("lua-pad"), *o = row("old-pad");
@@ -24,6 +24,11 @@ int main(void) {
         CHECK(a->state == S_INSTALL && o->state == S_UPDATE, "installed ones stay on the shelf (%d %d)", a->state, o->state);
         CHECK(!strncmp(c->meta, "Lua only", 8), "%s", c->meta);
     }
+    CHECK(!row("step-thing") && !row("dupe-thing"), "the Controllers shelf has a script that maps no controller");
+    press("nv_kind3"); nview_fill(M, &V);
+    const nrow_t *s = row("step-thing"), *d = row("dupe-thing");
+    CHECK(V.total == 2 && s && d, "Addins lists both scripts (%d)", V.total);
+    if (s && d) CHECK(s->devs == 2 && d->app && d->state == S_INSTALL, "tags: %d %d %d", s->devs, d->app, d->state);
     for (int lib = 0; lib < 2; lib++) {
         snprintf(M->cwarn, sizeof M->cwarn, "%s", lib ? "lib-pad" : "pad-one"); nview_fill(M, &V);
         CHECK(V.modal == MODAL_CWARN && V.cw_lib == lib && !strcmp(V.cw_name, lib ? "Lib Pad" : "Pad One"), "the question for %s (%d)", V.cw_name, V.cw_lib);

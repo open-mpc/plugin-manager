@@ -153,7 +153,7 @@ json.dump({"schema": 1, "plugins": [centry("Closedy", "1.0.0", "2026-02-01", "in
           open(os.path.join(cdir, "catalog-closed.json"), "w"), indent=1)
 # controller scripts with a helper (tests/run.sh, section devaddins): packaged with mpc-vst-plugins' release_devices.py.
 # catalog-devices.json beside a catalog.json, in a folder of their own: "Pad One" is new, "Old Pad" is installed in an older version,
-# "Next Pad" needs a newer MPC OS, "Swapped" names a zip that is not its own, "Lib Pad" has a library and no program, and the last five are entries that must not be listed.
+# "Step Thing" maps no controller ("controller": false, listed with the add-ins), "Next Pad" needs a newer MPC OS, "Swapped" names a zip that is not its own, "Lib Pad" has a library and no program, and the last five are entries that must not be listed.
 sys.path.insert(0, os.path.join(mv, "tools"))
 from test_catalog import fake_so  # noqa: E402
 ddir = os.path.join(out, "devaddins")
@@ -178,7 +178,8 @@ def dentry(aid, name, folder, script, version, native="padhelper", calls=("fork"
                                      {"device": "MPC Live", "firmware": "3.11.1", "date": "2026-12-03"}]}]}
 dentry("old-pad", "Old Pad", "Old-Pad", "oldPad", "1.0.0")   # the zip of the installed version
 pad = dentry("pad-one", "Pad One", "Pad-One", "padOne", "1.0.0")
-devs = [pad, dentry("old-pad", "Old Pad", "Old-Pad", "oldPad", "1.1.0"), {**dentry("next-pad", "Next Pad", "Next-Pad", "nextPad", "1.0.0"), "min_os": "3.99"},
+devs = [pad, dentry("old-pad", "Old Pad", "Old-Pad", "oldPad", "1.1.0"),
+        {**dentry("step-thing", "Step Thing", "Step-Thing", "stepThing", "1.0.0", "libstep.so", ("puts",), {}), "controller": False}, {**dentry("next-pad", "Next Pad", "Next-Pad", "nextPad", "1.0.0"), "min_os": "3.99"},
         {**pad, "id": "swapped", "name": "Swapped", "folder": "Swapped"},
         dentry("lib-pad", "Lib Pad", "Lib-Pad", "libPad", "1.0.0", "libpad.so", ("puts",), {}),
         {**pad, "id": "bad-folder", "name": "Badfolder", "folder": "../Synths"},
@@ -190,7 +191,10 @@ json.dump({"schema": 1, "plugins": [centry("Openy", "1.0.0", "2026-03-01", "inst
 json.dump({"schema": 1, "plugins": devs}, open(os.path.join(ddir, "catalog-devices.json"), "w"), indent=1)
 json.dump({"schema": 1, "controllers": [{"id": "lua-pad", "title": "Lua Pad", "summary": "A script on its own.", "author": "Fixture", "version": "1.0.0", "works_with": ["Pad"],
                                          "download": {"url": "https://example.invalid/x.zip", "sha256": "00" * 32},
-                                         "install": {"type": "controller", "folder": "LuaPad", "script": "luaPad", "min_os": "3.11"}}]},
+                                         "install": {"type": "controller", "folder": "LuaPad", "script": "luaPad", "min_os": "3.11"}},
+                                        {"id": "dupe-thing", "kind": "script", "title": "Dupe Thing", "summary": "A script that maps no controller.", "author": "Fixture", "version": "1.0.0",
+                                         "download": {"url": "https://example.invalid/y.zip", "sha256": "00" * 32},
+                                         "install": {"type": "controller", "folder": "DupeThing", "script": "dupeThing", "min_os": "3.11"}}]},
           open(os.path.join(ddir, "controllers.json"), "w"), indent=1)   # on the same shelf
 # patches.json: one patch whose script reports a stock device, one whose script does not match its checksum, one for another CPU
 stock = ("#!/bin/sh\nM=/tmp/fx-patch-marker\n"

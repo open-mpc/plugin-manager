@@ -87,7 +87,7 @@ typedef struct {
 #endif
 /* The version of this build, shown on the ABOUT page. The release workflow fails when its version input differs from this. */
 #ifndef PM_VERSION
-#define PM_VERSION "3.0.3"
+#define PM_VERSION "3.0.4"
 #endif
 /* The thumbnail pack for this release (DESIGN 6c): an index and a zip on its GitHub release, rebuilt by .github/workflows/thumbs.yml when the
  * catalog gains screenshots. Tests set both to file:// fixtures. */
@@ -120,6 +120,7 @@ typedef struct {
     int devs;             /* a controller script with a helper (the catalog's "layout": "devices"): the script and the program or library it uses, in one folder of MPC's Devices folder */
     int helper;           /* devs: 1 every native file in it is a library, which it loads into MPC; 0 it starts a program (or nothing says) */
     char dfolder[64];     /* devs: that folder's name (the catalog's "folder") */
+    int noctl;            /* devs: the entry says "controller": false (no MIDI controller mapping): listed with the addins, as on the website */
     char tested_os[48];   /* the MPC OS versions the release was tested on ("3.11.0.12, 3.11.1") */
     int os_old;           /* devs: this MPC runs an older MPC OS than min_os, where the installer refuses (set with "installed") */
     int closed;           /* a free closed-source plugin: from catalog-closed.json, or its mpc-plugin.json says "source": "closed" */
@@ -159,7 +160,7 @@ typedef struct {   /* PATCHES: one entry of patches.json (a change to MPC itself
     char state[20], reason[100];
 } patch_t;
 typedef struct { char name[96], info[200], state[200], path[200]; int bar, vis, usable, dflt, pick, cand; } locrow_t;
-typedef struct { char id[40], title[72], author[48], version[24], summary[300], docs[200], dl[300], sha[68], folder[48], minos[16], conf[160], script[48], works[160]; int tool, downloads; } app_t;   /* a listed app (Apps shelf) or controller script (Controllers shelf); tool: the Manager can install it */   /* LOCATIONS: one drive */
+typedef struct { char id[40], title[72], author[48], version[24], summary[300], docs[200], dl[300], sha[68], folder[48], minos[16], conf[160], script[48], works[160]; int tool, downloads, addin; } app_t;   /* a listed app (Apps shelf) or MPC script (controllers.json: the Controllers shelf, or with "kind": "script", addin, the Addins one); tool: the Manager can install it */   /* LOCATIONS: one drive */
 #define APP_MAX 32   /* entries read from each of the two shelves (launcher apps, controller scripts) */
 #define FSET 256   /* a filter's picks: names with '\n' between them */
 static const char *set_find(const char *set, const char *v) {   /* v's place among the picks, or NULL */
@@ -338,8 +339,9 @@ static int asks_first(const pkg_t *p) { return p->closed || p->devs; }   /* a ne
 static const char *helper_txt(const pkg_t *p) { return p->helper ? "includes a native library" : "runs a program as root"; }
 /* The kind pads and the KIND menu: 1 instruments (a MIDI tool is not one), 2 effects, 3 addins, 4 MIDI (role "midi"), 5 apps (the site's
  * device apps: not parsed yet, so none), 0 anything else */
+static int on_controllers(const pkg_t *p) { return p->devs && !p->noctl; }   /* a helper script that maps a controller */
 static int kind_of(const pkg_t *p) {
-    return p->devs ? 6 : is_addin(p) ? 3 : !strcmp(p->kind, "effect") ? 2 : !strcmp(p->kind, "instrument") ? (!strcmp(p->role, "midi") ? 4 : 1) : 0;
+    return on_controllers(p) ? 6 : is_addin(p) ? 3 : !strcmp(p->kind, "effect") ? 2 : !strcmp(p->kind, "instrument") ? (!strcmp(p->role, "midi") ? 4 : 1) : 0;
 }
 /* The folder name of a devices add-in, as its installer allows it: one plain name, letters, digits, - _ + */
 static int devs_folder_ok(const char *s) {
@@ -764,6 +766,7 @@ static const char *pkg_member(const char *k, const char *v, void *ud) {
     if (!strcmp(k, "downloads") && *v >= '0' && *v <= '9') { x->downloads = atoi(v); return NULL; }
     if (!strcmp(k, "updated") && *v == '"') return jstr(v, x->updated, sizeof x->updated);
     if (!strcmp(k, "added") && *v == '"') return jstr(v, x->added, sizeof x->added);
+    if (!strcmp(k, "controller")) { x->noctl = !strncmp(v, "false", 5); return NULL; }
     if (!strcmp(k, "featured")) { x->featured = !strncmp(v, "true", 4); return NULL; }
     if (!strcmp(k, "tags") && *v == '[') {   /* the first two, for the meta line */
         const char *q = ws(v + 1);
@@ -1548,6 +1551,7 @@ static void shelf_load(mgr_t *m, int ctl) {   /* the Apps shelf (device_apps.jso
         snprintf(d->summary, sizeof d->summary, "%s", tmp[i].summary);
         snprintf(d->docs, sizeof d->docs, "%s", tmp[i].docs);
         d->tool = ap_is_tool(&tmp[i]);
+        d->addin = ctl && !strcmp(tmp[i].kind, "script");
         m->tst_rev = 0;
         if (d->tool) {
             snprintf(d->dl, sizeof d->dl, "%s", tmp[i].dl);
@@ -3118,6 +3122,7 @@ static int add_local(const device_t *d, pkg_t *pkg, int n) {
             p->devs = is_addin(p) && !strcmp(mf.layout, "devices");   /* a controller script with a helper: into MPC's Devices folder */
             p->helper = p->devs && mf.native == 1;
             snprintf(p->dfolder, sizeof p->dfolder, "%s", mf.folder);
+            for (int i = 0; p->devs && i < n; i++) if (!strcmp(pkg[i].id, mf.id)) p->noctl = pkg[i].noctl;   /* a local zip goes where its catalog card does */
             snprintf(p->dist, sizeof p->dist, "release");
             snprintf(p->latest, sizeof p->latest, "%s", mf.version[0] ? mf.version : "local");
             {   /* percent-encode: libcurl rejects a raw space, and a drive's name (/media/MPC SD Card) is not the user's to choose */
@@ -4447,14 +4452,20 @@ static int app_matches(const app_t *p, const char *q) {
 static int name_initial_of(const char *name) { int c = (unsigned char)name[0]; return c >= 'a' && c <= 'z' ? c - 32 : c >= 'A' && c <= 'Z' ? c : '#'; }
 /* The apps and controllers a list shows, after its plugins (refs, at most 2 * APP_MAX). DISCOVER: the whole shelf, under its own kind.
  * MANAGE: the installed ones (UPDATES: those with one waiting), under their kind and under All. */
+static int tool_kind(const mgr_t *m, int ctl, int a) { return !ctl ? 5 : m->ctl[a].addin ? 3 : 6; }   /* the kind pad it is listed under */
 static int tool_rows(const mgr_t *m, int *ref) {
     int n = 0;
     if (!m->loaded || (m->tab != 0 && m->tab != 1 && m->tab != 2)) return 0;
     for (int ctl = 0; ctl < 2; ctl++) {
-        if (m->kindf ? m->kindf != 5 + ctl : m->tab == 0) continue;
         for (int a = 0; a < tool_count(m, ctl); a++) {
             const app_t *p = ctl ? &m->ctl[a] : &m->app[a];
-            int r = a | ctl << 8;
+            int r = a | ctl << 8, k = tool_kind(m, ctl, a);
+            if (m->kindf ? m->kindf != k : m->tab == 0) continue;
+            if (m->tab == 0 && k == 3) {   /* among the addins: as they are, what is installed is under MANAGE, and the list's filters count */
+                int st = tool_state(m, r);
+                if (st == S_INSTALLED || st == S_UPDATE || m->srcf == 2 || m->stylef[0] || m->tag[0]) continue;
+                if ((m->q[0] && !app_matches(p, m->q)) || (m->azf && name_initial_of(p->title) != m->azf)) continue;
+            }
             if (m->devf[0] && !in_set(m->devf, p->author)) continue;
             if (m->tab != 0) {
                 int st = tool_state(m, r);
@@ -4830,7 +4841,7 @@ static int visible_ex(const mgr_t *m, int *idx, int nostyle, int notag, int node
         if (m->srcf && p->closed != (m->srcf == 2)) continue;   /* OPEN / CLOSED */
         if (hidden_here(m, p)) continue;   /* made for other MPCs, or a beta with beta hidden */
         if (m->azf && name_initial(p) != m->azf) continue;
-        if (m->tab == 0 && (p->devs ? !shelf_devs(m, p) : installed(p))) continue;   /* DISCOVER: what isn't on this MPC yet */
+        if (m->tab == 0 && (on_controllers(p) ? !shelf_devs(m, p) : installed(p))) continue;   /* DISCOVER: what isn't on this MPC yet */
         if (!notag && m->tag[0] && !has_any_tag(p, m->tag)) continue;
         if (!nodev && m->devf[0] && !in_set(m->devf, p->author)) continue;
         if (m->q[0] && !matches(p, m->q)) continue;
@@ -4916,7 +4927,7 @@ static int dev_count(const mgr_t *m, const pkg_t *p) {
     for (int i = 0; p->author[0] && i < m->npkg; i++) {
         const pkg_t *q = &m->pkg[i];
         if (!q->url[0] || strcmp(q->author, p->author) || hidden_here(m, q)) continue;
-        if (m->tab == 0 ? installed(q) || q->devs : m->tab == 1 ? !installed(q) || local_twin(m, q) : !has_update(q)) continue;
+        if (m->tab == 0 ? installed(q) || on_controllers(q) : m->tab == 1 ? !installed(q) || local_twin(m, q) : !has_update(q)) continue;
         n++;
     }
     return n;
@@ -5180,7 +5191,7 @@ static void card_field_any(const mgr_t *m, int i, const char *f, char *b, int n)
         char st[32], tg[96];
         spaced(p->style, st, sizeof st);
         spaced(p->tags, tg, sizeof tg);
-        if (p->devs) snprintf(b, n, "%s%c%s  \xc2\xb7  by %s", !m->kindf ? "Controller  \xc2\xb7  " : "", toupper(helper_txt(p)[0]), helper_txt(p) + 1, p->author);
+        if (p->devs) snprintf(b, n, "%s%c%s  \xc2\xb7  by %s", m->kindf ? "" : p->noctl ? "Addin  \xc2\xb7  " : "Controller  \xc2\xb7  ", toupper(helper_txt(p)[0]), helper_txt(p) + 1, p->author);
         else snprintf(b, n, "%sby %s%s%s%s%s", p->closed ? "Closed source  \xc2\xb7  " : "", p->author, st[0] ? "  \xc2\xb7  " : "", st, tg[0] ? "  \xc2\xb7  " : "", tg);
     }
     else if (!strcmp(f, "chan")) snprintf(b, n, "%d", !strcmp(p->channel, "beta") ? 2 : 1);   /* 0: no card */
@@ -5210,7 +5221,7 @@ static void app_card_field(const mgr_t *m, int ref, const char *f, char *b, int 
                            !strcmp(f, "old") || !strcmp(f, "tested") || !strcmp(f, "shot") || !strcmp(f, "src") ? "0" : " ");
     else if (!strcmp(f, "vis")) snprintf(b, n, "1");
     else if (!strcmp(f, "init")) { pkg_t t; memset(&t, 0, sizeof t); snprintf(t.name, sizeof t.name, "%s", p->title); initials(t.name, b); }
-    else if (!strcmp(f, "meta")) snprintf(b, n, "%s%sby %s%s%s", !m->kindf ? (ref >> 8 ? "Controller  \xc2\xb7  " : "Launcher app  \xc2\xb7  ") : "", ref >> 8 ? "Lua only  \xc2\xb7  " : "", p->author[0] ? p->author : "unknown", p->version[0] ? "  \xc2\xb7  v" : "", p->version);
+    else if (!strcmp(f, "meta")) snprintf(b, n, "%s%sby %s%s%s", m->kindf ? "" : !(ref >> 8) ? "Launcher app  \xc2\xb7  " : p->addin ? "Addin  \xc2\xb7  " : "Controller  \xc2\xb7  ", ref >> 8 ? "Lua only  \xc2\xb7  " : "", p->author[0] ? p->author : "unknown", p->version[0] ? "  \xc2\xb7  v" : "", p->version);
     else if (!strcmp(f, "info")) snprintf(b, n, "%s", p->summary[0] ? p->summary : " ");
     else if (!strcmp(f, "ver")) snprintf(b, n, "%s%s", p->version[0] ? "v" : " ", p->version);
     else if (!strcmp(f, "state")) snprintf(b, n, "%d", tool_state(m, ref));
@@ -5678,7 +5689,7 @@ static int shelf_on(const mgr_t *m) {   /* the shelf home is up: DISCOVER with n
 }
 
 static int home_ok(const mgr_t *m, const pkg_t *p) {   /* a plugin the shelves may offer */
-    return p->url[0] && !installed(p) && !p->devs && strncmp(p->id, "local-", 6) && !hidden_here(m, p);   /* controller scripts have their own shelf */
+    return p->url[0] && !installed(p) && !on_controllers(p) && strncmp(p->id, "local-", 6) && !hidden_here(m, p);   /* controller scripts have their own shelf */
 }
 
 /* New this week: what joined the catalog in the 7 days up to the newest "added" day, a developer's plugins of the week as one tile
@@ -5825,7 +5836,7 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
     }
     if (strncmp(key, "hk_n", 4) && strncmp(key, "hn", 2) && strncmp(key, "hp", 2) && strncmp(key, "app", 3)) return 0;
     if (!strcmp(key, "apps")) {   /* 0: not the Apps list; 1: the list of apps; 2: one app's page (info only: an app is not a package) */
-        snprintf(b, n, "%d", (m->kindf == 5 || m->kindf == 6) && m->tab == 0 && m->loaded && !m->detail[0] && !m->kb && !m->menu_open ? (app_of(m, m->appd - 1) ? 2 : 1) : 0);
+        snprintf(b, n, "%d", (m->kindf == 5 || m->kindf == 6 || (m->kindf == 3 && app_of(m, m->appd - 1))) && m->tab == 0 && m->loaded && !m->detail[0] && !m->kb && !m->menu_open ? (app_of(m, m->appd - 1) ? 2 : 1) : 0);
         return 1;
     }
     if (!strncmp(key, "app_d", 5) && app_of(m, m->appd - 1)) {   /* the open app: app_dt title, app_db "by", app_dv version, app_d1-4 summary, app_dl docs, app_dn note */
@@ -5835,7 +5846,7 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
         else if (!strcmp(key, "app_dv")) snprintf(b, n, "%s%s", a->version[0] ? "Version " : "", a->version);
         else if (key[5] >= '1' && key[5] <= '4' && !key[6]) wrap_line(a->summary, key[5] - '1', 4, 100, b, n);
         else if (!strcmp(key, "app_dl")) snprintf(b, n, "%s", a->docs[0] ? a->docs : " ");
-        else if (!strcmp(key, "app_dn")) snprintf(b, n, "%s", (m->appd - 1) >> 8 ? (a->works[0] ? a->works : "A MIDI controller script: INSTALL puts it in Devices; MPC needs UNVERIFIED CONTROLLER SCRIPTS on.")
+        else if (!strcmp(key, "app_dn")) snprintf(b, n, "%s", (m->appd - 1) >> 8 ? (a->works[0] ? a->works : a->addin ? "An MPC script: INSTALL puts it in Devices; MPC needs UNVERIFIED CONTROLLER SCRIPTS on." : "A MIDI controller script: INSTALL puts it in Devices; MPC needs UNVERIFIED CONTROLLER SCRIPTS on.")
                                                           : a->tool && tool_too_old(a) ? "Needs a newer MPC OS than this device has: listed, not installed here."
                                                           : a->tool ? "A launcher app: INSTALL puts it in Launchers, then MPC lists it in the MODE menu."
                                                                     : "The Plugin Manager only lists this app: install it from its own page.");
@@ -5846,7 +5857,12 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
     if (!strcmp(key, "hk_n5")) { snprintf(b, n, "%d", m->napp); return 1; }   /* the Apps pad's count: apps are not packages */
     if (!strncmp(key, "app_", 4) && key[4] >= 'a' && key[5] >= '1' && key[5] <= '8' && !key[6]) {   /* app_t<N> title, app_b<N> author, app_v<N> version, app_s<N> summary */
         int i = key[5] - '1';
-        const app_t *x = app_of(m, i | (m->kindf == 6) << 8);
+        int a = i;
+        if (m->kindf == 6) {   /* the i-th controller: the scripts listed with the addins are not here */
+            int c = 0;
+            for (a = 0; a < m->nctl && (m->ctl[a].addin || c++ != i); a++) {}
+        }
+        const app_t *x = app_of(m, a | (m->kindf == 6) << 8);
         const char *f = x ? (key[4] == 't' ? x->title : key[4] == 'b' ? x->author : key[4] == 'v' ? x->version : key[4] == 's' ? x->summary : "") : "";
         snprintf(b, n, "%s", f);
         return 1;
@@ -5858,6 +5874,7 @@ static int home_field(const mgr_t *m, const char *key, char *b, int n) {
             if (!home_ok(m, p)) continue;
             if (kind_of(p) == key[4] - '0') c++;
         }
+        for (int a = 0; key[4] == '3' && a < m->nctl; a++) c += m->ctl[a].addin && tool_state(m, a | 1 << 8) != S_INSTALLED && tool_state(m, a | 1 << 8) != S_UPDATE;
         snprintf(b, n, "%d", c);
         return 1;
     }
@@ -6489,14 +6506,20 @@ static void nview_fill(mgr_t *m, nview_t *v) {
         }
         v->kind_n[0] += v->kind_n[k];
     }
-    int helpers = 0;   /* the controller scripts with a helper: packages, listed on the Controllers shelf */
+    int helpers = 0;   /* the controller scripts with a helper that map a controller: packages, listed on the Controllers shelf */
     for (int i = 0; i < m->npkg; i++) {
         const pkg_t *q = &m->pkg[i];
-        helpers += q->devs && q->url[0] && !hidden_here(m, q) && (m->tab == 0 || (installed(q) && !local_twin(m, q) && (m->tab == 1 || has_update(q))));
+        helpers += on_controllers(q) && q->url[0] && !hidden_here(m, q) && (m->tab == 0 || (installed(q) && !local_twin(m, q) && (m->tab == 1 || has_update(q))));
     }
     for (int ctl = 0; ctl < 2; ctl++) {
-        v->kind_n[5 + ctl] = (m->tab == 0 ? tool_count(m, ctl) : tools_installed(m, ctl, m->tab == 2)) + (ctl ? helpers : 0);
-        if (m->tab != 0) v->kind_n[0] += v->kind_n[5 + ctl];
+        v->kind_n[5 + ctl] = ctl ? helpers : 0;
+        for (int a = 0; a < tool_count(m, ctl); a++) {
+            int k = tool_kind(m, ctl, a), st = tool_state(m, a | ctl << 8), in = st == S_INSTALLED || st == S_UPDATE;
+            int here = m->tab == 0 ? k != 3 || !in : m->tab == 1 ? in : st == S_UPDATE;
+            v->kind_n[k] += here;
+            if (m->tab != 0) v->kind_n[0] += here;
+        }
+        if (m->tab != 0 && ctl) v->kind_n[0] += helpers;
         v->installed += tools_installed(m, ctl, 0);
     }
     v->total = nv + nt;
@@ -6726,7 +6749,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
     if (kl > 3 && !strcmp(key + kl - 3, "_on") && !(!strncmp(key, "card", 4) && key[4] >= '1' && key[4] <= '0' + m->rows)) return 0;
     pthread_mutex_lock(&m->mu);
     int idx[MAXPKG], nv = visible(m, idx), pages = nv ? (nv + m->rows - 1) / m->rows : 1, ok = 1;
-    int tr[2 * APP_MAX], nt = tool_rows(m, tr), np = nv, shelf_n = m->kindf == 6 ? m->nctl + nv : m->napp;
+    int tr[2 * APP_MAX], nt = tool_rows(m, tr), np = nv, shelf_n = m->kindf == 6 ? nt + nv : m->napp;
     nv += nt;   /* the list is its plugins (the first np), then its apps and controllers */
     pages = nv ? (nv + m->rows - 1) / m->rows : 1;
     if (m->page >= pages) m->page = pages - 1;
@@ -7023,7 +7046,7 @@ static int mgr_get_param(void *inst, const char *key, char *b, int n) {
         const pkg_t *p = &m->pkg[d];
         char st[32];
         spaced(p->style, st, sizeof st);
-        snprintf(b, n, "by %s  \xc2\xb7  %s%s%s", p->author, p->devs ? "Controller script" : is_addin(p) ? "Addin" : !strcmp(p->kind, "effect") ? "Effect" : "Instrument",
+        snprintf(b, n, "by %s  \xc2\xb7  %s%s%s", p->author, p->noctl && p->devs ? "MPC script" : p->devs ? "Controller script" : is_addin(p) ? "Addin" : !strcmp(p->kind, "effect") ? "Effect" : "Instrument",
                  st[0] ? "  \xc2\xb7  " : "", st);
     }
     else if (!strcmp(key, "d_f_version")) snprintf(b, n, "%s", m->pkg[d].latest);
