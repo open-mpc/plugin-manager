@@ -9,11 +9,11 @@
 - The section is a file of its own, `tests/devaddins.sh`: the script in `tests/run.sh` is one argument of `docker run`, which Linux limits to
   128 KB, and it is close to that.
 
-## 2026-12-28: scripts that map no controller are under Addins (after 3.0.3, not released)
+## 2026-12-28: 3.0.4, scripts that map no controller are under Addins
 - As on the catalog site (mpc-vst-plugins#2189): `"controller": false` helpers and `"kind": "script"` Lua scripts. DESIGN.md, "Controller scripts with
-  a helper". Host tests only; no device run. Ships with the next version bump.
+  a helper". Host tests only; no device run yet. Notes: `docs/RELEASE_NOTES_3.0.4.md`.
 
-## 2026-12-28: 3.0.3 (read this first; what is next is in `ROADMAP.md`)
+## 2026-12-28: 3.0.3
 - **In it:** controller scripts with a helper (#121), local zips seen without REFRESH (#125). Notes: `docs/RELEASE_NOTES_3.0.3.md`.
 - **Force:** 3.0.2 installed through the 2.6.0 Manager and opened from the mode menu (3.11.0.12). That APPLY also moves old plugins to
   `VST2 Plugins`. The old Manager's red OTHER DEVICE label is a device patch.

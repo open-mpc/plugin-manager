@@ -2,7 +2,7 @@
 
 The list for the next revision. Add fixes and changes here as they come up; `HANDOFF.md` has the state they start from.
 
-## Next version (3.0.3)
+## Next version (3.0.4)
 
 ### Fixes
 - [ ] **Unchecked: the old Manager's add-in upgrade on a Gen1 MPC.** `pm-shim-start.sh` and `internal_root()` do not look in
