@@ -224,6 +224,7 @@ int main(int argc, char **argv) {
     static const char *const tabs[] = {"DISCOVER", "INSTALLED", "UPDATES"};
     printf("start: %s\n", get("status"));
     set("tab", "0"); set("kind", "3"); closed_cards("ADDINS");
+    set("tab", "1"); closed_cards("MYADDINS"); set("tab", "0");
     set("kind", "0"); press("search_btn"); press("k_P"); press("k_A"); press("k_D"); press("k_done"); closed_cards("SEARCH"); press("filters_clear");
     set("kind", "1"); set("kind", "0"); closed_cards("ALL");
     set("kind", "6"); printf("shelf: %s\n", get("summary"));
@@ -257,6 +258,14 @@ int main(int argc, char **argv) {
       printf("INSTALL: cwarn=%s\n", get("cwarn"));
       press("cwarn_cancel");
       http("POST", "/api/queue?id=lib-pad&do=install", "X-PM: 1\r\n");
+      http_get("/api/state");
+    } else if (!strcmp(what, "addinscript")) {   /* a script with a helper that maps no controller: installed from the Addins list */
+      set("kind", "3");
+      snprintf(k, sizeof k, "r%d_open", card_of("Step Thing")); press(k);
+      printf("detail: %s\n", get("d_by")); press("d_back");
+      snprintf(k, sizeof k, "r%d_act", card_of("Step Thing"));
+      press(k); printf("INSTALL: cwarn=%s\n", get("cwarn"));
+      press("cwarn_go"); printf("accepted: state=%s\n", card_state_of("Step Thing"));
       http_get("/api/state");
     } else if (!strcmp(what, "swapped")) {
       snprintf(k, sizeof k, "r%d_act", card_of("Swapped")); press(k); press("cwarn_go");
@@ -296,7 +305,7 @@ int main(int argc, char **argv) {
       snprintf(k, sizeof k, "r%d_remove", card_of("Old Pad")); press(k);
       printf("REMOVE: state=%s status=%s\n", card_state_of("Old Pad"), get("status"));
     }
-    if (!strcmp(what, "install") || !strcmp(what, "remove") || !strcmp(what, "local") || !strcmp(what, "swapped") || !strcmp(what, "ordinary")) {
+    if (!strcmp(what, "install") || !strcmp(what, "remove") || !strcmp(what, "local") || !strcmp(what, "swapped") || !strcmp(what, "ordinary") || !strcmp(what, "addinscript")) {
       press("apply"); wait_for("apply_state", "3");
       printf("prepared: apply_state=%s status=%s\n", get("apply_state"), get("status"));
       press("apply"); printf("prompt: |%s|%s| pick=%s\n", get("confirm_txt1"), get("confirm_dest"), get("confirm_pick"));
