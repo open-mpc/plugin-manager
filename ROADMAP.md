@@ -2,14 +2,14 @@
 
 The list for the next revision. Add fixes and changes here as they come up; `HANDOFF.md` has the state they start from.
 
-## Next version (3.0.4)
+## Next version (3.0.5)
 
 ### Fixes
 - [ ] **Unchecked: the old Manager's add-in upgrade on a Gen1 MPC.** `pm-shim-start.sh` and `internal_root()` do not look in
   `/media/az01-internal`, where Gen1 MPCs keep internal storage. From reading the code only.
 
 ### Changes
-- [x] **Controller scripts with a helper** (mpc-vst-plugins#1996, `catalog-devices.json`): host tests only; try one on a device before a release.
+- [ ] **Force: "Move 11 to VST2 Plugins" is offered again after every APPLY** and copies nothing.
 
 - [ ] **A zip added to `local-plugins` shows only after REFRESH** (#123): the app runs from MPC's start. Fixed (#125); host
   tests only. Launcher app zips there are still not handled.
@@ -19,6 +19,10 @@ The list for the next revision. Add fixes and changes here as they come up; `HAN
 - SynthyBoy offers an update that never clears: dropped by the maintainer, 2026-12-27.
 - Launcher tile would not start on the Live III with a large project loaded: MPC's forked child was killed ("inadequate hugepage pool")
   before the tile's script ran. Restarting MPC cleared it. Cause of the memory use not found; affects any launcher tile.
+
+## Shipped in 3.0.4
+Scripts that map no MIDI controller (Step Lock, Lua scripts such as DupeTrack) are under Addins. Tried on a Force and an MPC Live III (3.11.0.12),
+2026-12-29. Controller scripts with a helper, first in 3.0.3, were tried there with Step Lock.
 
 ## Shipped in 3.0.2
 Several Styles, Tags and Developers in the filters; downloads, likes and Works for me on Apps and Controllers cards; the page closes when

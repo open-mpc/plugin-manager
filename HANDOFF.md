@@ -1,6 +1,17 @@
 # Handoff: Open MPC Plugin Manager G2 (2026-10-29)
 
-**State:** 3.0.2 is out; see the first section below. Older sections are history.
+**State:** 3.0.4 is out; see the first section below. Older sections are history.
+
+## 2026-12-29: 3.0.4 is released, tested on a Force and an MPC Live III (both 3.11.0.12)
+- **Released:** `plugin-manager-app-v3.0.4`, marked Latest. Catalog: mpc-vst-plugins#2227.
+- **Seen on both:** About 3.0.4; Step Lock and DupeTrack under Addins, not Controllers; Step Lock installs (asks first), shows under Manage and
+  removes; `uninstall.sh`, the first-run card and reinstall. The card's OK was sent as a touch event over SSH.
+- **Step Lock:** a lock was written with a step held and the value dragged on screen. No physical Q-Link turn, and playback was not listened to.
+- **Not seen:** the phone web page in a browser (only `/api/state`); Gen1 MPCs.
+- **Komplete Kontrol M32** is under Controllers on the Force, not listed on the Live III: `catalog-devices.json` offers only its armv7 zip,
+  though the 1.5.1 release has an aarch64 one. A catalog fix, not a Manager one.
+- **Force:** "Move 11 to VST2 Plugins" comes back after each APPLY and copies nothing (also on 3.0.3).
+- **Force viewed through MPC's screen mirroring:** the first-run card does not show there, because MPC is stopped.
 
 ## 2026-12-27: controller scripts with a helper (merged, not released)
 - Controller scripts that come with a program or a native library (`"layout": "devices"`, mpc-vst-plugins#2118) are on the Controllers shelf:
