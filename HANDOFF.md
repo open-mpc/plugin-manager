@@ -1,13 +1,19 @@
 # Handoff: Open MPC Plugin Manager G2 (2026-10-29)
 
-**State:** 3.0.4 is out; see the first section below. Older sections are history.
+**State:** 3.0.5 is out; see the first section below. Older sections are history.
 
-## 2026-12-30: Locations no longer rules out a noexec drive when External Plugin Support is on (3.0.5, not released)
+## 2026-12-30: 3.0.5 is released, tested on an MPC Live III (3.11.0.12)
+- **Released:** `plugin-manager-app-v3.0.5` (PR #130), marked Latest. Catalog: mpc-vst-plugins#2287.
 - **Report:** MPC on 3.11, Gen2 (user photos). Locations said "Can't install here" for a `noexec` flash drive, with no MAKE DEFAULT, although
   the drive menu (INSTALL TO) offers it: installs go to `<drive>/VST2 Plugins`, not to its `Synths` folder.
 - **Fix:** a `Synths` row whose drive is an install target reads "Ready  ·  installs go to VST2 Plugins" and has MAKE DEFAULT (`loc_fill`).
-- **Tests (offline):** fake device `loc-vst2-noexec`; MAKE DEFAULT check in section `vst2`. `vst2`, `pick` and all 20 fake devices passed (`tools_engine_test` passed in the unchanged image; it was left out of
-  the fake-device run, where a local `systemd-run` stand-in clashes with it). Not run on a device.
+- **Seen:** on a vfat USB stick the row and MAKE DEFAULT; a plugin installed there loaded and played; an internal install still works;
+  `uninstall.sh`, first-run card, reinstall, About 3.0.5.
+- **MPC does drop `noexec`**, only in its own mount namespace and when it loads a plugin from the drive: read `/proc/<MPC pid>/mountinfo`,
+  `/proc/mounts` over SSH keeps showing `noexec`. The comment in `manager.c` that calls this unseen on a device is out of date.
+- **A drive inserted while the Manager runs** shows on Locations only after RESCAN.
+- **Not tried:** an SD card, a reboot with the stick in, reopening a saved project that uses a plugin on the stick, Force and Gen1.
+- **Tests (offline):** fake device `loc-vst2-noexec`; MAKE DEFAULT check in section `vst2`.
 
 ## 2026-12-29: 3.0.4 is released, tested on a Force and an MPC Live III (both 3.11.0.12)
 - **Released:** `plugin-manager-app-v3.0.4`, marked Latest. Catalog: mpc-vst-plugins#2227.

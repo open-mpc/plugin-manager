@@ -2,7 +2,7 @@
 
 The list for the next revision. Add fixes and changes here as they come up; `HANDOFF.md` has the state they start from.
 
-## Next version (3.0.5)
+## Next version (3.0.6)
 
 ### Fixes
 - [ ] **Unchecked: the old Manager's add-in upgrade on a Gen1 MPC.** `pm-shim-start.sh` and `internal_root()` do not look in
@@ -19,6 +19,11 @@ The list for the next revision. Add fixes and changes here as they come up; `HAN
 - SynthyBoy offers an update that never clears: dropped by the maintainer, 2026-12-27.
 - Launcher tile would not start on the Live III with a large project loaded: MPC's forked child was killed ("inadequate hugepage pool")
   before the tile's script ran. Restarting MPC cleared it. Cause of the memory use not found; affects any launcher tile.
+  Again on 2026-12-30 (3.0.5, small project, 35 hours up): restarting MPC did not clear it, a power cycle did.
+
+## Shipped in 3.0.5
+Locations offers a `noexec` USB stick or SD card when External Plugin Support is on. Tried with a USB stick on an MPC Live III
+(3.11.0.12), 2026-12-30.
 
 ## Shipped in 3.0.4
 Scripts that map no MIDI controller (Step Lock, Lua scripts such as DupeTrack) are under Addins. Tried on a Force and an MPC Live III (3.11.0.12),
