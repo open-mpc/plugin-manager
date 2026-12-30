@@ -2,7 +2,7 @@
 
 **State:** 3.0.4 is out; see the first section below. Older sections are history.
 
-## 2026-12-30: Locations no longer rules out a noexec drive when External Plugin Support is on (not released)
+## 2026-12-30: Locations no longer rules out a noexec drive when External Plugin Support is on (3.0.5, not released)
 - **Report:** MPC on 3.11, Gen2 (user photos). Locations said "Can't install here" for a `noexec` flash drive, with no MAKE DEFAULT, although
   the drive menu (INSTALL TO) offers it: installs go to `<drive>/VST2 Plugins`, not to its `Synths` folder.
 - **Fix:** a `Synths` row whose drive is an install target reads "Ready  ·  installs go to VST2 Plugins" and has MAKE DEFAULT (`loc_fill`).
