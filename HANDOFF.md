@@ -6,7 +6,8 @@
 - **Report:** MPC on 3.11, Gen2 (user photos). Locations said "Can't install here" for a `noexec` flash drive, with no MAKE DEFAULT, although
   the drive menu (INSTALL TO) offers it: installs go to `<drive>/VST2 Plugins`, not to its `Synths` folder.
 - **Fix:** a `Synths` row whose drive is an install target reads "Ready  ·  installs go to VST2 Plugins" and has MAKE DEFAULT (`loc_fill`).
-- **Tests (offline):** fake device `loc-vst2-noexec`; MAKE DEFAULT check in section `vst2`. `vst2` and `pick` passed. Not run on a device.
+- **Tests (offline):** fake device `loc-vst2-noexec`; MAKE DEFAULT check in section `vst2`. `vst2`, `pick` and all 20 fake devices passed (`tools_engine_test` passed in the unchanged image; it was left out of
+  the fake-device run, where a local `systemd-run` stand-in clashes with it). Not run on a device.
 
 ## 2026-12-29: 3.0.4 is released, tested on a Force and an MPC Live III (both 3.11.0.12)
 - **Released:** `plugin-manager-app-v3.0.4`, marked Latest. Catalog: mpc-vst-plugins#2227.
