@@ -42,4 +42,7 @@ warning.
 - Writing a real USB stick from the website's install guide.
 
 ## Later
+- [ ] **Install closed launcher apps** (2026-12-30). The catalog lists closed or paid apps as link cards only. To install free closed
+  ones: a catalog entry and feed for them (`open-mpc/mpc-vst-plugins`, its docs/ROADMAP.md), the "Closed source" badge, a warning on every
+  install, and checksum and folder checks. Uninstall must not run the developer's script unread.
 - [ ] Rebuild the 3.9.1 USB stick if it should carry 2.6.1 (check which version it has).
