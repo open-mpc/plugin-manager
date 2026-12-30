@@ -1288,12 +1288,19 @@ static void loc_fill(const mgr_t *m, const char *loc, int cand, locrow_t *r) {  
     while (dd && (e = readdir(dd))) if (e->d_name[0] != '.' && strstr(e->d_name, " - VST - ")) n++;
     if (dd) closedir(dd);
     const char *bad = bad_target(path, why, sizeof why);
+    /* External Plugin Support on: installs go to "<drive>/VST2 Plugins", not to this Synths folder, so what rules the folder out (noexec on a
+     * USB stick or SD card, which MPC remounts for VST2 plugins) does not rule the drive out. An unlisted drive needs no REGISTER then. */
+    const char *leaf = strrchr(path, '/');
+    int vst2 = bad && m->dev->vst2 == 2 && leaf && !strcmp(leaf, "/Synths") && loc_target_index(m, path) >= 0
+               && statvfs(at, &sv) == 0 && (unsigned long long)sv.f_bavail * sv.f_frsize >= 64ull << 20;
+    if (vst2) { bad = NULL; r->cand = cand = 0; }
     r->usable = !bad;
     int ti = bad || cand ? -1 : loc_target_index(m, path);
     r->dflt = ti >= 0 && ti == m->tsel % ntargets(m);   /* where new installs go now: the remembered place, else the first usable */
     r->pick = ti >= 0 && !r->dflt;
     if (bad) snprintf(r->state, sizeof r->state, "Can't install here: %s", bad);
     else if (cand) snprintf(r->state, sizeof r->state, "MPC does not list this drive  \xc2\xb7  REGISTER adds its Synths folder");
+    else if (vst2) snprintf(r->state, sizeof r->state, "%s  \xc2\xb7  installs go to VST2 Plugins", r->dflt ? "Default install location" : "Ready");
     else snprintf(r->state, sizeof r->state, "%s  \xc2\xb7  %d plugin%s", r->dflt ? "Default install location" : "Ready", n, n == 1 ? "" : "s");
     r->vis = 1;
 }

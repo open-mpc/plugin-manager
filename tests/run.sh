@@ -369,6 +369,13 @@ sed -i "s|^x /nvme exfat rw,relatime|x /nvme exfat rw,noexec,relatime|" /tmp/pm-
 sed -i "s|VST2Support\" val=\"1\"|VST2Support\" val=\"0\"|" /data/Settings/MPC/MPC.settings
 /tmp/drive_addins links > /tmp/nosynths-off.out || true
 grep -qxF "install target: (none)" /tmp/openmpc-pm/device.txt || { grep -E "^(install target|vst2)" /tmp/openmpc-pm/device.txt; exit 1; }
+# LOCATIONS: a noexec drive is an install target, so it has MAKE DEFAULT (a user report, 2026-12-30), and the pick is remembered
+rm -rf /media /sdcard /nvme /synths /data /tmp/openmpc-pm /tmp/pm-mounts; mkdir -p /media
+sh tests/devices/loc-vst2-noexec.sh
+/tmp/drive_addins locpick > /tmp/locvst2.out
+grep -qF "before: canpick 1 0 | Ready  ·  installs go to VST2 Plugins | Default install location  ·  " /tmp/locvst2.out || { cat /tmp/locvst2.out; exit 1; }
+grep -qF "after: canpick 0 1 | Default install location  ·  installs go to VST2 Plugins | Ready  ·  " /tmp/locvst2.out || { cat /tmp/locvst2.out; exit 1; }
+grep -qxF "/media/Beats/VST2 Plugins" /data/.openmpcpm-target || { find / -name .openmpcpm-target -exec grep -H . {} +; exit 1; }
 echo "vst2 OK"
 echo "== enhancements off (offline fixture): the page offers to turn External Plugin Support back on; APPLY writes the step"
 sh tests/enh.sh
